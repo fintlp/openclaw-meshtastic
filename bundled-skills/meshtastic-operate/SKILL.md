@@ -39,12 +39,12 @@ Plugin code loads only at gateway boot, and OpenClaw 12.x refuses `plugins updat
 
 ```bash
 openclaw gateway stop
-openclaw plugins update meshtastic
+openclaw plugins update meshtastic --accept-capabilities
 openclaw gateway start
 openclaw channels status --probe
 ```
 
-Use the service manager (launchd, systemd) instead of `gateway stop/start` where it owns the gateway. Update one plugin at a time.
+`--accept-capabilities` is needed when a release adds a new capability (such as this skill); OpenClaw refuses the update without it and keeps the old version. Use the service manager (launchd, systemd) instead of `gateway stop/start` where it owns the gateway. Update one plugin at a time.
 
 ## Channels: listening and transmitting are separate switches
 
