@@ -35,7 +35,7 @@ Get a user's OpenClaw agent onto their Meshtastic mesh: reachable by DM from any
 - **OpenClaw 2026.12.x needs plugin 2026.12.1 or newer.** Older plugin versions make `openclaw doctor --fix` fail with an ENOENT on `@serialport/parser-delimiter`. Updating the plugin fixes it, no hand edit needed.
 - **OpenClaw 2026.10.5 or newer needs plugin 2026.10.24 or newer.** Older plugins fail to register at gateway boot with: The requested module 'openclaw/plugin-sdk/extension-shared' does not provide an export named 'runStoppablePassiveMonitor'.
 - Transports: TCP (4403) is verified daily in production. HTTP (4433) and USB serial are implemented and test-covered but not yet run on production hardware.
-- Current matrix: docs/COMPATIBILITY.md in fintlp/openclaw-meshtastic.
+- Current matrix: [docs/COMPATIBILITY.md](https://github.com/fintlp/openclaw-meshtastic/blob/main/docs/COMPATIBILITY.md) in fintlp/openclaw-meshtastic.
 
 ## Fast path (new install)
 
@@ -95,7 +95,7 @@ When the user asks "what can I do with this now?", offer one of these:
 6. **Cross-channel bridge:** a mesh DM can trigger effects on the agent's other channels (WhatsApp, notes, reminders). Never for unpaired strangers, and the other channels' policies still apply.
 7. **Node map on demand:** see the next section.
 
-Before suggesting 1, 4, 5 or 6, point the user at "Optional: dedicate an agent to mesh traffic" in the plugin README: a mesh DM opens a full agent session, so decide which tools mesh peers may use. Allowlists are policy, not identity; high-impact actions (locks, alarms, purchases) need out-of-band confirmation.
+Before suggesting 1, 4, 5 or 6, point the user at "Optional: dedicate an agent to mesh traffic" in the [plugin README](https://github.com/fintlp/openclaw-meshtastic/blob/main/README.md): a mesh DM opens a full agent session, so decide which tools mesh peers may use. Allowlists are policy, not identity; high-impact actions (locks, alarms, purchases) need out-of-band confirmation.
 
 ## Node map on demand
 
@@ -103,7 +103,7 @@ The plugin writes `~/.openclaw/state/meshtastic-nodes.json` (named accounts: `me
 
 For "show me the mesh", prefer the local path: keep nodes with lat/lon, build a GeoJSON FeatureCollection (coordinates `[lon, lat]`), write it to a local file and open it in a local or offline viewer. Nothing leaves the machine. A `precisionBits` value below 32 means the position is an area, not a point.
 
-The zero-airtime shortcut is a `https://geojson.io/#data=data:application/json,<encodeURIComponent(json)>` link. Generate it only on an explicit owner request, and attach the warning: the fragment is never sent to geojson.io's server (the page decodes it locally), but opening the link exposes every coordinate to the viewer's JavaScript and to basemap tile servers, and the full link stays in chat and browser history, so anyone holding it sees the nodes. Owner only, never in reply to a mesh DM session. Full recipe: docs/meshtastic.md, "Node book".
+The zero-airtime shortcut is a `https://geojson.io/#data=data:application/json,<encodeURIComponent(json)>` link. Generate it only on an explicit owner request, and attach the warning: the fragment is never sent to geojson.io's server (the page decodes it locally), but opening the link exposes every coordinate to the viewer's JavaScript and to basemap tile servers, and the full link stays in chat and browser history, so anyone holding it sees the nodes. Owner only, never in reply to a mesh DM session. Full recipe: [docs/meshtastic.md](https://github.com/fintlp/openclaw-meshtastic/blob/main/docs/meshtastic.md), "Node book".
 
 ## Verify it works
 
@@ -113,4 +113,4 @@ The zero-airtime shortcut is a `https://geojson.io/#data=data:application/json,<
 
 ## Maintenance & support
 
-Maintained line: `fintlp/openclaw-meshtastic` (fork of the dormant skrashevich original). Issues: https://github.com/fintlp/openclaw-meshtastic/issues. Changes to this skill: skills/CHANGELOG.md in the same repo.
+Maintained line: `fintlp/openclaw-meshtastic` (fork of the dormant skrashevich original). Issues: https://github.com/fintlp/openclaw-meshtastic/issues. Changes to this skill: [skills/CHANGELOG.md](https://github.com/fintlp/openclaw-meshtastic/blob/main/skills/CHANGELOG.md) in the same repo.
