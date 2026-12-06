@@ -79,3 +79,32 @@ clawhub package publish . --changelog "$(awk '/^## <VERSION>/{f=1;next} /^## /{f
 - The catalog page's compatibility banner is computed registry-side at
   publish time; proving the current state needs a browser reload by a human
   (the banner is client-rendered; fetches of the page show README only).
+
+## Publishing the skills
+
+`skills/meshtastic-connect` is a separate ClawHub listing (`@fintlp/meshtastic-connect`) with its own semantic version. It is not in the plugin package (`files` in package.json does not include `skills/`), so a plugin release never updates it, and it must be published on its own. Written down on 2026-12-06 after the live 1.0.4 drifted from GitHub: the published text kept an old OpenClaw floor for weeks, and one version was published from an uncommitted copy.
+
+Rules:
+
+1. **GitHub first.** Publish only a SKILL.md that is merged on `main`, never a local edit. Pass the source flags so the ClawHub version points at the exact commit.
+2. **One changelog.** Add a section to `skills/CHANGELOG.md` before publishing (`## meshtastic-connect <version> - <date>`). Its body is the `--changelog` text. There is no retroactive edit on ClawHub.
+3. **Keep it true to the plugin.** `src/skills.test.ts` checks the stated OpenClaw floor against package.json, the description length (under 160 characters, the OpenClaw guidance), the homepage link, the fences and the changelog section. When a plugin release changes a default, a limit, a CLI flag or the floor, update the skill in the same PR.
+
+Flow (on the machine with the logged-in `clawhub` CLI, from a clean checkout of `main`). The `CHANGELOG.m[d]` glob is deliberate: some terminals mangle `.md` filenames on paste. Category slugs are what the ClawHub list shows as categories; check them in the dry-run output.
+
+```bash
+git pull
+SHA=$(git rev-parse HEAD)
+VER=1.1.0
+NOTES=$(awk "/^## meshtastic-connect $VER /{f=1;next} /^## /{f=0} f" skills/CHANGELOG.m[d])
+clawhub skill publish skills/meshtastic-connect --slug meshtastic-connect --owner fintlp --version "$VER" --changelog "$NOTES" --categories communication,integrations --topics meshtastic,lora,mesh,off-grid --source-repo fintlp/openclaw-meshtastic --source-commit "$SHA" --source-ref main --source-path skills/meshtastic-connect --dry-run
+```
+
+Read the dry-run output, then run the same command without `--dry-run`. Afterwards:
+
+```bash
+clawhub inspect meshtastic-connect --versions
+clawhub inspect meshtastic-connect --version "$VER" --file SKILL.md
+```
+
+The second command fetches the published SKILL.md; it must match `skills/meshtastic-connect/SKILL.md` at that commit. Check the security scan on the ClawHub page (it showed "Clean" for 1.0.4). If a scan flags something, fix it in the repo and publish a new patch version.
