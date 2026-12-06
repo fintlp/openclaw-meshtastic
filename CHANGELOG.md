@@ -6,6 +6,12 @@ This fork (`fintlp/openclaw-meshtastic`) is the maintained line; upstream
 (`skrashevich/openclaw-meshtastic`) has been dormant since May 2026. Fixes
 are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
+## Unreleased
+
+Fixed
+
+- **`openclaw doctor --fix` no longer fails on OpenClaw 2026.12.x because of this plugin (#59).** `serialport` 13.0.0 (via `@meshtastic/transport-node-serial`) pulls in `@serialport/bindings-cpp` 13.0.0, which pins `@serialport/parser-readline` 12.0.0. npm then nests `parser-readline` 12.0.0 and `parser-delimiter` 12.0.0 side by side inside `bindings-cpp`. OpenClaw 2026.12.x rebuilds that nesting differently in its native capture, and Doctor's recovery copy fails with ENOENT on `.../native/admission-<id>/content/node_modules/@serialport/parser-delimiter` (host bug openclaw/openclaw#207718). A package.json `overrides` entry now resolves `@serialport/bindings-cpp` to 13.0.1, whose only dependency change is `parser-readline` 13.0.0, so no parser package is nested any more. The override also applies with npm 12, which ignores `npm-shrinkwrap.json`. A new guard test installs the packed tarball the way OpenClaw does and fails if a native package nests a dependency next to the package that needs it. No code change, serial transport unchanged, minimum OpenClaw version unchanged. Port of openclaw-meshcore #103. **Upgrading?** If you moved `parser-delimiter` by hand as a workaround, updating the plugin replaces that folder; no cleanup needed.
+
 ## 2026.11.5 - 2026-11-19
 
 Security
