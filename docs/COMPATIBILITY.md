@@ -8,12 +8,14 @@ The maintenance policy behind this matrix — tracked SDK surface, deprecation r
 
 | OpenClaw | Plugin | Status |
 |---|---|---|
+| 2026.12.3 | 2026.12.1 | 🟡 installed on the production host (2026-12-06): registered, `openclaw doctor --fix` exits 0; live DM round-trip still pending |
+| 2026.12.x | ≤ 2026.11.x | ❌ `openclaw doctor --fix` fails with ENOENT on `@serialport/parser-delimiter` (host bug openclaw/openclaw#207718); update the plugin to 2026.12.1 or newer |
 | 2026.10.5 | 2026.10.24 | ✅ verified (2026-10-20: 87/87 tests, typecheck, dist build; registered + connected on the production host after the 2026-10-20 restart) |
 | 2026.10.1 | 2026.10.18 | ✅ verified (2026-10-18, production TCP channel, live inbound + outbound) |
 | 2026.10.1 | 2026.10.19 | ✅ verified (2026-10-18, same install, test suite 45/45 + typecheck) |
 | 2026.10.1 | 2026.10.15 | ✅ verified (2026-10-15 → 10-18, production TCP channel) |
 
-Floor: OpenClaw ≥ 2026.10.1 (`peerDependencies`, install manifest; moved from ≥ 2026.5.26 in v2026.10.24 — the `runPassiveAccountLifecycle` replacement API does not exist on 2026.5.26). The floor moves only in a minor release with a changelog callout.
+Floor: OpenClaw ≥ 2026.10.5 (`peerDependencies`, `compat.pluginApi`, `install.minHostVersion`). It moved from ≥ 2026.10.1 in v2026.10.28; before that it moved from ≥ 2026.5.26 to ≥ 2026.10.1, because the `runPassiveAccountLifecycle` replacement API does not exist on 2026.5.26. The floor moves only in a minor release with a changelog callout. The ClawHub skill states the same floor, and `src/skills.test.ts` fails when the two disagree.
 
 ## Transports
 

@@ -1,0 +1,21 @@
+# Skills changelog
+
+Skills in this folder are published to ClawHub separately from the plugin, with their own semantic versions. They are not part of the plugin package. The publish flow is in docs/PUBLISHING.md, section "Publishing the skills". Keep each section plain: its text is the `--changelog` for the ClawHub release.
+
+## meshtastic-connect 1.1.0 - unreleased
+
+- Minimum OpenClaw corrected to 2026.10.5 (the live 1.0.4 still said 2026.10.1).
+- New: OpenClaw 2026.12.x needs plugin 2026.12.1 or newer, and an "Already installed? Update" section (stop the gateway, update, start, probe).
+- New: "Which mesh?" pointer to meshcore-connect, a short "What the user gets" section, and a "Suggest a use" section with seven recipes, matching meshcore-connect.
+- Access defaults now include `groupPolicy: "disabled"`, the allowlist two-step (channels and senders), pairing approval commands and both flood guard layers with their numbers.
+- Transport status stated honestly: TCP verified in production, HTTP and serial implemented and test-covered.
+- Troubleshooting points at `openclaw channels logs --channel meshtastic` and the `identity gate drop` line.
+- Shorter description (under 160 characters) and a homepage link.
+
+## meshtastic-connect 1.0.4 - 2026-11-16
+
+Security-audit fix (Medium, Output Handling): node-map workflow prefers a local file; the geojson.io shortcut needs an explicit owner request and carries the full warning.
+
+## Earlier
+
+1.0.0 to 1.0.3 (2026-10-18 to 2026-11-16): first release as the ClawHub onboarding skill, OpenClaw 2026.10.5 compatibility note, firmware 2.7.15 and identity-gate guidance.
