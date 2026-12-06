@@ -26,6 +26,7 @@ import { diagnoseProbeFailure, listSerialPorts, splitHostPort } from "./setup-de
 import { readMeshtasticNodeIdentity, type MeshtasticNodeIdentity } from "./setup-node-info.js";
 import {
   meshtasticSetupAdapter,
+  meshtasticSetupContract,
   parseBaudRate,
   parsePort,
   setMeshtasticGroupAccess,
@@ -107,7 +108,7 @@ export function withDefaultRequireMention(cfg: CoreConfig, accountId: string): C
   return updateMeshtasticAccountConfig(cfg, accountId, { groups: nextGroups });
 }
 
-export { meshtasticSetupAdapter };
+export { meshtasticSetupAdapter, meshtasticSetupContract };
 
 export const meshtasticSetupWizard: ChannelSetupWizard = {
   channel,
