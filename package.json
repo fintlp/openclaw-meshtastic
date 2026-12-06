@@ -14,7 +14,8 @@
     "npm-shrinkwrap.json",
     "README.md",
     "LICENSE",
-    "assets/icon.png"
+    "assets/icon.png",
+    "bundled-skills/**"
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
