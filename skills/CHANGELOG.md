@@ -11,6 +11,7 @@ Skills in this folder are published to ClawHub separately from the plugin, with 
 - Transport status stated honestly: TCP verified in production, HTTP and serial implemented and test-covered.
 - Troubleshooting points at `openclaw channels logs --channel meshtastic` and the `identity gate drop` line.
 - Shorter description (under 160 characters) and a homepage link.
+- Every reference to a repo file is now a full GitHub link. ClawHub's skill card for 1.0.4 marked the review as partial because of unresolved references.
 
 ## meshtastic-connect 1.0.4 - 2026-11-16
 
