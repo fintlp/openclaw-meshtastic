@@ -26,8 +26,9 @@ inspector validates the packed artifact, not your intentions.
   blocked `package-entrypoint-missing`.
 4. **Compat fields present:** `openclaw.compat.pluginApi`,
   `openclaw.build.openclawVersion`.
-5. The `channel-env-vars` deprecation warning is INTENTIONAL while
-  `minHostVersion` still needs the legacy field. Do not clean it up.
+5. No warning is expected any more. The legacy `channelEnvVars` field (and
+  its intentional `channel-env-vars` warning) was removed in v2026.10.32, and
+  2026.12.2 validated with 0 warnings. A warning now is worth reading.
 
 ## Flow
 
@@ -36,11 +37,16 @@ git commit + push everything        # publish packages github:<owner>/<repo>@mai
 # version bump covers package.json AND npm-shrinkwrap.json
 # (top-level name/version + packages[""].name/version — the shrinkwrap ships)
 npm run sync-manifest && npm run build && npm test && npm run typecheck
-clawhub package validate .          # expect PASS + only the intentional warning
+clawhub package validate .          # expect PASS with 0 warnings (timeout note below)
 clawhub package publish . --dry-run # verify payload files + source commit
 clawhub package publish . --changelog "$(awk '/^## <VERSION>/{f=1;next} /^## /{f=0} f' CHANGELOG.md)"
 ```
 
+- Validate can time out on a slow connection: plain `validate` downloads the
+  OpenClaw npm archive (about 103 MB for 2026.10.5) and gives up with
+  "OpenClaw npm archive download timed out". After `npm ci`, point it at the
+  installed copy: `clawhub package validate . --openclaw ./node_modules/openclaw`
+  (used for 2026.12.2). The server-side inspector still runs on publish.
 - `--changelog` is the ONLY per-release text on the registry versions page —
   no retroactive edit exists. The versions page renders it as RAW markdown:
   asterisks and backticks display literally. Keep each release's CHANGELOG
