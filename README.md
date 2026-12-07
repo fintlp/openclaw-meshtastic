@@ -333,7 +333,7 @@ openclaw gateway start
 openclaw channels status --probe
 ```
 
-Add `--accept-capabilities` when OpenClaw refuses the update with "requires capability consent" (a release added a capability, such as the bundled skill in 2026.12.2). Where launchd or systemd owns the gateway, stop and start it through the service manager. Update one plugin at a time and check status after each.
+Add `--accept-capabilities` when OpenClaw refuses the update with "requires capability consent" (a release added a capability, such as the bundled skill in 2026.12.2). Where launchd or systemd owns the gateway, stop and start it through the service manager. Update one plugin at a time and check status after each. On plugin versions before 2026.12.3, skip `--probe`: it opened a second TCP client, which the node answers by dropping the running channel.
 
 ## Encryption (TCP / serial)
 
