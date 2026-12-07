@@ -14,6 +14,7 @@ import { rememberOutboundEcho } from "./echo-dedupe.js";
 import {
   formatMeshtasticNodeId,
   isMeshtasticGroupTarget,
+  isValidMeshtasticNodeNum,
   normalizeMeshtasticMessagingTarget,
   parseMeshtasticChannelIndex,
   parseMeshtasticNodeNum,
@@ -172,6 +173,18 @@ export async function sendMessageMeshtastic(
   }
 
   const target = resolveTarget(to, opts);
+  // Refuse DM targets that can never address a single node before any
+  // device connection: node 0, the broadcast address (!ffffffff) and
+  // values that would wrap in the 32-bit packet header. Without this a
+  // "DM" to !ffffffff goes out as a public broadcast on the primary channel.
+  if (!isMeshtasticGroupTarget(target)) {
+    const nodeNum = parseMeshtasticNodeNum(target);
+    if (nodeNum === undefined || !isValidMeshtasticNodeNum(nodeNum)) {
+      throw new Error(
+        `Invalid Meshtastic node target: ${target} (valid node numbers are 1-4294967294)`,
+      );
+    }
+  }
   const chunkLimit = account.config.textChunkLimit ?? DEFAULT_CHUNK_LIMIT;
   const chunks = chunkText(text, chunkLimit);
   if (chunks.length === 0) {

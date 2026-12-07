@@ -39,6 +39,17 @@ export function parseMeshtasticNodeNum(raw: string): number | undefined {
   return undefined;
 }
 
+/**
+ * Valid Meshtastic node numbers for a direct message are 1..0xFFFFFFFE:
+ * 0 is "no node" and 0xFFFFFFFF is the reserved broadcast address. Values
+ * above 32 bits are not safe either: @meshtastic/core writes the
+ * destination into the 32-bit MeshPacket.to field, so they wrap
+ * (0x1FFFFFFFF becomes the broadcast address, 0x100000000 becomes 0).
+ */
+export function isValidMeshtasticNodeNum(nodeNum: number): boolean {
+  return Number.isSafeInteger(nodeNum) && nodeNum >= 1 && nodeNum <= 0xfffffffe;
+}
+
 export function formatMeshtasticChannelTarget(channelIndex: number): string {
   return `${CHANNEL_PREFIX}${channelIndex}`;
 }

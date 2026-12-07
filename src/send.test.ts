@@ -162,4 +162,31 @@ describe("sendMessageMeshtastic", () => {
 
     expect(sendText).toHaveBeenCalledWith("echo me", "broadcast", true, 3, undefined);
   });
+
+  it.each(["!ffffffff", "node:4294967295", "4294967295", "!00000000", "node:0", "!1ffffffff", "node:4294967296"])(
+    "refuses reserved or out-of-range DM target %s before connecting",
+    async (to) => {
+      getMeshtasticDeviceMock.mockReturnValue(undefined);
+
+      await expect(
+        sendMessageMeshtastic(to, "hello", { cfg: createConfig(), ackWaitMs: 1 }),
+      ).rejects.toThrow(/Invalid Meshtastic node target/);
+
+      expect(getMeshtasticDeviceMock).not.toHaveBeenCalled();
+      expect(connectMeshtasticDeviceMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("still sends a DM to a regular node number", async () => {
+    const sendText = vi.fn(async () => 5);
+    getMeshtasticDeviceMock.mockReturnValue({
+      accountId: "default",
+      myNodeNum: 123,
+      device: { sendText, queue: { getState: () => [] } },
+    });
+
+    await sendMessageMeshtastic("!fffffffe", "hi", { cfg: createConfig(), ackWaitMs: 1 });
+
+    expect(sendText).toHaveBeenCalledWith("hi", 0xfffffffe, true, undefined, undefined);
+  });
 });
