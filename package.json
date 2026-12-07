@@ -71,36 +71,75 @@
       "blurb": "LoRa mesh messaging via Meshtastic protobuf (HTTP, TCP, or USB serial).",
       "order": 68,
       "quickstartAllowFrom": true,
-      "cliAddOptions": [
-        {
-          "flags": "--transport <mode>",
-          "description": "tcp (port 4403, recommended), http (4433), or serial"
-        },
-        {
-          "flags": "--host <host>",
-          "description": "Meshtastic node host or IP (optionally host:port)"
-        },
-        {
-          "flags": "--tls",
-          "description": "Use HTTPS for the Meshtastic HTTP API"
-        },
-        {
-          "flags": "--serial-path <path>",
-          "description": "Serial device path for transport=serial"
-        },
-        {
-          "flags": "--baud-rate <n>",
-          "description": "Serial baud rate (default 115200)"
-        },
-        {
-          "flags": "--dm-policy <policy>",
-          "description": "pairing (default), allowlist, open, or disabled"
-        },
-        {
-          "flags": "--group-transmit",
-          "description": "Opt in to channel/broadcast transmission (off by default — airtime rule)"
-        }
-      ]
+      "setup": {
+        "fields": [
+          {
+            "key": "transport",
+            "kind": "string",
+            "cli": {
+              "flags": "--transport <mode>",
+              "description": "tcp (port 4403, recommended), http (4433), or serial"
+            }
+          },
+          {
+            "key": "host",
+            "kind": "string",
+            "cli": {
+              "flags": "--host <host>",
+              "description": "Meshtastic node host or IP (optionally host:port)"
+            }
+          },
+          {
+            "key": "tls",
+            "kind": "boolean",
+            "cli": {
+              "flags": "--tls",
+              "description": "Use HTTPS for the Meshtastic HTTP API"
+            }
+          },
+          {
+            "key": "serialPath",
+            "kind": "string",
+            "cli": {
+              "flags": "--serial-path <path>",
+              "description": "Serial device path for transport=serial"
+            }
+          },
+          {
+            "key": "baudRate",
+            "kind": "string",
+            "cli": {
+              "flags": "--baud-rate <n>",
+              "description": "Serial baud rate (default 115200)"
+            }
+          },
+          {
+            "key": "dmPolicy",
+            "kind": "string",
+            "cli": {
+              "flags": "--dm-policy <policy>",
+              "description": "pairing (default), allowlist, open, or disabled"
+            }
+          },
+          {
+            "key": "groupTransmit",
+            "kind": "boolean",
+            "cli": {
+              "flags": "--group-transmit",
+              "description": "Opt in to channel/broadcast transmission (off by default — airtime rule)"
+            }
+          },
+          {
+            "key": "useEnv",
+            "kind": "boolean",
+            "cli": {
+              "flags": "--use-env",
+              "description": "Take the node from MESHTASTIC_HOST or MESHTASTIC_SERIAL in the gateway environment",
+              "defaultValue": false
+            }
+          }
+        ]
+      }
     },
     "install": {
       "npmSpec": "@fintlp/openclaw-meshtastic",
