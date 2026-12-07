@@ -6,13 +6,21 @@ read_when:
 title: "Meshtastic"
 ---
 
-**Status:** External plugin (install via `openclaw plugins install --link` or npm).
+**Status:** External plugin, published on ClawHub as `@fintlp/openclaw-meshtastic`.
 
 Meshtastic is a LoRa mesh networking platform. This plugin connects OpenClaw using the
 official Meshtastic JavaScript stack (`@meshtastic/core` + transports), which speaks the
 same **protobuf** protocol as the Python CLI and Android app — not a custom wire format.
 
 ## Install
+
+### From ClawHub
+
+```bash
+openclaw plugins install clawhub:@fintlp/openclaw-meshtastic
+```
+
+Use the full `clawhub:@fintlp/...` spec. The bare name `openclaw-meshtastic` can resolve to the dormant upstream package on npm (last release 2026.5.30) instead of this maintained fork.
 
 ### From git checkout (development)
 
@@ -35,12 +43,6 @@ Add the plugin path to your config:
     },
   },
 }
-```
-
-### From npm (when published)
-
-```bash
-openclaw plugins install openclaw-meshtastic
 ```
 
 Restart the Gateway after installing or enabling plugins.
