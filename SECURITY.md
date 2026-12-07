@@ -136,6 +136,29 @@ rather than instructional:
 See the README's "Safety by default" section for the full story and the
 airtime rationale.
 
+### Data at rest
+
+The inbound durability log (default on) stores admitted message bodies in
+`state/meshtastic-durability-<accountId>.sqlite` only while work is pending.
+Dispatched and dead-lettered rows are blanked in place (SQLite `secure_delete`
+plus an hourly WAL truncate checkpoint), leaving dedupe keys and metadata on a
+30-day / 50 000-event pruning budget. Set `durability.enabled: false` to opt
+out, and delete the `.sqlite` file and its `-wal`/`-shm` sidecars to remove
+any kept copy.
+
+What is stored where (paths under `~/.openclaw`):
+
+| Data | Where | Holds message text? | How long |
+|---|---|---|---|
+| Direct messages the agent handled | OpenClaw session store, `agents/<agentId>/agent/openclaw-agent.sqlite`, archives in `agents/<agentId>/sessions/` | Yes, full text and the agent's replies | Host policy `session.maintenance`: DM sessions are archived after 30 days idle by default and archives are kept until disk-budget cleanup. Not controlled by this plugin. |
+| Pending inbound messages | `state/meshtastic-durability-<accountId>.sqlite` (plus `-wal`/`-shm`) | Only until the turn completes, then blanked | Metadata 30 days / 50 000 events. File mode is not set by the plugin (your umask). |
+| Group log (digest mode, opt-in) | `state/meshtastic-group-log.jsonl` | Yes, full channel text | `groupLog.retentionHours` (72) and `groupLog.maxBytes` (5 MiB). Mode 0600. See [docs/GROUP-LOG.md](docs/GROUP-LOG.md). |
+| Gateway log | OpenClaw log files | No by default; up to 80 characters per message with `logInboundMessageContent: true` | Host log rotation |
+| Pairing requests and approved senders | `state/openclaw.sqlite` (host) | No | Until removed |
+| Node book and key book | `state/meshtastic-nodes*.json`, `state/meshtastic-keys*.json` (mode 0600) | No | Capped, see README |
+
+The model provider also receives every message the agent handles, under its own retention terms. An agent with file or memory tools can copy content elsewhere; that is outside the plugin's control.
+
 Hardening pointers:
 
 - Leave `groupTransmit` unset (or `false`) unless you have a specific reason

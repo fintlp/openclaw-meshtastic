@@ -9,6 +9,7 @@ import {
 } from "./device-client.js";
 import { decryptChannelPacket, expandPsk } from "./crypto.js";
 import { isOutboundEcho, rememberOutboundEcho } from "./echo-dedupe.js";
+import { appendGroupLogEntryOnce, pruneGroupLog, resolveGroupLogLimits } from "./group-log.js";
 import { handleMeshtasticInbound } from "./inbound.js";
 import { DEFAULT_DURABILITY_CONFIG, type DurabilityStore } from "./durability.js";
 import { formatMeshtasticChannelTarget, formatMeshtasticNodeId } from "./normalize.js";
@@ -16,6 +17,7 @@ import {
   clearNodeKeyPin,
   flushNodeBookWrites,
   getNodeKeyPin,
+  getNodeLongName,
   getRepinMarker,
   markNodeKeyManuallyVerified,
   meshtasticKeyBytesToBase64,
@@ -424,6 +426,44 @@ export function monitorMeshtasticProvider(
 
     const durCfg = { ...DEFAULT_DURABILITY_CONFIG, ...account.config.durability };
 
+    // Digest mode (default, port of openclaw-meshcore #7): admitted channel
+    // messages go to the group log and never wake an agent session. A write
+    // failure is logged and swallowed so a full disk can never reach the
+    // gateway process.
+    const groupMonitorMode = account.config.groupMonitorMode ?? "digest";
+    const groupLogLimits = resolveGroupLogLimits(account.config.groupLog);
+    if (groupMonitorMode === "digest") {
+      try {
+        pruneGroupLog(account.accountId, groupLogLimits);
+      } catch (err) {
+        console.error(
+          `[${account.accountId}] meshtastic group digest prune failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+    const groupDigestHook = (admitted: MeshtasticInboundMessage) => {
+      try {
+        const packetId = Number(admitted.messageId);
+        const name = getNodeLongName(account.accountId, admitted.senderNodeNum);
+        appendGroupLogEntryOnce(
+          {
+            ts: new Date().toISOString(),
+            channel: admitted.target,
+            from: admitted.senderId,
+            ...(name ? { name } : {}),
+            ...(Number.isFinite(packetId) ? { packetId } : {}),
+            text: admitted.text,
+          },
+          account.accountId,
+          groupLogLimits,
+        );
+      } catch (err) {
+        console.error(
+          `[${account.accountId}] meshtastic group digest write failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    };
+
     const dispatchNormalized = async (
       message: MeshtasticInboundMessage,
       dispatchOpts?: { replayOf?: number; replayReceivedAt?: number; decrypted?: boolean },
@@ -480,7 +520,9 @@ export function monitorMeshtasticProvider(
           });
           return;
         }
-        if (opts.onMessage) {
+        // Digest mode wins over a custom consumer, as in openclaw-meshcore:
+        // channel traffic goes to the group log only.
+        if (opts.onMessage && !(message.isGroup && groupMonitorMode === "digest")) {
           await opts.onMessage(message, handle);
           return;
         }
@@ -496,6 +538,8 @@ export function monitorMeshtasticProvider(
         durability: opts.durability,
         replayOf: dispatchOpts?.replayOf,
         replayReceivedAt: dispatchOpts?.replayReceivedAt,
+        onAdmittedGroup:
+          message.isGroup && groupMonitorMode === "digest" ? groupDigestHook : undefined,
       });
     };
 

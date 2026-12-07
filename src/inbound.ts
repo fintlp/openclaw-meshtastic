@@ -153,6 +153,12 @@ export async function handleMeshtasticInbound(params: {
   replayOf?: number;
   /** The stored LOCAL receive time of a replayed event (for the agent-visible replay tag). */
   replayReceivedAt?: number;
+  /**
+   * Digest mode (groupMonitorMode "digest", port of openclaw-meshcore #7):
+   * called for an admitted channel message instead of routing it to an agent
+   * session. When set, the message never wakes a session.
+   */
+  onAdmittedGroup?: (message: MeshtasticInboundMessage) => void | Promise<void>;
 }): Promise<void> {
   const { message, account, config, runtime } = params;
   const core = getMeshtasticRuntime();
@@ -449,6 +455,18 @@ export async function handleMeshtasticInbound(params: {
 
   // PKI mismatch admission is decided by the identity gate (#33) BEFORE
   // access resolution — nothing here re-checks it.
+
+  // Digest mode hook: an admitted channel message is recorded in the group
+  // log and does not wake a session. Digest traffic is not durability-logged:
+  // the group-log file is its record. A replayed event (stored while the
+  // account ran in session mode) is recorded and marked dispatched.
+  if (message.isGroup && params.onAdmittedGroup) {
+    await params.onAdmittedGroup(message);
+    if (store && params.replayOf !== undefined) {
+      store.markDispatched(account.accountId, params.replayOf);
+    }
+    return;
+  }
 
   const peerId = message.isGroup ? message.target : message.senderId;
   const route = resolveAgentRoute({

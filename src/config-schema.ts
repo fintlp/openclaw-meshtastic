@@ -129,6 +129,14 @@ const MeshtasticAccountSchemaBase = z
     groupPolicy: GroupPolicySchema.optional().default("disabled"),
     groupAllowFrom: z.array(z.union([z.string(), z.number()])).optional(),
     groupTransmit: z.boolean().optional().default(false),
+    groupMonitorMode: z.enum(["digest", "session"]).optional().default("digest"),
+    groupLog: z
+      .object({
+        retentionHours: z.number().int().min(1).max(8760).optional(),
+        maxBytes: z.number().int().min(65_536).max(104_857_600).optional(),
+      })
+      .strict()
+      .optional(),
     groups: z.record(z.string(), MeshtasticGroupSchema.optional()).optional(),
     channels: z.array(z.number().int().min(0).max(7)).optional(),
     mentionPatterns: z.array(z.string()).optional(),

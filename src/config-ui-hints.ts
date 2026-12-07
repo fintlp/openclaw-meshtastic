@@ -45,6 +45,14 @@ export const meshtasticChannelConfigUiHints = {
     label: "Meshtastic Group Transmit",
     help: "Default false: the send path refuses every channel/broadcast message (LoRa airtime rule). Set true to opt in to group transmission. The reserved broadcast address (4294967295 / ^all) is always refused.",
   },
+  groupMonitorMode: {
+    label: "Meshtastic Group Monitor Mode",
+    help: '"digest" (default) writes admitted channel messages to state/meshtastic-group-log.jsonl without waking an agent session. "session" routes each one to an agent session. Only applies when groupPolicy admits channel traffic (default "disabled").',
+  },
+  groupLog: {
+    label: "Meshtastic Group Log Limits",
+    help: "Digest log limits. retentionHours (default 72) drops older entries; maxBytes (default 5242880, 5 MiB) drops the oldest entries when the file grows past it. The log keeps full message text on disk, readable by the gateway user only.",
+  },
   textChunkLimit: {
     label: "Meshtastic Text Chunk Limit",
     help: "Maximum characters per outbound mesh text message (default ~200). Long replies are split into chunks.",

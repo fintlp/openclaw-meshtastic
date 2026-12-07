@@ -138,7 +138,7 @@ More consequences:
 
 **Setup: none.** It is on by default and needs no configuration. The event log lives at `state/meshtastic-durability-<accountId>.sqlite` (SQLite WAL, no native dependency — requires Node ≥ 22.13; older runtimes fall back to pre-durability behavior with one log line). Opt out with `durability.enabled: false` — and delete the `.sqlite` file and its `-wal`/`-shm` sidecars if you do not want the kept copy. Health and replay activity are reported in the Gateway log (`durability replay: N event(s) claimed`, dead-letter and prune lines).
 
-How it works, briefly: admitted frames are appended to the log and claimed with a lease *before* dispatch; the attempt counts at claim, so a dead process is a counted attempt, and a running turn keeps its lease renewed. On startup, every in-flight row owned by another process is reclaimed, stale rows are dead-lettered, and the pending backlog replays in id order (abort- and disconnect-aware, time-capped, after all listeners are registered). Dispatch failures release the claim and retry next start; `maxDispatchAttempts` (3) dead-letters with a log line. Pruning removes only completed rows — never pending work — at startup and hourly, on a 30-day / 50 000-event budget, looping until under budget. Admission drops and pairing challenges stay out of the store (the runtime log is their record); admitted channel traffic (`groupPolicy` open/allowlist) is logged like DMs. Fields: `enabled`, `retentionDays`, `maxEvents`, `pruneBatch`, `maxReplayAgeMs`, `maxDispatchAttempts`, `leaseMs`, `dbPath`.
+How it works, briefly: admitted frames are appended to the log and claimed with a lease *before* dispatch; the attempt counts at claim, so a dead process is a counted attempt, and a running turn keeps its lease renewed. On startup, every in-flight row owned by another process is reclaimed, stale rows are dead-lettered, and the pending backlog replays in id order (abort- and disconnect-aware, time-capped, after all listeners are registered). Dispatch failures release the claim and retry next start; `maxDispatchAttempts` (3) dead-letters with a log line. Pruning removes only completed rows — never pending work — at startup and hourly, on a 30-day / 50 000-event budget, looping until under budget. Admission drops, pairing challenges and digest-mode channel traffic stay out of the store (the runtime log and the group log are their records); admitted channel traffic in `groupMonitorMode: "session"` is logged like DMs. Fields: `enabled`, `retentionDays`, `maxEvents`, `pruneBatch`, `maxReplayAgeMs`, `maxDispatchAttempts`, `leaseMs`, `dbPath`.
 
 **Exposure note.** The log keeps message bodies only while work is pending; dispatched and dead rows are blanked, leaving dedupe keys and metadata. Pending bodies share the exposure class of the host session store. Wire encryption is unchanged; the log holds no keys.
 
@@ -287,6 +287,19 @@ For local development, add the plugin path:
 
 Both gates are required: a listed channel with no `groupAllowFrom` (and no per-group `allowFrom`) admits nobody — sender lists are mandatory in `"allowlist"` mode (fail-closed). `requireMention: true` narrows it further to messages that mention the agent. Replies on the channel stay refused unless you also set `groupTransmit: true`.
 
+**What happens to an admitted channel message** is set by `groupMonitorMode`:
+
+- `"digest"` (default): the message is appended to `~/.openclaw/state/meshtastic-group-log.jsonl` and **no agent session is woken**. Ask your agent "what has the mesh been saying?" when you want a summary. The log keeps 72 hours and at most 5 MiB by default (`groupLog.retentionHours`, `groupLog.maxBytes`), is readable by the gateway user only, and holds the full message text, so treat it as sensitive. Format and agent tips: [docs/GROUP-LOG.md](docs/GROUP-LOG.md).
+- `"session"`: each admitted message goes to an agent session, as in releases before digest mode. Use it only with a tool-restricted agent. The agent can answer on the channel only if `groupTransmit: true` is also set.
+
+**Upgrading?** Digest is the default for every deployment, including existing ones. If you relied on channel messages reaching agent sessions, set `groupMonitorMode: "session"` after upgrading:
+
+```bash
+openclaw gateway stop
+openclaw config set channels.meshtastic.groupMonitorMode '"session"'
+openclaw gateway start
+```
+
 ### 3. Optional: dedicate an agent to mesh traffic
 
 To route Meshtastic messages to a separate, tool-restricted agent (its own workspace, model or persona):
@@ -354,6 +367,7 @@ Note what AES-CTR does **not** give you: authenticity. A decrypted packet's `fro
 - [docs/meshtastic.md](docs/meshtastic.md) — full configuration reference.
 - [bundled-skills/meshtastic-operate](bundled-skills/meshtastic-operate/SKILL.md): operator skill shipped with the plugin. Run `/meshtastic-operate` from an owner channel for status, pairing, updates and troubleshooting. Telegram shows it as `/meshtastic_operate`, because Telegram command names allow only letters, digits and underscores. Slash command only; it never enters a model prompt.
 - [skills/meshtastic-connect](skills/meshtastic-connect/SKILL.md): the onboarding skill on ClawHub (`@fintlp/meshtastic-connect`), published separately ([skills/CHANGELOG.md](skills/CHANGELOG.md)).
+- [docs/GROUP-LOG.md](docs/GROUP-LOG.md): the channel digest log, its format and limits, and how to have your agent summarize it.
 - [docs/AGENT-SCOPING.md](docs/AGENT-SCOPING.md): a dedicated, tool-restricted agent for mesh traffic.
 - [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) — verified host/plugin/transport matrix, known interop quirks.
 - [docs/PUBLISHING.md](docs/PUBLISHING.md) — the ClawHub release run-book.

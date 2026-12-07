@@ -8,6 +8,16 @@ are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
 ## Unreleased
 
+Added
+
+- Channel digest mode, ported from openclaw-meshcore (#7 there). New setting `groupMonitorMode`: `"digest"` (default) appends each admitted channel message to `~/.openclaw/state/meshtastic-group-log.jsonl` and wakes no agent session; `"session"` routes it to an agent session as before. Nothing changes while `groupPolicy` is `"disabled"`, the default. Each line holds the time, channel, sender id, sender name when known, packet id and the full text. A packet the node hands over twice is logged once. Digest traffic does not go into the durability store. Logging never transmits anything.
+- Group log limits, `groupLog.retentionHours` (default 72) and `groupLog.maxBytes` (default 5 MiB). Older entries are dropped, and the oldest entries go first when the file is over the cap. New lines are appended; cleanup runs at channel start, at most every 10 minutes, and at once when the file is over the cap, and replaces the file atomically. The file is created with mode 0600. A write failure is logged and never stops the channel. Format, limits and agent tips: docs/GROUP-LOG.md.
+- SECURITY.md has a new "Data at rest" section listing where message text and metadata are stored, including OpenClaw's own session transcripts.
+
+Upgrade note
+
+- Digest is the default for every deployment with channel monitoring on. If you used `groupPolicy` `"open"` or `"allowlist"` so that channel messages reach agent sessions, set `groupMonitorMode` to `"session"` after upgrading: `openclaw config set channels.meshtastic.groupMonitorMode '"session"'` with the gateway stopped.
+
 Security
 
 - zod is now 4.6.7, which fixes GHSA-mrhx-c7xc-m3w5 (memory exhaustion while validating oversized collections). zod only validates operator-written config here, never mesh traffic, so exposure was low (#47).
