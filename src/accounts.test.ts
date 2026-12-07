@@ -33,6 +33,21 @@ describe("resolveMeshtasticAccount transport", () => {
     expect(account.port).toBe(4403);
   });
 
+  it("keeps an explicit http transport with default port 4433", () => {
+    const account = resolveMeshtasticAccount({
+      cfg: {
+        channels: {
+          meshtastic: {
+            transport: "http",
+            host: "10.0.0.3",
+          },
+        },
+      } as CoreConfig,
+    });
+    expect(account.transport).toBe("http");
+    expect(account.port).toBe(4433);
+  });
+
   it("resolves serial without host", () => {
     const account = resolveMeshtasticAccount({
       cfg: {
