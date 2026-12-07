@@ -45,6 +45,10 @@ export const meshtasticChannelConfigUiHints = {
     label: "Meshtastic Group Transmit",
     help: "Default false: the send path refuses every channel/broadcast message (LoRa airtime rule). Set true to opt in to group transmission. The reserved broadcast address (4294967295 / ^all) is always refused.",
   },
+  inboundTurnBudget: {
+    label: "Meshtastic Inbound Turn Budget",
+    help: "Caps admitted agent turns in a rolling window (default on: perSender 10, perAccount 30, windowMs 600000). Over budget, a message is dropped with one log line per sender and window: no agent turn, no reply, no airtime. Replays after a restart are not charged. Raise the limits only if your mesh traffic needs it.",
+  },
   textChunkLimit: {
     label: "Meshtastic Text Chunk Limit",
     help: "Maximum characters per outbound mesh text message (default ~200). Long replies are split into chunks.",

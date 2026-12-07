@@ -376,6 +376,30 @@
             ],
             "additionalProperties": false
           },
+          "inboundTurnBudget": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "perSender": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000
+              },
+              "perAccount": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000
+              },
+              "windowMs": {
+                "type": "integer",
+                "minimum": 10000,
+                "maximum": 86400000
+              }
+            },
+            "additionalProperties": false
+          },
           "logInboundMessageContent": {
             "type": "boolean"
           },
@@ -809,6 +833,30 @@
                   },
                   "additionalProperties": false
                 },
+                "inboundTurnBudget": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "perSender": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1000
+                    },
+                    "perAccount": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 10000
+                    },
+                    "windowMs": {
+                      "type": "integer",
+                      "minimum": 10000,
+                      "maximum": 86400000
+                    }
+                  },
+                  "additionalProperties": false
+                },
                 "logInboundMessageContent": {
                   "type": "boolean"
                 },
@@ -974,6 +1022,10 @@
         "groupTransmit": {
           "label": "Meshtastic Group Transmit",
           "help": "Default false: the send path refuses every channel/broadcast message (LoRa airtime rule). Set true to opt in to group transmission. The reserved broadcast address (4294967295 / ^all) is always refused."
+        },
+        "inboundTurnBudget": {
+          "label": "Meshtastic Inbound Turn Budget",
+          "help": "Caps admitted agent turns in a rolling window (default on: perSender 10, perAccount 30, windowMs 600000). Over budget, a message is dropped with one log line per sender and window: no agent turn, no reply, no airtime. Replays after a restart are not charged. Raise the limits only if your mesh traffic needs it."
         },
         "textChunkLimit": {
           "label": "Meshtastic Text Chunk Limit",

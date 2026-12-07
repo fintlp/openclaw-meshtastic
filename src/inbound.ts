@@ -1,3 +1,4 @@
+import { chargeInboundTurn, resolveTurnBudget } from "./turn-budget.js";
 import {
   createChannelInboundEnvelopeBuilderAsync,
   logInboundDrop,
@@ -449,6 +450,26 @@ export async function handleMeshtasticInbound(params: {
 
   // PKI mismatch admission is decided by the identity gate (#33) BEFORE
   // access resolution — nothing here re-checks it.
+
+  // Inbound turn budget (backlog row 9, port of openclaw-meshcore): cap
+  // admitted agent turns per sender and per account. Live traffic only; a
+  // replay was charged when it arrived. Over budget the message is dropped
+  // before routing and durability intake: no turn, no reply, no airtime.
+  if (params.replayOf === undefined) {
+    const budgetDecision = chargeInboundTurn({
+      accountId: account.accountId,
+      senderKey: message.senderId,
+      budget: resolveTurnBudget(account.config.inboundTurnBudget),
+    });
+    if (!budgetDecision.allowed) {
+      if (budgetDecision.log) {
+        runtime.log?.(
+          `meshtastic: drop inbound turn (${budgetDecision.scope} budget) account=${account.accountId} sender ${message.senderId} retryAfterMs=${budgetDecision.retryAfterMs} (further drops for this sender are not logged in this window)`,
+        );
+      }
+      return;
+    }
+  }
 
   const peerId = message.isGroup ? message.target : message.senderId;
   const route = resolveAgentRoute({

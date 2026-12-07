@@ -145,6 +145,15 @@ const MeshtasticAccountSchemaBase = z
       .strict()
       .optional(),
     sessionSendRateLimit: MeshtasticSessionSendRateLimitSchema.optional(),
+    inboundTurnBudget: z
+      .object({
+        enabled: z.boolean().optional(),
+        perSender: z.number().int().min(1).max(1_000).optional(),
+        perAccount: z.number().int().min(1).max(10_000).optional(),
+        windowMs: z.number().int().min(10_000).max(86_400_000).optional(),
+      })
+      .strict()
+      .optional(),
     logInboundMessageContent: z.boolean().optional(),
     dmIdentity: z.enum(["known-keys", "strict", "off"]).optional().default("known-keys"),
     commandIdentity: z.enum(["verified", "policy"]).optional().default("verified"),
