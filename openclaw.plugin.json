@@ -6,6 +6,9 @@
   "channels": [
     "meshtastic"
   ],
+  "skills": [
+    "./bundled-skills"
+  ],
   "configSchema": {
     "type": "object",
     "additionalProperties": false,
