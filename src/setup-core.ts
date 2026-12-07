@@ -1,4 +1,8 @@
-import type { ChannelSetupAdapter, ChannelSetupInput } from "openclaw/plugin-sdk/channel-setup";
+import {
+  defineChannelSetupContract,
+  type ChannelSetupAdapter,
+  type ChannelSetupInput,
+} from "openclaw/plugin-sdk/channel-setup";
 import type { DmPolicy } from "openclaw/plugin-sdk/config-contracts";
 import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "openclaw/plugin-sdk/routing";
 import {
@@ -224,6 +228,10 @@ export function setMeshtasticGroupAccess(
 }
 
 export const meshtasticSetupAdapter: ChannelSetupAdapter = {
+  // Declared (empty) so the host stops applying its legacy undeclared-adapter
+  // promotion keys to this channel. None of those keys exist in the Meshtastic
+  // schema, so promotion behaviour is unchanged.
+  singleAccountKeysToMove: [],
   resolveAccountId: ({ accountId }) => normalizeAccountId(accountId),
   applyAccountName: ({ cfg, accountId, name }) =>
     applyAccountNameToChannelSection({
@@ -276,3 +284,82 @@ export const meshtasticSetupAdapter: ChannelSetupAdapter = {
     return updateMeshtasticAccountConfig(namedConfig as CoreConfig, accountId, patch);
   },
 };
+
+/**
+ * Channel-owned setup contract (replaces the deprecated `setup` adapter slot
+ * and the `openclaw.channel.cliAddOptions` manifest list, #63).
+ *
+ * The fields must stay in step with `openclaw.channel.setup.fields` in
+ * package.json: the CLI reads the manifest for `channels add --help` without
+ * loading the plugin, and this runtime copy parses the input. A test checks
+ * that both agree.
+ *
+ * Values stay strings or booleans on purpose: the adapter keeps its lenient
+ * parsing (case-insensitive transport and dmPolicy, host:port splitting, baud
+ * rate fallback), so CLI behaviour is unchanged. `groupTransmit` is still only
+ * set when the flag is passed. `useEnv` declares no envVars, so `--use-env`
+ * keeps today's semantics (the gateway's own environment provides the node,
+ * not the shell that runs `channels add`).
+ */
+export const meshtasticSetupContract = defineChannelSetupContract({
+  fields: {
+    transport: {
+      kind: "string",
+      cli: {
+        flags: "--transport <mode>",
+        description: "tcp (port 4403, recommended), http (4433), or serial",
+      },
+    },
+    host: {
+      kind: "string",
+      cli: {
+        flags: "--host <host>",
+        description: "Meshtastic node host or IP (optionally host:port)",
+      },
+    },
+    tls: {
+      kind: "boolean",
+      cli: {
+        flags: "--tls",
+        description: "Use HTTPS for the Meshtastic HTTP API",
+      },
+    },
+    serialPath: {
+      kind: "string",
+      cli: {
+        flags: "--serial-path <path>",
+        description: "Serial device path for transport=serial",
+      },
+    },
+    baudRate: {
+      kind: "string",
+      cli: {
+        flags: "--baud-rate <n>",
+        description: "Serial baud rate (default 115200)",
+      },
+    },
+    dmPolicy: {
+      kind: "string",
+      cli: {
+        flags: "--dm-policy <policy>",
+        description: "pairing (default), allowlist, open, or disabled",
+      },
+    },
+    groupTransmit: {
+      kind: "boolean",
+      cli: {
+        flags: "--group-transmit",
+        description: "Opt in to channel/broadcast transmission (off by default — airtime rule)",
+      },
+    },
+    useEnv: {
+      kind: "boolean",
+      cli: {
+        flags: "--use-env",
+        description: "Take the node from MESHTASTIC_HOST or MESHTASTIC_SERIAL in the gateway environment",
+        defaultValue: false,
+      },
+    },
+  },
+  legacyAdapter: meshtasticSetupAdapter,
+});

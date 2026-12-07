@@ -46,7 +46,7 @@ import {
 } from "./policy.js";
 import { probeMeshtastic } from "./probe.js";
 import { resolveMeshtasticOutboundSessionRoute } from "./session-route.js";
-import { meshtasticSetupAdapter, meshtasticSetupWizard } from "./setup-surface.js";
+import { meshtasticSetupContract, meshtasticSetupWizard } from "./setup-surface.js";
 import type { CoreConfig, MeshtasticGroupConfig, MeshtasticProbe } from "./types.js";
 
 const meta = {
@@ -164,7 +164,7 @@ export const meshtasticPlugin: ChannelPlugin<ResolvedMeshtasticAccount, Meshtast
         ...meta,
         quickstartAllowFrom: true,
       },
-      setup: meshtasticSetupAdapter,
+      setupContract: meshtasticSetupContract,
       setupWizard: meshtasticSetupWizard,
       capabilities: {
         chatTypes: ["direct", "group"],

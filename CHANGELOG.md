@@ -6,6 +6,12 @@ This fork (`fintlp/openclaw-meshtastic`) is the maintained line; upstream
 (`skrashevich/openclaw-meshtastic`) has been dormant since May 2026. Fixes
 are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
+## Unreleased
+
+Changed
+
+- **Setup moved off the deprecated OpenClaw setup API (#63).** The plugin now exposes a channel-owned `setupContract` instead of the deprecated `setup` adapter, and `package.json` declares its `channels add` flags under `openclaw.channel.setup.fields` instead of the deprecated `cliAddOptions`. Both replacements exist since OpenClaw 2026.10.5, so the minimum OpenClaw version is unchanged. `openclaw channels add meshtastic` keeps the same flags (`--transport`, `--host`, `--tls`, `--serial-path`, `--baud-rate`, `--dm-policy`, `--group-transmit` and `--use-env`) and writes the same config as before; this was checked against 2026.10.5 and 2026.12.3. The setup adapter also declares an empty `singleAccountKeysToMove`, which opts out of the host's legacy promotion keys; none of them exist in this plugin's config, so promotion behaviour is unchanged.
+
 ## 2026.12.1 - 2026-12-06
 
 Fixed
