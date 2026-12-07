@@ -6,6 +6,12 @@ This fork (`fintlp/openclaw-meshtastic`) is the maintained line; upstream
 (`skrashevich/openclaw-meshtastic`) has been dormant since May 2026. Fixes
 are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
+## Unreleased
+
+Fixed
+
+- **`openclaw channels status --probe` no longer kicks the running channel off the node over TCP (port of openclaw-meshcore #115).** The probe runs inside the gateway and opened a second TCP client to the node. Meshtastic firmware serves one TCP API client at a time and force-closes the previous connection when a new one arrives, so each probe could drop the channel's live link and force a restart. For TCP and serial the probe now reports from the channel's live connection when there is one and never dials the node; while the channel is still connecting it reports "probe skipped". Without a running channel (setup, channel disabled) it dials and releases the node as before. HTTP keeps its request-based probe. No config change, minimum OpenClaw version unchanged.
+
 ## 2026.12.2 - 2026-12-07
 
 Added
