@@ -1,0 +1,84 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const { state } = vi.hoisted(() => ({
+  state: { configureError: null as Error | null, disconnects: 0, disconnectNever: false },
+}));
+
+vi.mock("@meshtastic/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@meshtastic/core")>();
+  class FakeMeshDevice {
+    events = {
+      onDeviceStatus: { subscribe: () => () => undefined },
+      onMyNodeInfo: { subscribe: () => () => undefined },
+    };
+    async configure() {
+      if (state.configureError) throw state.configureError;
+    }
+    setHeartbeatInterval() {}
+    disconnect() {
+      state.disconnects += 1;
+      return state.disconnectNever ? new Promise<void>(() => undefined) : Promise.resolve();
+    }
+  }
+  return { ...actual, MeshDevice: FakeMeshDevice };
+});
+
+vi.mock("@meshtastic/transport-node", () => ({
+  TransportNode: { create: vi.fn(async () => ({})) },
+}));
+
+import {
+  connectMeshtasticDevice,
+  disconnectMeshtasticDevice,
+  getMeshtasticDevice,
+} from "./device-client.js";
+
+const params = {
+  accountId: "acct-cleanup",
+  transport: "tcp" as const,
+  host: "192.0.2.30",
+  port: 4403,
+  tls: false,
+  serialPath: "",
+  baudRate: 115200,
+};
+
+describe("connectMeshtasticDevice cleanup", () => {
+  afterEach(async () => {
+    state.configureError = null;
+    state.disconnectNever = false;
+    state.disconnects = 0;
+    vi.useRealTimers();
+    await disconnectMeshtasticDevice(params.accountId);
+  });
+
+  it("does not leave a handle registered when configure() fails", async () => {
+    state.configureError = new Error("Device connection lost");
+    await expect(connectMeshtasticDevice(params)).rejects.toThrow(/connection lost/);
+    expect(getMeshtasticDevice(params.accountId)).toBeUndefined();
+    expect(state.disconnects).toBe(1);
+  });
+
+  it("keeps the handle when configure() succeeds", async () => {
+    const handle = await connectMeshtasticDevice(params);
+    expect(getMeshtasticDevice(params.accountId)).toBe(handle);
+  });
+
+  it("clears the disconnect timeout timer when disconnect resolves", async () => {
+    await connectMeshtasticDevice({ ...params, autoConfigure: false });
+    vi.useFakeTimers();
+    await disconnectMeshtasticDevice(params.accountId);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("still gives up after the disconnect timeout when the device never answers", async () => {
+    await connectMeshtasticDevice({ ...params, autoConfigure: false });
+    state.disconnectNever = true;
+    vi.useFakeTimers();
+    const done = disconnectMeshtasticDevice(params.accountId);
+    expect(getMeshtasticDevice(params.accountId)).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(5_000);
+    await expect(done).resolves.toBeUndefined();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

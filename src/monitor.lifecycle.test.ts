@@ -192,4 +192,18 @@ describe("monitorMeshtasticProvider lifecycle (meshcore#4 port)", () => {
     });
     await expect(monitorPromise).rejects.toThrow(/disconnected during startup/);
   });
+
+  it("configure() failure releases listeners and the device before rejecting", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const { handle } = createHandle();
+    handle.configure.mockRejectedValue(new Error("Device connection lost"));
+    connectMeshtasticDeviceMock.mockResolvedValue(handle);
+
+    const monitorPromise = monitorMeshtasticProvider({
+      config: { channels: { meshtastic: { host: "192.0.2.10" } } } as CoreConfig,
+      runtime: { log: vi.fn(), error: vi.fn() } as never,
+    });
+    await expect(monitorPromise).rejects.toThrow(/connection lost/);
+    expect(disconnectMeshtasticDeviceMock).toHaveBeenCalledWith("default");
+  });
 });

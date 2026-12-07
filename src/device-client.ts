@@ -154,7 +154,16 @@ export async function connectMeshtasticDevice(params: {
   devices.set(params.accountId, handle);
 
   if (params.autoConfigure !== false) {
-    await handle.configure();
+    try {
+      await handle.configure();
+    } catch (error) {
+      // Do not leave a half-open handle registered: it would hold the node's
+      // single API client slot and be picked up by the next send.
+      if (devices.get(params.accountId) === handle) {
+        await disconnectMeshtasticDevice(params.accountId);
+      }
+      throw error;
+    }
   }
 
   return handle;
@@ -170,15 +179,16 @@ export async function disconnectMeshtasticDevice(accountId: string): Promise<voi
   // Remove from map immediately so reconnect attempts don't deadlock on
   // the stale handle.
   devices.delete(accountId);
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
       handle.device.disconnect(),
-      new Promise<never>((_, reject) =>
-        setTimeout(
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
           () => reject(new Error(`disconnect timeout (${DISCONNECT_TIMEOUT_MS}ms)`)),
           DISCONNECT_TIMEOUT_MS,
-        ),
-      ),
+        );
+      }),
     ]);
   } catch (error) {
     // Swallow all errors – the handle is already removed from the map and
@@ -188,6 +198,8 @@ export async function disconnectMeshtasticDevice(accountId: string): Promise<voi
     if (!(error instanceof Error) || !error.message.includes("Invalid state")) {
       // Non-fatal: device already gone from map.
     }
+  } finally {
+    clearTimeout(timer);
   }
 }
 

@@ -715,7 +715,14 @@ export function monitorMeshtasticProvider(
       }),
     );
 
-    await handle.configure();
+    try {
+      await handle.configure();
+    } catch (error) {
+      // Release listeners and the node's single API client slot before the
+      // lifecycle rejects; the health monitor restarts the account.
+      doCleanup();
+      throw error;
+    }
 
     // Operator manual-verification marks (issue #7), applied AFTER the
     // connect replay so pins created by the replay are covered. Pins for
