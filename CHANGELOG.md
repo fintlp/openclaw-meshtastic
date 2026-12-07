@@ -8,6 +8,10 @@ are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
 ## Unreleased
 
+Added
+
+- Optional part numbering for long replies. Set `chunkNumbering: true` and a reply that needs more than one radio message gets a `[1/3] ` style prefix on each part, so readers can tell when parts are missing or out of order. Off by default, because the prefix (6 bytes or more) costs airtime and counts against `textChunkLimit`. Single-part replies never get a prefix.
+
 Security
 
 - The plugin no longer decrypts mesh traffic itself (#89). The node already decrypts its own channels and PKI DMs on every transport, so a packet that still arrives encrypted belongs to a channel the node does not carry. The plugin used to decrypt those with a key picked by the channel hash (hash 0 to 7 used as a channel index, anything else as channel 0), wrong nonce bytes and no protobuf parse, and passed the result on as a channel message: noise for other keys, protobuf bytes for same-key channels under another name. They are now dropped. The first drop per connection is logged at gateway level, later ones at debug. Channels and DMs the node decodes are unchanged. Supersedes the key-expansion fix in #88 (#82).
@@ -16,6 +20,7 @@ Security
 
 Changed
 
+- The plugin now splits long replies itself instead of letting the OpenClaw host cut them first. The split is the same byte-accurate, grapheme-safe one the plugin already used, so it now covers the whole reply. This is needed for part numbering, since only the plugin knows the final part count.
 - The plugin now builds and typechecks against OpenClaw 2026.12.3, which bundles the same zod. The minimum OpenClaw version stays 2026.10.5, and CI also runs the full test suite on 2026.10.5.
 
 Fixed
