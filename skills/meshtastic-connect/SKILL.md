@@ -32,6 +32,7 @@ Get a user's OpenClaw agent onto their Meshtastic mesh: reachable by DM from any
 ## Compatibility (read before installing)
 
 - **Minimum OpenClaw: 2026.10.5.** The plugin declares it in `peerDependencies`, `compat.pluginApi` and `install.minHostVersion`.
+- **Use plugin 2026.12.3 or newer before running `openclaw channels status --probe` on a live gateway with TCP.** In older versions the probe opens a second TCP client, and the node firmware closes the running channel's connection when a new client connects, so the channel can restart after a probe.
 - **OpenClaw 2026.12.x needs plugin 2026.12.1 or newer.** Older plugin versions make `openclaw doctor --fix` fail with an ENOENT on `@serialport/parser-delimiter`. Updating the plugin fixes it, no hand edit needed.
 - **OpenClaw 2026.10.5 or newer needs plugin 2026.10.24 or newer.** Older plugins fail to register at gateway boot with: The requested module 'openclaw/plugin-sdk/extension-shared' does not provide an export named 'runStoppablePassiveMonitor'.
 - Transports: TCP (4403) is verified daily in production. HTTP (4433) and USB serial are implemented and test-covered but not yet run on production hardware.
@@ -112,5 +113,7 @@ The zero-airtime shortcut is a `https://geojson.io/#data=data:application/json,<
 3. Nothing arrives? Read `openclaw channels logs --channel meshtastic` and look for an `identity gate drop` line first. A sender whose pinned key fails verification is a gate decision, not a radio fault. Then check the pairing list.
 
 ## Maintenance & support
+
+Day-2 help: plugin 2026.12.2 and newer ship an owner-only `/meshtastic-operate` command for status, pairing, updates and troubleshooting (on Telegram it shows as `/meshtastic_operate`). It is never offered to the model.
 
 Maintained line: `fintlp/openclaw-meshtastic` (fork of the dormant skrashevich original). Issues: https://github.com/fintlp/openclaw-meshtastic/issues. Changes to this skill: [skills/CHANGELOG.md](https://github.com/fintlp/openclaw-meshtastic/blob/main/skills/CHANGELOG.md) in the same repo.
