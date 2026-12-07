@@ -6,7 +6,7 @@ Skills in this folder are published to ClawHub separately from the plugin, with 
 
 - New compatibility note: use plugin 2026.12.3 or newer before running `openclaw channels status --probe` on a live gateway; older versions can knock the running channel off the node.
 - Points owners at the bundled `/meshtastic-operate` command (`/meshtastic_operate` on Telegram) for day-2 help.
-- ClawHub display name set to "Meshtastic Connect" (1.1.0 showed the slug).
+- Published with `--name "Meshtastic Connect"`, but ClawHub kept the stored display name on this update, so the listing still shows the slug. The ClawHub changelog for 1.1.1 claims the name was set; that bullet is wrong and cannot be edited there.
 
 ## meshtastic-connect 1.1.0 - 2026-12-07
 
