@@ -289,29 +289,28 @@ Both gates are required: a listed channel with no `groupAllowFrom` (and no per-g
 
 ### 3. Optional: dedicate an agent to mesh traffic
 
-To route Meshtastic messages to a separate agent (different model, workspace, or personality):
+To route Meshtastic messages to a separate, tool-restricted agent (its own workspace, model or persona):
 
 ```json5
 {
   agents: {
-    list: [
-      { id: "main", workspace: "~/.openclaw/workspace" },
-      {
-        id: "meshtastic",
-        workspace: "~/.openclaw/workspace-meshtastic",
-        model: { primary: "openrouter/deepseek/deepseek-v4-flash" },
-        tools: { profile: "messaging" },
+    ownership: "explicit",
+    defaults: { systemAgent: { agentId: "main" } }, // channels without a binding go here
+    entries: {
+      main: { workspace: "~/.openclaw/workspace" },
+      mesh: {
+        workspace: "~/.openclaw/workspace-mesh",
+        tools: { deny: ["exec", "process", "write", "edit", "apply_patch", "gateway", "sessions_spawn"] },
       },
-    ],
+    },
   },
   bindings: [
-    { agentId: "main", match: { channel: "telegram", accountId: "default" } },
-    { agentId: "meshtastic", match: { channel: "meshtastic", accountId: "default" } },
+    { agentId: "mesh", match: { channel: "meshtastic", accountId: "*" } },
   ],
 }
 ```
 
-Without a binding, Meshtastic traffic goes to the default agent.
+With one agent, Meshtastic traffic goes to that agent. With two or more, set `agents.defaults.systemAgent` or bind every channel you run, because `channel: "*"` is not a wildcard. [docs/AGENT-SCOPING.md](docs/AGENT-SCOPING.md) explains the recipe, group tool policy and physical actions.
 
 ### 4. Environment variables (default account)
 
@@ -322,6 +321,19 @@ Without a binding, Meshtastic traffic goes to the default agent.
 - `MESHTASTIC_SERIAL` — serial device path
 
 See [docs/meshtastic.md](./docs/meshtastic.md) for the full configuration reference.
+
+## Update
+
+Plugin code loads only at gateway boot, and OpenClaw 12.x refuses `plugins update` while the gateway runs:
+
+```bash
+openclaw gateway stop
+openclaw plugins update meshtastic
+openclaw gateway start
+openclaw channels status --probe
+```
+
+Add `--accept-capabilities` when OpenClaw refuses the update with "requires capability consent" (a release added a capability, such as the bundled skill in 2026.12.2). Where launchd or systemd owns the gateway, stop and start it through the service manager. Update one plugin at a time and check status after each. On plugin versions before 2026.12.3, skip `--probe`: it opened a second TCP client, which the node answers by dropping the running channel.
 
 ## Encryption (TCP / serial)
 
@@ -342,6 +354,7 @@ Note what AES-CTR does **not** give you: authenticity. A decrypted packet's `fro
 - [docs/meshtastic.md](docs/meshtastic.md) — full configuration reference.
 - [bundled-skills/meshtastic-operate](bundled-skills/meshtastic-operate/SKILL.md): operator skill shipped with the plugin. Run `/meshtastic-operate` from an owner channel for status, pairing, updates and troubleshooting. Telegram shows it as `/meshtastic_operate`, because Telegram command names allow only letters, digits and underscores. Slash command only; it never enters a model prompt.
 - [skills/meshtastic-connect](skills/meshtastic-connect/SKILL.md): the onboarding skill on ClawHub (`@fintlp/meshtastic-connect`), published separately ([skills/CHANGELOG.md](skills/CHANGELOG.md)).
+- [docs/AGENT-SCOPING.md](docs/AGENT-SCOPING.md): a dedicated, tool-restricted agent for mesh traffic.
 - [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) — verified host/plugin/transport matrix, known interop quirks.
 - [docs/PUBLISHING.md](docs/PUBLISHING.md) — the ClawHub release run-book.
 - [CHANGELOG.md](CHANGELOG.md) — release history, mechanism-level entries.

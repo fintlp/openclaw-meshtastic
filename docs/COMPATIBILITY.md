@@ -8,6 +8,8 @@ The maintenance policy behind this matrix — tracked SDK surface, deprecation r
 
 | OpenClaw | Plugin | Status |
 |---|---|---|
+| 2026.12.3 | 2026.12.3 | 🟡 running on the production host since 2026-12-07 (TCP): registered, live inbound, `openclaw doctor --fix` exits 0, `openclaw channels status --probe` no longer opens a second TCP client; live DM round-trip still pending |
+| 2026.10.5 | 2026.12.3 | ✅ verified (2026-12-07: 564/564 tests, typecheck, dist build on the floor host; no live-radio verification) |
 | 2026.12.3 | 2026.12.1 | 🟡 installed on the production host (2026-12-06): registered, `openclaw doctor --fix` exits 0; live DM round-trip still pending |
 | 2026.12.x | ≤ 2026.11.x | ❌ `openclaw doctor --fix` fails with ENOENT on `@serialport/parser-delimiter` (host bug openclaw/openclaw#207718); update the plugin to 2026.12.1 or newer |
 | 2026.10.5 | 2026.10.24 | ✅ verified (2026-10-20: 87/87 tests, typecheck, dist build; registered + connected on the production host after the 2026-10-20 restart) |
