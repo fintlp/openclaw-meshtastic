@@ -1,6 +1,6 @@
 import { TransportHTTP } from "@meshtastic/transport-http";
 import { resolveMeshtasticAccount } from "./accounts.js";
-import { buildMeshtasticTransportAddress } from "./device-client.js";
+import { buildMeshtasticTransportAddress, getMeshtasticDevice } from "./device-client.js";
 import { formatMeshtasticEndpoint } from "./transport.js";
 import type { CoreConfig, MeshtasticProbe } from "./types.js";
 
@@ -33,6 +33,26 @@ export async function probeMeshtastic(
           ? "missing serialPath"
           : "missing host",
     };
+  }
+
+  // The node's TCP API (and a serial port) serves one client at a time:
+  // firmware force-closes the previous TCP connection when a new client
+  // connects. `openclaw channels status --probe` runs inside the gateway, so
+  // dialing here while the running channel holds the link would kick the
+  // channel off the node and force a restart. When the channel has a handle
+  // in this process, report from it and never dial. HTTP is request-based
+  // and keeps the dial probe.
+  if (account.transport !== "http") {
+    const live = getMeshtasticDevice(account.accountId);
+    if (live) {
+      if (!live.connected) {
+        return {
+          ...base,
+          error: "channel is connecting; probe skipped so it does not take the node's only client slot",
+        };
+      }
+      return { ...base, ok: true };
+    }
   }
 
   const started = Date.now();

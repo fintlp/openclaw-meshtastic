@@ -6,6 +6,8 @@ export type MeshtasticDeviceHandle = {
   accountId: string;
   device: MeshDevice;
   myNodeNum: number | null;
+  /** True while the transport reports DeviceConnected or DeviceConfigured. */
+  connected?: boolean;
   configure: () => Promise<void>;
 };
 
@@ -131,6 +133,17 @@ export async function connectMeshtasticDevice(params: {
       device.setHeartbeatInterval(30_000);
     },
   };
+
+  device.events.onDeviceStatus.subscribe((status: Types.DeviceStatusEnum) => {
+    if (
+      status === Types.DeviceStatusEnum.DeviceConnected ||
+      status === Types.DeviceStatusEnum.DeviceConfigured
+    ) {
+      handle.connected = true;
+    } else if (status === Types.DeviceStatusEnum.DeviceDisconnected) {
+      handle.connected = false;
+    }
+  });
 
   device.events.onMyNodeInfo.subscribe((info: { myNodeNum?: number }) => {
     if (typeof info.myNodeNum === "number") {
