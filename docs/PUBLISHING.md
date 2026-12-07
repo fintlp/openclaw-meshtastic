@@ -25,7 +25,10 @@ inspector validates the packed artifact, not your intentions.
   and `openclaw.runtimeSetupEntry: "./dist/setup-entry.js"`. Missing → publish
   blocked `package-entrypoint-missing`.
 4. **Compat fields present:** `openclaw.compat.pluginApi`,
-  `openclaw.build.openclawVersion`.
+  `openclaw.build.openclawVersion` (`>=2026.10.5` / `2026.12.3` here).
+  `compat.pluginApi` is the supported floor; `build.openclawVersion` is the
+  host the plugin builds and typechecks against (the `openclaw`
+  devDependency). CI also runs the tests on the floor host.
 5. No warning is expected any more. The legacy `channelEnvVars` field (and
   its intentional `channel-env-vars` warning) was removed in v2026.10.32, and
   2026.12.2 validated with 0 warnings. A warning now is worth reading.

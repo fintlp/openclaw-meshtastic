@@ -8,6 +8,14 @@ are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
 ## Unreleased
 
+Security
+
+- zod is now 4.6.7, which fixes GHSA-mrhx-c7xc-m3w5 (memory exhaustion while validating oversized collections). zod only validates operator-written config here, never mesh traffic, so exposure was low (#47).
+
+Changed
+
+- The plugin now builds and typechecks against OpenClaw 2026.12.3, which bundles the same zod. The minimum OpenClaw version stays 2026.10.5, and CI also runs the full test suite on 2026.10.5.
+
 Fixed
 
 - A failed connect handshake no longer leaves a half-open connection behind. If configure() fails, the plugin now closes the device and drops its listeners before the channel restarts. Before, the dead handle could hold the node's single API client slot, and the next send could pick it up.
