@@ -102,3 +102,16 @@ describe("recordNodeTxCounter (cumulative txAirSecs)", () => {
     expect(getNodeAirtime("default")?.txPercent).toBeCloseTo(1, 5);
   });
 });
+
+describe("loosening the limits", () => {
+  afterEach(() => clearAirtimeState());
+
+  it("accepts values above the EU868 defaults, up to 100", () => {
+    const loose = resolveAirtimeBudget({ dutyCyclePercent: 50, nodeCeilingPercent: 60, busyChannelPercent: 80 });
+    expect(loose).toMatchObject({ dutyCyclePercent: 50, nodeCeilingPercent: 60, busyChannelPercent: 80 });
+    setNodeAirtime("default", { at: NOW, txPercent: 40, channelPercent: 70 });
+    expect(() => assertAirtimeBudget({ ...base, budget: loose, packetMs: [600_000], now: NOW })).not.toThrow();
+    expect(resolveAirtimeBudget({ dutyCyclePercent: 101 }).dutyCyclePercent).toBe(9);
+  });
+});
+
