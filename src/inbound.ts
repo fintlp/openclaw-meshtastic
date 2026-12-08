@@ -344,9 +344,13 @@ export async function handleMeshtasticInbound(params: {
     store && params.replayOf === undefined
       ? store.findDuplicate(account.accountId, dedupeKey)
       : null;
-  if (existingDupe && (existingDupe.state === "dispatched" || existingDupe.state === "dead")) {
+  // #93: a DM match older than the 24 h retransmit window is a replay. It is
+  // dropped whatever the stored row's state, never redelivered.
+  if (existingDupe && (existingDupe.replay || existingDupe.state === "dispatched" || existingDupe.state === "dead")) {
     runtime.log?.(
-      `meshtastic: drop duplicate inbound (sender ${message.senderId} packet ${message.messageId})`,
+      existingDupe.replay
+        ? `meshtastic: drop replayed DM (sender ${message.senderId} packet ${message.messageId} was first received more than 24 h ago)`
+        : `meshtastic: drop duplicate inbound (sender ${message.senderId} packet ${message.messageId})`,
     );
     return;
   }
@@ -518,7 +522,9 @@ export async function handleMeshtasticInbound(params: {
     });
     if (res.duplicate) {
       runtime.log?.(
-        `meshtastic: drop duplicate inbound (sender ${message.senderId} packet ${message.messageId})`,
+        res.replay
+          ? `meshtastic: drop replayed DM (sender ${message.senderId} packet ${message.messageId} was first received more than 24 h ago)`
+          : `meshtastic: drop duplicate inbound (sender ${message.senderId} packet ${message.messageId})`,
       );
       return;
     }

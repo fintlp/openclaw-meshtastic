@@ -62,7 +62,12 @@ export type DurabilityEvent = {
 };
 
 export type ClaimResult = "claimed" | "busy" | "dead";
-export type IntakeResult = { id: number; duplicate: boolean };
+export type IntakeResult = {
+  id: number;
+  duplicate: boolean;
+  /** A DM duplicate older than the retransmit window: a replay, not a retransmit (#93). */
+  replay?: boolean;
+};
 export type DurabilityMetrics = {
   pending: number;
   dead: number;
@@ -86,7 +91,10 @@ export type DurabilityStore = {
   /** Read-only duplicate probe (before any dispatch work, incl. commands). */
   isDuplicate(accountId: string, dedupeKey: string): boolean;
   /** Duplicate probe WITH row state — a hit on a pending/inflight row means redeliver, not drop (review round-3 m7). */
-  findDuplicate(accountId: string, dedupeKey: string): { id: number; state: DurabilityDispatchState } | null;
+  findDuplicate(
+    accountId: string,
+    dedupeKey: string,
+  ): { id: number; state: DurabilityDispatchState; replay: boolean } | null;
   /** Atomically claim a dispatch slot; counts the attempt. */
   claim(accountId: string, id: number, maxAttempts: number, leaseMs: number): ClaimResult;
   /** Atomically claim the oldest pending event for replay (optionally after a given id); null when none. */
@@ -170,6 +178,23 @@ const INCOMPLETE = "admission = 'admitted' AND dispatch_state IN ('pending','inf
  * which double-dispatched retransmits straddling 00:00 UTC.)
  */
 const DEDUPE_WINDOW_MS = 86_400_000;
+
+/**
+ * DM replay window (#93). A recorded DM re-sent on air after the 24 h window
+ * would otherwise be admitted again with the original sender's identity
+ * grade. For direct messages a sender:packet match is a duplicate for 30
+ * days (still bounded by retention and maxEvents pruning). Packet ids from
+ * firmware 2.x carry 22 random bits per packet plus a counter that starts at
+ * a random value on every boot (Router.cpp generatePacketId), so a fresh DM
+ * reusing an old id is a ~2^-32 event per stored DM. Group rows keep 24 h.
+ */
+export const DM_REPLAY_WINDOW_MS = 30 * 86_400_000;
+
+function dedupeWindowMs(kind: string | undefined): number {
+  return kind === "direct" ? DM_REPLAY_WINDOW_MS : DEDUPE_WINDOW_MS;
+}
+
+type DupRow = { id: number; received_at: number; dispatch_state: string; kind: string };
 
 type EventRow = {
   id: number; account_id: string; dedupe_key: string; received_at: number;
@@ -267,7 +292,7 @@ export async function openDurabilityStore(params: {
     " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)" +
     " ON CONFLICT (account_id, dedupe_key) DO NOTHING",
   );
-  const qFindDup = db.prepare("SELECT id, received_at, dispatch_state FROM events WHERE account_id = ? AND dedupe_key = ?");
+  const qFindDup = db.prepare("SELECT id, received_at, dispatch_state, kind FROM events WHERE account_id = ? AND dedupe_key = ?");
   // Live in-process claims (review round-3 m8): an in-process reconnect must
   // not reclaim a turn this process is still running.
   const liveClaims = new Set<number>();
@@ -380,11 +405,12 @@ export async function openDurabilityStore(params: {
 
   const store: DurabilityStore = {
     intake(p) {
-      const existing = qFindDup.get(p.accountId, p.dedupeKey) as { id: number; received_at: number } | undefined;
+      const existing = qFindDup.get(p.accountId, p.dedupeKey) as DupRow | undefined;
       if (existing) {
-        if (Date.now() - existing.received_at <= DEDUPE_WINDOW_MS) {
+        const age = Date.now() - existing.received_at;
+        if (age <= dedupeWindowMs(existing.kind)) {
           qBumpDup.run();
-          return { id: existing.id, duplicate: true };
+          return { id: existing.id, duplicate: true, replay: age > DEDUPE_WINDOW_MS };
         }
         // Stale match: replace as new (delete + fresh row, new id at the
         // tail so replay ordering stays receive-ordered).
@@ -397,8 +423,8 @@ export async function openDurabilityStore(params: {
       if (Number(res.changes) === 1) {
         return { id: Number(res.lastInsertRowid), duplicate: false };
       }
-      const row = qFindDup.get(p.accountId, p.dedupeKey) as { id: number; received_at: number } | undefined;
-      if (row && Date.now() - row.received_at > DEDUPE_WINDOW_MS) {
+      const row = qFindDup.get(p.accountId, p.dedupeKey) as DupRow | undefined;
+      if (row && Date.now() - row.received_at > dedupeWindowMs(row.kind)) {
         qDeleteById.run(row.id);
         const retry = qIntake.run(
           p.accountId, p.dedupeKey, Date.now(), p.senderTs, p.kind, p.peerId,
@@ -413,8 +439,8 @@ export async function openDurabilityStore(params: {
     },
 
     isDuplicate(accountId, dedupeKey) {
-      const row = qFindDup.get(accountId, dedupeKey) as { received_at: number } | undefined;
-      const found = row !== undefined && Date.now() - row.received_at <= DEDUPE_WINDOW_MS;
+      const row = qFindDup.get(accountId, dedupeKey) as DupRow | undefined;
+      const found = row !== undefined && Date.now() - row.received_at <= dedupeWindowMs(row.kind);
       if (found) {
         qBumpDup.run();
       }
@@ -422,16 +448,18 @@ export async function openDurabilityStore(params: {
     },
 
     findDuplicate(accountId, dedupeKey) {
-      const row = qFindDup.get(accountId, dedupeKey) as
-        | { id: number; received_at: number; dispatch_state: string }
-        | undefined;
-      if (!row || Date.now() - row.received_at > DEDUPE_WINDOW_MS) {
+      const row = qFindDup.get(accountId, dedupeKey) as DupRow | undefined;
+      if (!row || Date.now() - row.received_at > dedupeWindowMs(row.kind)) {
         // Outside the sliding window this is not a duplicate at all: intake
         // will replace the stale row as new.
         return null;
       }
       qBumpDup.run();
-      return { id: row.id, state: row.dispatch_state as DurabilityDispatchState };
+      return {
+        id: row.id,
+        state: row.dispatch_state as DurabilityDispatchState,
+        replay: Date.now() - row.received_at > DEDUPE_WINDOW_MS,
+      };
     },
 
     claim(accountId, id, maxAttempts, leaseMs) {

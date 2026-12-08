@@ -136,6 +136,7 @@ More consequences:
 - **Updates and restarts mid-conversation.** A DM arrives, the gateway restarts for an update seconds later — after boot, undispatched messages are replayed to the agent in log order.
 - **Crash recovery.** Frames received but not yet dispatched are re-delivered on the next start instead of vanishing. A turn that was running when the process died counts as an attempt and is retried (bounded — see below), so a crash loop cannot replay forever.
 - **Sender retries.** Nodes retransmit when an acknowledgement is lost, and a reconnecting gateway re-hears frames. Persistent dedupe (sender node number + packet id, sliding 24 h window) collapses those re-deliveries into one turn, so a flaky link does not produce duplicate answers.
+- **Recorded DMs replayed on air.** Anyone can record a DM and send the same frame again later; the node accepts it, and it would arrive with the original sender's identity grade. For DMs the dedupe match therefore holds for **30 days**: a repeat older than 24 h is dropped with `drop replayed DM` in the log. The protection is bounded by `retentionDays` and `maxEvents` pruning, and it is off when durability is off. Channel traffic keeps the 24 h window.
 
 **The honest limits (read these before relying on it):**
 

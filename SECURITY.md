@@ -146,8 +146,10 @@ The inbound durability log (default on) stores admitted message bodies in
 `state/meshtastic-durability-<accountId>.sqlite` only while work is pending.
 Dispatched and dead-lettered rows are blanked in place (SQLite `secure_delete`
 plus an hourly WAL truncate checkpoint), leaving dedupe keys and metadata on a
-30-day / 50 000-event pruning budget. Set `durability.enabled: false` to opt
-out, and delete the `.sqlite` file and its `-wal`/`-shm` sidecars to remove
+30-day / 50 000-event pruning budget. Those keys are also the DM replay
+protection: a DM whose sender and packet id are still in the log is dropped.
+Set `durability.enabled: false` to opt
+out (this also turns off DM replay protection), and delete the `.sqlite` file and its `-wal`/`-shm` sidecars to remove
 any kept copy.
 
 What is stored where (paths under `~/.openclaw`):

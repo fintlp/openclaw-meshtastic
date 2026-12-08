@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -554,6 +554,54 @@ describe("inbound durability (#8, redelivery + duplicate-drop)", () => {
       expect(runtime.log).toHaveBeenCalledWith(expect.stringContaining("drop duplicate inbound"));
     } finally {
       store?.close();
+    }
+  });
+
+  it("a DM replayed after the 24 h retransmit window is dropped with a replay log line (#93)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "meshtastic-beh-dur-"));
+    const dbPath = join(dir, "d.sqlite");
+    const store = await openDurabilityStore({ dbPath });
+    try {
+      const msg = createMessage({ text: "open the gate", timestamp: 1700000001234 });
+      const key = meshtasticDedupeKey({
+        senderNodeNum: msg.senderNodeNum,
+        packetId: msg.messageId,
+      });
+      const row = store!.intake({
+        accountId: "default",
+        dedupeKey: key,
+        kind: "direct",
+        peerId: msg.senderId,
+        senderTs: msg.timestamp,
+        body: "open the gate",
+        rawJson: JSON.stringify(msg),
+      });
+      store!.claim("default", row.id, 3, 60_000);
+      store!.markDispatched("default", row.id);
+      const sqlite = await import("node:sqlite");
+      const raw = new sqlite.DatabaseSync(dbPath);
+      raw.exec("PRAGMA busy_timeout = 2000;");
+      raw.prepare("UPDATE events SET received_at = ? WHERE id = ?").run(Date.now() - 3 * 86_400_000, row.id);
+      raw.close();
+
+      const inboundRun = vi.fn(async () => ({ dispatched: true }));
+      installDispatchRuntime(inboundRun);
+      const runtime = createRuntimeEnv();
+      await handleMeshtasticInbound({
+        message: msg,
+        account: createAccount({
+          config: { dmPolicy: "allowlist", allowFrom: ["!00000002"], groupPolicy: "disabled" },
+        }),
+        config: { channels: { meshtastic: { host: "192.168.1.10" } } } as CoreConfig,
+        runtime,
+        sendReply: vi.fn(async () => undefined),
+        durability: store,
+      });
+      expect(inboundRun).not.toHaveBeenCalled();
+      expect(runtime.log).toHaveBeenCalledWith(expect.stringContaining("drop replayed DM"));
+    } finally {
+      store?.close();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
