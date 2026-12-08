@@ -179,7 +179,8 @@ context next to the sender id, never part of the message text):
   binding on firmware 2.8+). See the README section "Sender identity" for the full
   limits before relying on this grade.
 - **`signed`**: a broadcast the attached radio (firmware 2.8+) reports as XEdDSA-signed
-  (`MeshPacket.xeddsa_signed`), where the key the radio last reported for the sender is the
+  (`MeshPacket.xeddsa_signed`), where the key the radio's node database holds for the sender (learned only from the
+  connect replay and PKI packets, never from mesh adverts) is the
   keybook pin. Same trust root and TOFU limits as `pki-verified`. Annotation only: the
   identity gate gives it exactly the rights of `psk-grade`, and group traffic never carries
   command authority. A signature whose key conflicts with the pin stays `psk-grade`, with a

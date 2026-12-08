@@ -235,12 +235,26 @@ describe("monitor: signed broadcasts (#90)", () => {
   it("a signed broadcast whose node key conflicts with the pin is not shown as signed", async () => {
     const { subs, abortController, monitorPromise } = await startMonitor();
     observeNodeKey("default", SENDER, KEY_A, "nodeinfo");
-    observeNodeKey("default", SENDER, KEY_B, "user-packet");
+    observeNodeKey("default", SENDER, KEY_B, "nodeinfo");
     fire(subs, "onMeshPacket", rawPacket({}, true));
     fire(subs, "onMessagePacket", typedText({}));
     const message = await lastInboundMessage();
     expect(message.senderIdentity?.grade).toBe("psk-grade");
-    expect(message.senderIdentity?.detail).toContain("conflicts with the pin");
+    expect(message.senderIdentity?.detail).toContain("signature not shown");
+  });
+
+  it("review fix: node DB holds K', a forged NodeInfo with the pinned K arrives over the mesh, then a broadcast signed with K': not signed", async () => {
+    const { subs, abortController, monitorPromise } = await startMonitor();
+    // Connect replay: keybook pins K, then the node database reports K'.
+    fire(subs, "onNodeInfoPacket", { num: SENDER, user: { publicKey: Buffer.alloc(32, 0x11) } });
+    fire(subs, "onNodeInfoPacket", { num: SENDER, user: { publicKey: Buffer.alloc(32, 0x22) } });
+    // Forged mesh NodeInfo for SENDER carrying the pinned K.
+    fire(subs, "onUserPacket", { from: SENDER, data: { publicKey: new Uint8Array(Buffer.alloc(32, 0x11)) } });
+    // Broadcast as SENDER, signed with K' (the node verified it with K').
+    fire(subs, "onMeshPacket", rawPacket({}, true));
+    fire(subs, "onMessagePacket", typedText({}));
+    const message = await lastInboundMessage();
+    expect(message.senderIdentity?.grade).toBe("psk-grade");
     abortController.abort();
     await monitorPromise;
   });

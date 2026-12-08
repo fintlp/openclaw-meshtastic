@@ -213,12 +213,14 @@ let keyEventSink: ((line: string) => void) | null = null;
 let keyTestPath: string | undefined;
 
 /**
- * The key the attached node last reported for each sender (#90), from any
- * source (NodeInfo replay, User adverts, PKI packet provenance), together
- * with the keybook verdict for that sighting. In memory only: the node
- * replays its database on every connect. Firmware 2.8 verifies XEdDSA
- * signatures with the key its node database holds for the sender, so this is
- * the best evidence the plugin has of which key vouched for a signed packet.
+ * The key the attached node's own database holds for each sender (#90),
+ * together with the keybook verdict for that sighting. Fed ONLY by sources
+ * that reflect the node database: the NodeInfo replay on connect and PKI
+ * packet provenance (the node stamps the key it decrypted with). Never by
+ * User/NodeInfo packets from the mesh: anyone can send those for any node
+ * number, and the node may ignore them, so they say nothing about the key
+ * firmware 2.8 used to verify a signature. In memory only: the node replays
+ * its database on every connect.
  */
 type ObservedKey = {
   key: string;
@@ -227,6 +229,23 @@ type ObservedKey = {
 };
 const OBSERVED_KEYS_MAX = 4000;
 const observedKeys = new Map<string, Map<number, ObservedKey>>();
+/** Sources that reflect the attached node's database (see observedKeys). */
+const NODE_DB_KEY_SOURCES: ReadonlySet<NodeKeySource> = new Set(["nodeinfo", "pki-packet"]);
+/**
+ * Senders with a key mismatch (from ANY source, mesh adverts included) seen
+ * since their last clean node-database sighting. While set, a signature claim
+ * for that sender is never shown as signed.
+ */
+const signedSuspect = new Map<string, Set<number>>();
+
+function suspectSetFor(accountId: string): Set<number> {
+  let set = signedSuspect.get(accountId);
+  if (!set) {
+    set = new Set();
+    signedSuspect.set(accountId, set);
+  }
+  return set;
+}
 
 function rememberObservedKey(accountId: string, num: number, entry: ObservedKey): void {
   let book = observedKeys.get(accountId);
@@ -828,11 +847,19 @@ export function observeNodeKey(
 ): NodeKeyObservation | null {
   const observation = observeNodeKeyAgainstPin(accountId, num, publicKey, source);
   if (observation) {
-    rememberObservedKey(accountId, num, {
-      key: publicKey,
-      status: observation.status,
-      crc32Anomaly: observation.crc32Anomaly,
-    });
+    if (observation.status === "mismatch") {
+      suspectSetFor(accountId).add(num);
+    } else if (source === "nodeinfo") {
+      // A clean NodeInfo replay from the node database clears the suspicion.
+      suspectSetFor(accountId).delete(num);
+    }
+    if (NODE_DB_KEY_SOURCES.has(source)) {
+      rememberObservedKey(accountId, num, {
+        key: publicKey,
+        status: observation.status,
+        crc32Anomaly: observation.crc32Anomaly,
+      });
+    }
   }
   return observation;
 }
@@ -1059,10 +1086,12 @@ export function senderIdentityFromObservation(obs: NodeKeyObservation): Meshtast
  *
  * Defined like pki-verified: the node's claim, plus key continuity from the
  * keybook. The node verified the signature with the key its node database
- * holds for the sender; the plugin checks that the key the node last
- * reported for that sender is the pinned one. Without that evidence the
- * packet keeps psk-grade, and a key that conflicts with the pin (or with an
- * eviction tombstone) is never shown as signed. Reads the keybook, never
+ * holds for the sender; the plugin checks that the key the node database
+ * last reported (connect replay or PKI provenance, never mesh adverts) is
+ * the pinned one. Without that evidence the packet keeps psk-grade. A key
+ * that conflicts with the pin (or an eviction tombstone), a missing pin
+ * (saturated store, re-pin), and any mismatch seen for the sender since its
+ * last clean database replay all keep psk-grade. Reads the keybook, never
  * writes it.
  *
  * Annotation only: the identity gate grants nothing for this grade.
@@ -1073,6 +1102,13 @@ export function senderIdentityFromSignedClaim(
 ): MeshtasticSenderIdentity {
   if (!validNodeNum(num)) {
     return { grade: "psk-grade" };
+  }
+  if (signedSuspect.get(accountId)?.has(num)) {
+    return {
+      grade: "psk-grade",
+      detail:
+        "signature not shown: a key conflicting with the pin was seen for the sender since the node's last database replay",
+    };
   }
   const observed = observedKeys.get(accountId)?.get(num);
   const observedBytes = observed ? base64ToKeyBytes(observed.key) : null;
@@ -1120,19 +1156,8 @@ export function senderIdentityFromSignedClaim(
       detail: `signature not shown: the node's key for the sender conflicts with an evicted pin (fp=${tombstone.keyFp})`,
     };
   }
-  if (observed.status === "saturated") {
-    return {
-      grade: "signed",
-      keyFp,
-      keySha256,
-      firstContact: true,
-      detail: crcNote
-        ? `key store saturated with manually verified pins; key not pinned; no continuity; ${crcNote}`
-        : "key store saturated with manually verified pins; key not pinned; no continuity",
-    };
-  }
-  // No pin and no tombstone (for example right after an operator re-pin):
-  // no continuity to speak of until the next sighting pins the key.
+  // No pin and no tombstone (key store saturated, or right after an operator
+  // re-pin): no continuity, so never signed.
   return {
     grade: "psk-grade",
     keyFp,
@@ -1450,6 +1475,7 @@ export function resetNodeBookForTests(): void {
   keyMismatches.clear();
   lastMismatchTriple.clear();
   observedKeys.clear();
+  signedSuspect.clear();
   keyEventSink = null;
   keyTestPath = undefined;
   pending.clear();

@@ -8,6 +8,7 @@ import {
   KEY_BOOK_MAX_PINS,
   clearNodeKeyPin,
   getKeyTombstone,
+  markNodeKeyManuallyVerified,
   observeNodeKey,
   resetNodeBookForTests,
   revalidateSignedIdentity,
@@ -58,19 +59,64 @@ describe("senderIdentityFromSignedClaim (#90)", () => {
 
   it("a later matching sighting gives continuity: signed without first contact", () => {
     observeNodeKey("default", NUM, KEY_A, "nodeinfo");
-    observeNodeKey("default", NUM, KEY_A, "user-packet");
+    observeNodeKey("default", NUM, KEY_A, "nodeinfo");
     const id = senderIdentityFromSignedClaim("default", NUM);
     expect(id.grade).toBe("signed");
     expect(id.firstContact).toBeUndefined();
   });
 
-  it("the node's key conflicts with the pin: never shown as signed", () => {
-    observeNodeKey("default", NUM, KEY_A, "nodeinfo");
-    observeNodeKey("default", NUM, KEY_B, "user-packet"); // mismatch, pin kept
+  it("the node database's key conflicts with the pin: never shown as signed", () => {
+    observeNodeKey("default", NUM, KEY_A, "pki-packet");
+    observeNodeKey("default", NUM, KEY_B, "pki-packet"); // mismatch, pin kept
     const id = senderIdentityFromSignedClaim("default", NUM);
     expect(id.grade).toBe("psk-grade");
-    expect(id.detail).toContain("conflicts with the pin");
+    expect(id.detail).toContain("signature not shown");
     expect(id.firstContact).toBeUndefined();
+  });
+
+  it("review fix: mesh User/NodeInfo packets never feed the node-database key", () => {
+    // Only a mesh advert: anyone can send it, so it is no evidence of the
+    // node database. Pinned, but no node-database key known.
+    observeNodeKey("default", NUM, KEY_A, "user-packet");
+    expect(senderIdentityFromSignedClaim("default", NUM).grade).toBe("psk-grade");
+  });
+
+  it("review fix: forged advert carrying the pinned key cannot launder a node DB key conflict", () => {
+    // Keybook pins K (KEY_A); the node database then holds K' (KEY_B).
+    observeNodeKey("default", NUM, KEY_A, "nodeinfo");
+    observeNodeKey("default", NUM, KEY_B, "nodeinfo"); // node DB replay: K', mismatch
+    // Attacker broadcasts a NodeInfo for NUM carrying K: the node ignores it,
+    // the plugin sees a pin match on a mesh advert.
+    observeNodeKey("default", NUM, KEY_A, "user-packet");
+    // A broadcast as NUM signed with K' (verified by the node with K').
+    const id = senderIdentityFromSignedClaim("default", NUM);
+    expect(id.grade).toBe("psk-grade");
+    expect(id.keyFp).not.toBeDefined();
+  });
+
+  it("review fix: a mismatch from a mesh advert blocks signed until the next clean node DB replay", () => {
+    observeNodeKey("default", NUM, KEY_A, "nodeinfo");
+    observeNodeKey("default", NUM, KEY_A, "nodeinfo");
+    expect(senderIdentityFromSignedClaim("default", NUM).grade).toBe("signed");
+    observeNodeKey("default", NUM, KEY_B, "user-packet"); // conflicting advert
+    const id = senderIdentityFromSignedClaim("default", NUM);
+    expect(id.grade).toBe("psk-grade");
+    expect(id.detail).toContain("since the node's last database replay");
+    observeNodeKey("default", NUM, KEY_A, "nodeinfo"); // clean replay on reconnect
+    expect(senderIdentityFromSignedClaim("default", NUM).grade).toBe("signed");
+  });
+
+  it("review fix: a saturated key store (no pin) is never signed", () => {
+    for (let i = 1; i <= KEY_BOOK_MAX_PINS; i += 1) {
+      const n = 0x200000 + i;
+      observeNodeKey("default", n, Buffer.alloc(32, (i % 250) + 1).toString("base64"), "nodeinfo");
+      markNodeKeyManuallyVerified("default", n);
+    }
+    const obs = observeNodeKey("default", NUM, KEY_A, "nodeinfo");
+    expect(obs?.status).toBe("saturated");
+    const id = senderIdentityFromSignedClaim("default", NUM);
+    expect(id.grade).toBe("psk-grade");
+    expect(id.detail).toContain("no pinned key");
   });
 
   it("a key that conflicts with an eviction tombstone is never shown as signed", () => {
@@ -83,7 +129,7 @@ describe("senderIdentityFromSignedClaim (#90)", () => {
     observeNodeKey("default", NUM, KEY_B, "nodeinfo"); // different key: mismatch vs tombstone
     const id = senderIdentityFromSignedClaim("default", NUM);
     expect(id.grade).toBe("psk-grade");
-    expect(id.detail).toContain("evicted pin");
+    expect(id.detail).toContain("signature not shown");
   });
 
   it("right after an operator re-pin (no pin yet): psk-grade until the next sighting", () => {
