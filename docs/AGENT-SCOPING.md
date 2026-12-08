@@ -48,6 +48,7 @@ Keep secrets out of the mesh agent's workspace and memory. Anything it can read 
 
 Inbound channel traffic is off by default (`groupPolicy: "disabled"`). If you enable it:
 
+- The default `groupMonitorMode: "digest"` writes channel traffic to the group log and wakes no agent at all ([GROUP-LOG.md](GROUP-LOG.md)). The points below matter once you choose `groupMonitorMode: "session"`.
 - Prefer `groupPolicy: "allowlist"` with explicit `groups` entries, explicit senders (`groupAllowFrom` or per-group `allowFrom`) and `requireMention: true`.
 - Restrict tools per group with `groups.<id>.tools`. `groups.<id>.toolsBySender` adds deny-only rules per sender; it can never widen the group baseline. Channel senders are `psk-grade`, so treat these as policy, not identity.
 - Keep `session.groupScope: "per-group"` for groups with a tool policy.

@@ -11,6 +11,14 @@ are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 Added
 
 - Optional part numbering for long replies. Set `chunkNumbering: true` and a reply that needs more than one radio message gets a `[1/3] ` style prefix on each part, so readers can tell when parts are missing or out of order. Off by default, because the prefix (6 bytes or more) costs airtime and counts against `textChunkLimit`. Single-part replies never get a prefix.
+- Channel digest mode, ported from openclaw-meshcore (#7 there). New setting `groupMonitorMode`: `"digest"` (default) appends each admitted channel message to `~/.openclaw/state/meshtastic-group-log.jsonl` and wakes no agent session; `"session"` routes it to an agent session as before. Nothing changes while `groupPolicy` is `"disabled"`, the default. Each line holds the time, channel, sender id, sender name when known, packet id and the full text. A packet the node hands over twice is logged once. Digest traffic does not go into the durability store. Logging never transmits anything.
+- Group log limits, `groupLog.retentionHours` (default 72) and `groupLog.maxBytes` (default 5 MiB). Older entries are dropped, and the oldest entries go first when the file is over the cap. New lines are appended; cleanup runs at channel start, at most every 10 minutes, and at once when the file is over the cap, and replaces the file atomically. The file is created with mode 0600. A write failure is logged and never stops the channel. Format, limits, agent tips and privacy notes: docs/GROUP-LOG.md. The bundled operate skill tells the agent to summarize the log for the owner only and never repost it.
+- Optional sender consent for the group log: new `groupLog.respectOkToMqtt` (default false, every admitted text is logged). When true, a text on a channel with the default key or no encryption is logged only when its sender set the firmware's OK to MQTT flag; a message without the flag (firmware before 2.5) counts as not OK, as in the firmware. Channels with your own key are always logged. New `groupLog.ownNodes` lists node ids that are then always logged, for example your own handheld. Details: docs/GROUP-LOG.md.
+- SECURITY.md has a new "Data at rest" section listing where message text and metadata are stored, including OpenClaw's own session transcripts.
+
+Upgrade note
+
+- Digest is the default for every deployment with channel monitoring on. If you used `groupPolicy` `"open"` or `"allowlist"` so that channel messages reach agent sessions, set `groupMonitorMode` to `"session"` after upgrading: `openclaw config set channels.meshtastic.groupMonitorMode '"session"'` with the gateway stopped.
 
 Security
 

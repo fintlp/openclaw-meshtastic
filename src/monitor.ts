@@ -8,13 +8,16 @@ import {
   type MeshtasticDeviceHandle,
 } from "./device-client.js";
 import { isOutboundEcho, rememberOutboundEcho } from "./echo-dedupe.js";
+import { appendGroupLogEntryOnce, pruneGroupLog, resolveGroupLogLimits } from "./group-log.js";
 import { handleMeshtasticInbound } from "./inbound.js";
+import { isPublicChannelPsk, mayLogGroupText, resolveOkToMqttPolicy } from "./ok-to-mqtt.js";
 import { DEFAULT_DURABILITY_CONFIG, type DurabilityStore } from "./durability.js";
 import { formatMeshtasticChannelTarget, formatMeshtasticNodeId } from "./normalize.js";
 import {
   clearNodeKeyPin,
   flushNodeBookWrites,
   getNodeKeyPin,
+  getNodeLongName,
   getRepinMarker,
   markNodeKeyManuallyVerified,
   meshtasticKeyBytesToBase64,
@@ -378,15 +381,39 @@ export function monitorMeshtasticProvider(
       return identity;
     };
 
-    // Channel settings only refresh liveness here. The node decrypts its own
-    // channels on every transport, so the plugin keeps no channel keys (#89).
+    // Group log OK-to-MQTT policy: which channel indices use a public key
+    // (default/none). A channel missing here counts as public (fail closed).
+    const channelIsPublic = new Map<number, boolean>();
+    // Sender bitfield per decoded packet, keyed by (from, id) like the
+    // provenance map. Bounded; read (not consumed) by the digest hook, which
+    // dedupes on its own.
+    const BITFIELD_MAX_ENTRIES = 2000;
+    const packetBitfields = new Map<string, number | undefined>();
+    const recordBitfield = (from: number, id: number, bitfield: number | undefined) => {
+      const key = `${from}:${id}`;
+      packetBitfields.delete(key);
+      packetBitfields.set(key, bitfield);
+      if (packetBitfields.size > BITFIELD_MAX_ENTRIES) {
+        const oldest = packetBitfields.keys().next().value;
+        if (oldest !== undefined) {
+          packetBitfields.delete(oldest);
+        }
+      }
+    };
+
+    // Channel settings refresh liveness and record whether each channel uses a
+    // public key (for the group log OK-to-MQTT policy). The node decrypts its
+    // own channels on every transport, so the plugin keeps no channel keys (#89).
     unsubscribers.push(
-      handle.device.events.onChannelPacket.subscribe(() => {
-        opts.statusSink?.({
-          lastEventAt: Date.now(),
-          lastTransportActivityAt: Date.now(),
-        });
-      }),
+      handle.device.events.onChannelPacket.subscribe(
+        (channel: { index?: number; settings?: { psk?: Uint8Array } }) => {
+          opts.statusSink?.({
+            lastEventAt: Date.now(),
+            lastTransportActivityAt: Date.now(),
+          });
+          channelIsPublic.set(channel.index ?? 0, isPublicChannelPsk(channel.settings?.psk));
+        },
+      ),
     );
 
     // Shared dispatch path for live intake and durability replay (#8, m4):
@@ -410,6 +437,61 @@ export function monitorMeshtasticProvider(
     };
 
     const durCfg = { ...DEFAULT_DURABILITY_CONFIG, ...account.config.durability };
+
+    // Digest mode (default, port of openclaw-meshcore #7): admitted channel
+    // messages go to the group log and never wake an agent session. A write
+    // failure is logged and swallowed so a full disk can never reach the
+    // gateway process.
+    const groupMonitorMode = account.config.groupMonitorMode ?? "digest";
+    const groupLogLimits = resolveGroupLogLimits(account.config.groupLog);
+    const okToMqttPolicy = resolveOkToMqttPolicy(account.config.groupLog);
+    if (groupMonitorMode === "digest") {
+      try {
+        pruneGroupLog(account.accountId, groupLogLimits);
+      } catch (err) {
+        console.error(
+          `[${account.accountId}] meshtastic group digest prune failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+    const groupDigestHook = (admitted: MeshtasticInboundMessage) => {
+      try {
+        const packetId = Number(admitted.messageId);
+        // Sender consent (groupLog.respectOkToMqtt, default off): when on, a text
+        // on a public-key channel is logged only when its sender set OK to
+        // MQTT, because the agent that reads the log sends it to a model provider.
+        if (
+          !mayLogGroupText({
+            policy: okToMqttPolicy,
+            senderNodeNum: admitted.senderNodeNum,
+            channelIsPublic: channelIsPublic.get(admitted.meshChannel),
+            bitfield: packetBitfields.get(`${admitted.senderNodeNum}:${packetId}`),
+          })
+        ) {
+          logger.debug?.(
+            `[${account.accountId}] group log: skipped packet ${admitted.messageId} on ${admitted.target}, sender did not set OK to MQTT`,
+          );
+          return;
+        }
+        const name = getNodeLongName(account.accountId, admitted.senderNodeNum);
+        appendGroupLogEntryOnce(
+          {
+            ts: new Date().toISOString(),
+            channel: admitted.target,
+            from: admitted.senderId,
+            ...(name ? { name } : {}),
+            ...(Number.isFinite(packetId) ? { packetId } : {}),
+            text: admitted.text,
+          },
+          account.accountId,
+          groupLogLimits,
+        );
+      } catch (err) {
+        console.error(
+          `[${account.accountId}] meshtastic group digest write failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    };
 
     const dispatchNormalized = async (
       message: MeshtasticInboundMessage,
@@ -466,7 +548,9 @@ export function monitorMeshtasticProvider(
           });
           return;
         }
-        if (opts.onMessage) {
+        // Digest mode wins over a custom consumer, as in openclaw-meshcore:
+        // channel traffic goes to the group log only.
+        if (opts.onMessage && !(message.isGroup && groupMonitorMode === "digest")) {
           await opts.onMessage(message, handle);
           return;
         }
@@ -482,6 +566,8 @@ export function monitorMeshtasticProvider(
         durability: opts.durability,
         replayOf: dispatchOpts?.replayOf,
         replayReceivedAt: dispatchOpts?.replayReceivedAt,
+        onAdmittedGroup:
+          message.isGroup && groupMonitorMode === "digest" ? groupDigestHook : undefined,
       });
     };
 
@@ -504,6 +590,9 @@ export function monitorMeshtasticProvider(
               lastTransportActivityAt: Date.now(),
             });
             if (meshPacket.payloadVariant.case === "decoded") {
+              // Group log consent: remember the sender's bitfield (OK to MQTT).
+              const decodedData = meshPacket.payloadVariant.value as { bitfield?: number } | undefined;
+              recordBitfield(meshPacket.from, meshPacket.id, decodedData?.bitfield);
               // Issue #7: record provenance for the typed-event graders. The
               // library strips pki_encrypted/public_key from typed metadata,
               // but this raw event fires synchronously first (verified in
