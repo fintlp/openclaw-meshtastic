@@ -341,7 +341,7 @@ The HTTP transport decrypts packets server-side on the Meshtastic node. TCP and 
 
 This plugin handles client-side decryption automatically for non-HTTP transports:
 
-1. On connect, the plugin collects per-channel PSKs from the device's channel settings via `onChannelPacket`. Short keys are expanded the way the firmware does it: `simple1` to `simple255` map to the default key with the last byte raised, short custom keys are zero-padded, and a secondary channel without its own key uses the primary channel's key.
+1. On connect, the plugin collects per-channel PSKs from the device's channel settings via `onChannelPacket`. Short keys are expanded the way the firmware does it: single-byte keys (`default` and `simple0` to `simple254` in the Meshtastic CLI) map to the default key with the last byte raised, short custom keys are zero-padded, and a secondary channel without its own key uses the primary channel's key.
 2. When an encrypted `MeshPacket` arrives, it is decrypted with AES-CTR (128 or 256 bit, depending on PSK length) using the nonce layout from the Meshtastic protocol spec.
 3. The decrypted payload is dispatched through the normal inbound message pipeline — DM policy, group policy, allowlist checks, and agent delivery all work as with HTTP.
 

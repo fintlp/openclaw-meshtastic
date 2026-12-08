@@ -44,7 +44,7 @@ export function decryptChannelPacket(
   }
 }
 
-/** Meshtastic default channel key ("AQ==" / simple1), from firmware `defaultpsk`. */
+/** Meshtastic default channel key ("AQ==", CLI `default` / `simple0`), from firmware `defaultpsk`. */
 const DEFAULT_PSK = Object.freeze([
   0xd4, 0xf1, 0xbb, 0x3a, 0x20, 0x29, 0x07, 0x59,
   0xf0, 0xbc, 0xff, 0xab, 0xcf, 0x4e, 0x69, 0x01,
@@ -62,7 +62,7 @@ export const CHANNEL_ROLE_SECONDARY = 2;
  * - 0 bytes: no key (encryption off; a SECONDARY channel inherits the primary
  *   key, which {@link resolveChannelKey} handles).
  * - 1 byte `0x00`: encryption off.
- * - 1 byte `0x01`..`0xFF` ("simpleN"): the default key with its last byte
+ * - 1 byte `0x01`..`0xFF` (CLI `simpleN` is byte N+1): the default key with its last byte
  *   raised by `index - 1` (8-bit arithmetic, like the firmware's uint8_t).
  * - 2..15 bytes: zero-padded to 16 bytes (AES-128).
  * - 17..31 bytes: zero-padded to 32 bytes (AES-256).

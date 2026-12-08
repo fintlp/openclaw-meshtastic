@@ -7,7 +7,7 @@ import {
   resolveChannelKey,
 } from "./crypto.js";
 
-// Firmware `defaultpsk` (src/mesh/Channels.cpp), i.e. "AQ==" / simple1.
+// Firmware `defaultpsk` (src/mesh/Channels.cpp), i.e. "AQ==" / CLI simple0.
 const DEFAULT_KEY = [
   0xd4, 0xf1, 0xbb, 0x3a, 0x20, 0x29, 0x07, 0x59,
   0xf0, 0xbc, 0xff, 0xab, 0xcf, 0x4e, 0x69, 0x01,
@@ -18,10 +18,10 @@ describe("expandPsk (mirrors firmware Channels::getKey, #82)", () => {
     expect(Array.from(expandPsk(Uint8Array.of(1))!)).toEqual(DEFAULT_KEY);
   });
 
-  it("maps simpleN to the default key with the last byte raised by N-1", () => {
-    const simple2 = expandPsk(Uint8Array.of(2))!;
-    expect(Array.from(simple2.subarray(0, 15))).toEqual(DEFAULT_KEY.slice(0, 15));
-    expect(simple2[15]).toBe(0x02);
+  it("maps single-byte index N to the default key with the last byte raised by N-1", () => {
+    const index2 = expandPsk(Uint8Array.of(2))!; // CLI simple1
+    expect(Array.from(index2.subarray(0, 15))).toEqual(DEFAULT_KEY.slice(0, 15));
+    expect(index2[15]).toBe(0x02);
     expect(expandPsk(Uint8Array.of(10))![15]).toBe(0x0a);
   });
 
