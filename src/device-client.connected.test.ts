@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 
 const { statusListeners, metadataListeners } = vi.hoisted(() => ({
   statusListeners: [] as Array<(status: number) => void>,
-  metadataListeners: [] as Array<(meta: { data?: { firmwareVersion?: unknown } }) => void>,
+  metadataListeners: [] as Array<
+    (meta: { from?: unknown; data?: { firmwareVersion?: unknown } }) => void
+  >,
 }));
 
 vi.mock("@meshtastic/core", async (importOriginal) => {
@@ -17,7 +19,9 @@ vi.mock("@meshtastic/core", async (importOriginal) => {
       },
       onMyNodeInfo: { subscribe: () => () => undefined },
       onDeviceMetadataPacket: {
-        subscribe: (fn: (meta: { data?: { firmwareVersion?: unknown } }) => void) => {
+        subscribe: (
+          fn: (meta: { from?: unknown; data?: { firmwareVersion?: unknown } }) => void,
+        ) => {
           metadataListeners.push(fn);
           return () => undefined;
         },
@@ -72,11 +76,18 @@ describe("connectMeshtasticDevice connection flag", () => {
       autoConfigure: false,
     });
     expect(handle.firmwareVersion).toBeNull();
-    const emit = (meta: { data?: { firmwareVersion?: unknown } }) =>
+    const emit = (meta: { from?: unknown; data?: { firmwareVersion?: unknown } }) =>
       metadataListeners.forEach((fn) => fn(meta));
-    emit({ data: { firmwareVersion: 42 } });
+    emit({ from: 0, data: { firmwareVersion: 42 } });
     expect(handle.firmwareVersion).toBeNull();
-    emit({ data: { firmwareVersion: " 2.7.15.567b8ea " } });
+    emit({ from: 0, data: { firmwareVersion: " 2.7.15.567b8ea " } });
+    expect(handle.firmwareVersion).toBe("2.7.15.567b8ea");
+    // A remote node's ADMIN_APP metadata response (from = its node number)
+    // must never set the gateway radio's version.
+    emit({ from: 0x1234abcd, data: { firmwareVersion: "2.4.0" } });
+    expect(handle.firmwareVersion).toBe("2.7.15.567b8ea");
+    // No from at all is not treated as local either.
+    emit({ data: { firmwareVersion: "2.4.0" } });
     expect(handle.firmwareVersion).toBe("2.7.15.567b8ea");
 
     await disconnectMeshtasticDevice("acct-fw");

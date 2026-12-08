@@ -264,12 +264,18 @@ export function monitorMeshtasticProvider(
     ).onDeviceMetadataPacket as
       | {
           subscribe?: (
-            fn: (meta: { data?: { firmwareVersion?: unknown } }) => void,
+            fn: (meta: { from?: unknown; data?: { firmwareVersion?: unknown } }) => void,
           ) => (() => void) | void;
         }
       | undefined;
     if (typeof metadataEvent?.subscribe === "function") {
       const unsub = metadataEvent.subscribe((meta) => {
+        // Local FromRadio.metadata only (from = 0 in @meshtastic/core 2.6.7).
+        // Remote ADMIN_APP metadata responses fire the same event with the
+        // sender's node number and must not set the gateway version (#91).
+        if (meta?.from !== 0) {
+          return;
+        }
         if (typeof meta?.data?.firmwareVersion !== "string") {
           return;
         }

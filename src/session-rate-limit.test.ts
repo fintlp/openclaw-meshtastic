@@ -122,7 +122,9 @@ describe("Meshtastic low-level per-session flood guard (#5)", () => {
     await expect(promise).rejects.toThrow("waiting alone will not admit it");
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("retryAfterMs=600000"));
     expect(connectMock).not.toHaveBeenCalled();
-    expect(getMock).not.toHaveBeenCalled();
+    // The only device access is the registry lookup for the firmware gate
+    // (#91), a map read with no radio I/O.
+    expect(getMock.mock.calls).toEqual([["default"]]);
   });
 
   it("refuses invalid DM node numbers before session charging and before connect", async () => {

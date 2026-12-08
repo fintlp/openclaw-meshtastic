@@ -171,8 +171,10 @@ with the node id and the key fingerprint, never the text or the full key. Nothin
 under the channel key. DMs to nodes on firmware before 2.5 (they have no key) and to nodes
 the gateway radio has not heard a NodeInfo from therefore fail. A gateway radio on firmware
 before 2.5 does not know the PKI fields and would use the channel key, so the plugin refuses
-all DMs on such a radio before sending. If the radio has not reported its firmware version
-(DeviceMetadata), the plugin sends with the PKI request. Channel sends are unchanged.
+all DMs on such a radio before sending and before any send budget is charged. Only the
+attached radio's own DeviceMetadata sets that version; metadata replies from other nodes are
+ignored. If the radio has not reported its firmware version, the plugin sends with the PKI
+request and logs once per connection that the version is unknown. Channel sends are unchanged.
 
 ### Sender identity (trust model)
 

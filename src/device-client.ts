@@ -29,6 +29,15 @@ type MeshtasticHttpTransportInternals = {
   emitStatus?: (next: Types.DeviceStatusEnum, reason?: string) => void;
 };
 
+/**
+ * True for the attached radio's own DeviceMetadata (FromRadio.metadata),
+ * which @meshtastic/core 2.6.7 dispatches with from = 0. Remote admin
+ * metadata responses carry the sender's node number.
+ */
+export function isLocalDeviceMetadata(meta: { from?: unknown } | null | undefined): boolean {
+  return meta?.from === 0;
+}
+
 export function buildMeshtasticTransportAddress(host: string, port: number): string {
   return `${host}:${port}`;
 }
@@ -158,15 +167,27 @@ export async function connectMeshtasticDevice(params: {
     }
   });
 
+  // Only the attached radio's own metadata counts. @meshtastic/core fires
+  // this event for the local FromRadio.metadata with from = 0, and ALSO for
+  // ADMIN_APP getDeviceMetadataResponse packets from remote nodes with
+  // from = the sender; a node in range must not be able to set our version.
   // Optional on the event surface: a library build without the event leaves
   // the version unknown, which the send path treats as "not known to be old".
   const metadataEvent = (device.events as unknown as Record<string, unknown>)
     .onDeviceMetadataPacket as
-    | { subscribe?: (fn: (meta: { data?: { firmwareVersion?: unknown } }) => void) => unknown }
+    | {
+        subscribe?: (
+          fn: (meta: { from?: unknown; data?: { firmwareVersion?: unknown } }) => void,
+        ) => unknown;
+      }
     | undefined;
   metadataEvent?.subscribe?.((meta) => {
-    if (typeof meta?.data?.firmwareVersion === "string" && meta.data.firmwareVersion.trim()) {
-      handle.firmwareVersion = meta.data.firmwareVersion.trim();
+    if (!isLocalDeviceMetadata(meta)) {
+      return;
+    }
+    const version = meta.data?.firmwareVersion;
+    if (typeof version === "string" && version.trim()) {
+      handle.firmwareVersion = version.trim();
     }
   });
 

@@ -8,6 +8,7 @@ import {
   encodePkiDmToRadio,
   generatePkiDmPacketId,
   isFirmwareWithoutPki,
+  parseFirmwareMajorMinor,
   resolveDmRecipientKey,
   type DmRecipientKey,
 } from "./pki-dm.js";
@@ -384,9 +385,11 @@ async function waitForMeshtasticSend(params: {
   device: MeshtasticSendDevice;
   timeoutMs?: number;
   dm?: DmSendContext;
+  /** Known id of this packet (DM path): returned on ACK timeout instead of the newest queued id. */
+  packetId?: number;
 }): Promise<number> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const queuedPacketId = resolveLatestQueuedPacketId(params.device);
+  const queuedPacketId = params.packetId ?? resolveLatestQueuedPacketId(params.device);
 
   try {
     return await Promise.race([
@@ -395,7 +398,9 @@ async function waitForMeshtasticSend(params: {
       }),
       new Promise<number>((resolve) => {
         timer = setTimeout(() => {
-          resolve(resolveLatestQueuedPacketId(params.device) ?? queuedPacketId ?? 0);
+          resolve(
+            params.packetId ?? resolveLatestQueuedPacketId(params.device) ?? queuedPacketId ?? 0,
+          );
         }, params.timeoutMs ?? DEFAULT_SEND_ACK_WAIT_MS);
       }),
     ]);
@@ -451,6 +456,41 @@ export async function sendTextWithoutBlockingForAck(params: {
   return packetId;
 }
 
+const unknownFirmwareLogged = new WeakSet<object>();
+
+/**
+ * Radios before 2.5 drop the unknown pki_encrypted field and would encrypt
+ * with the channel key: refuse rather than send. An unknown version is not
+ * refused (DeviceMetadata may never arrive on some transports); it is logged
+ * once per connection.
+ */
+export function assertGatewayFirmwareSendsPkiDms(
+  handle: Pick<MeshtasticDeviceHandle, "accountId" | "firmwareVersion">,
+  nodeNum: number,
+): void {
+  const version = handle.firmwareVersion;
+  if (isFirmwareWithoutPki(version)) {
+    console.warn(
+      `[${handle.accountId}] meshtastic DM to ${formatMeshtasticNodeId(nodeNum)} refused: ` +
+        `gateway radio firmware ${String(version)} has no PKI (2.5 or newer needed); ` +
+        "nothing was sent under the channel key",
+    );
+    throw new Error(
+      `Meshtastic DM not sent: the gateway radio runs firmware ${String(version)}, which cannot encrypt DMs end to end (needs 2.5 or newer). ` +
+        "DMs are never sent under the shared channel key. Update the radio firmware.",
+    );
+  }
+  if (parseFirmwareMajorMinor(version) === null && !unknownFirmwareLogged.has(handle)) {
+    unknownFirmwareLogged.add(handle);
+    // console.log: gateway-visible info line, like the outbound line.
+    console.log(
+      `[${handle.accountId}] meshtastic: gateway radio firmware version unknown` +
+        (version ? ` ("${version}")` : "") +
+        "; DMs are sent with PKI requested, which radios before 2.5 ignore",
+    );
+  }
+}
+
 /**
  * Every DM part goes out as a hand-built MeshPacket with pki_encrypted set
  * and, when one is known, the recipient key bound (issue #91). The radio
@@ -467,19 +507,9 @@ async function sendPkiDmPart(params: {
   recipientKey?: DmRecipientKey;
 }): Promise<number> {
   const { handle } = params;
-  // Radios before 2.5 drop the unknown pki_encrypted field and would
-  // encrypt with the channel key: refuse rather than send.
-  if (isFirmwareWithoutPki(handle.firmwareVersion)) {
-    const line =
-      `[${handle.accountId}] meshtastic DM to ${formatMeshtasticNodeId(params.destination)} refused: ` +
-      `gateway radio firmware ${String(handle.firmwareVersion)} has no PKI (2.5 or newer needed); ` +
-      "nothing was sent under the channel key";
-    console.warn(line);
-    throw new Error(
-      `Meshtastic DM not sent: the gateway radio runs firmware ${String(handle.firmwareVersion)}, which cannot encrypt DMs end to end (needs 2.5 or newer). ` +
-        "DMs are never sent under the shared channel key. Update the radio firmware.",
-    );
-  }
+  // Last-exit copy of the gate; sendMessageMeshtastic already ran it before
+  // charging any budget when a handle existed.
+  assertGatewayFirmwareSendsPkiDms(handle, params.destination);
   const recipientKey =
     params.recipientKey ?? resolveDmRecipientKey(handle.accountId, params.destination);
   const id = generatePkiDmPacketId();
@@ -498,6 +528,7 @@ async function sendPkiDmPart(params: {
     device: handle.device as MeshtasticSendDevice,
     timeoutMs: params.ackWaitMs,
     dm: { accountId: handle.accountId, nodeNum: params.destination, recipientKey },
+    packetId: id,
   });
   recordSentPacket(handle.accountId, packetId);
   return packetId;
@@ -630,6 +661,13 @@ export async function sendMessageMeshtastic(
       nodeNum,
       account.config.pkiManuallyVerified,
     );
+    // Firmware gate before the flood guards too, when a connection already
+    // exists: a DM refused locally for old firmware costs no budget. A fresh
+    // connection is checked at the device exit (sendPkiDmPart).
+    const existingHandle = opts.deviceHandle ?? getMeshtasticDevice(account.accountId);
+    if (existingHandle) {
+      assertGatewayFirmwareSendsPkiDms(existingHandle, nodeNum);
+    }
   }
   const chunks = chunkMeshtasticOutboundText(text, account.config);
   if (chunks.length === 0) {

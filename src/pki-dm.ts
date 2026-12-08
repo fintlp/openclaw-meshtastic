@@ -202,19 +202,26 @@ export function resolveDmRecipientKey(
 }
 
 /**
+ * Major and minor from a firmware version string such as "2.7.15.567b8ea",
+ * "v2.8.3" or "2.5.0-alpha". Null when missing or unparseable.
+ */
+export function parseFirmwareMajorMinor(
+  firmwareVersion: string | null | undefined,
+): { major: number; minor: number } | null {
+  if (typeof firmwareVersion !== "string") {
+    return null;
+  }
+  const m = /^v?(\d+)\.(\d+)/i.exec(firmwareVersion.trim());
+  return m ? { major: Number(m[1]), minor: Number(m[2]) } : null;
+}
+
+/**
  * True when the radio firmware is known to be older than 2.5, the first
  * release with MeshPacket.pki_encrypted. Unknown or unparseable versions
- * return false (see README "Encryption" for why unknown is not refused).
+ * return false: the DM is still sent with PKI requested (see README
+ * "Encryption"), and the send path logs the unknown version once.
  */
 export function isFirmwareWithoutPki(firmwareVersion: string | null | undefined): boolean {
-  if (!firmwareVersion) {
-    return false;
-  }
-  const m = /^(\d+)\.(\d+)/.exec(firmwareVersion.trim());
-  if (!m) {
-    return false;
-  }
-  const major = Number(m[1]);
-  const minor = Number(m[2]);
-  return major < 2 || (major === 2 && minor < 5);
+  const v = parseFirmwareMajorMinor(firmwareVersion);
+  return v !== null && (v.major < 2 || (v.major === 2 && v.minor < 5));
 }

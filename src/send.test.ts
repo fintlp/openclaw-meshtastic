@@ -44,6 +44,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
+      firmwareVersion: "2.7.15.567b8ea",
       device: {
         sendText,
         sendRaw: rawSendVia(sendText),
@@ -69,6 +70,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
+      firmwareVersion: "2.7.15.567b8ea",
       device: { sendText, sendRaw: rawSendVia(sendText) },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
@@ -105,6 +107,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
+      firmwareVersion: "2.7.15.567b8ea",
       device: { sendText, sendRaw: rawSendVia(sendText) },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
@@ -131,6 +134,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
+      firmwareVersion: "2.7.15.567b8ea",
       device: { sendText, sendRaw: rawSendVia(sendText) },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
@@ -149,6 +153,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
+      firmwareVersion: "2.7.15.567b8ea",
       device: { sendText, sendRaw: rawSendVia(sendText) },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
@@ -169,6 +174,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
+      firmwareVersion: "2.7.15.567b8ea",
       device: { sendText, sendRaw: rawSendVia(sendText) },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
@@ -194,6 +200,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
+      firmwareVersion: "2.7.15.567b8ea",
       device: {
         sendText,
         sendRaw: rawSendVia(sendText),
@@ -217,6 +224,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
+      firmwareVersion: "2.7.15.567b8ea",
       device: {
         sendText,
         sendRaw: rawSendVia(sendText),
@@ -242,6 +250,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
+      firmwareVersion: "2.7.15.567b8ea",
       device: { sendText, sendRaw: rawSendVia(sendText) },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
@@ -269,6 +278,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
+      firmwareVersion: "2.7.15.567b8ea",
       device: { sendText, sendRaw: rawSendVia(sendText) },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
@@ -296,6 +306,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
+      firmwareVersion: "2.7.15.567b8ea",
       device: { sendText, sendRaw: rawSendVia(sendText) },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
@@ -319,6 +330,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
+      firmwareVersion: "2.7.15.567b8ea",
       device: { sendText, sendRaw: rawSendVia(sendText) },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
@@ -357,6 +369,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
+      firmwareVersion: "2.7.15.567b8ea",
       device: { sendText, sendRaw: rawSendVia(sendText) },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
@@ -393,6 +406,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
+      firmwareVersion: "2.7.15.567b8ea",
       device: { sendText, sendRaw: rawSendVia(sendText) },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
@@ -427,6 +441,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
+      firmwareVersion: "2.7.15.567b8ea",
       device: { sendText, sendRaw: rawSendVia(sendText) },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
@@ -463,6 +478,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
+      firmwareVersion: "2.7.15.567b8ea",
       device: { sendText, sendRaw: rawSendVia(sendText) },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
@@ -490,6 +506,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
+      firmwareVersion: "2.7.15.567b8ea",
       device: { sendText, sendRaw: rawSendVia(sendText) },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
@@ -519,6 +536,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
+      firmwareVersion: "2.7.15.567b8ea",
       device: {
         sendText,
         sendRaw: rawSendVia(sendText),
@@ -557,6 +575,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
+      firmwareVersion: "2.7.15.567b8ea",
       device: {
         sendText,
         sendRaw: rawSendVia(sendText),
@@ -576,10 +595,13 @@ describe("sendMessageMeshtastic", () => {
   });
 
   it("uses a timestamp fallback message id when ACK and queue id are unavailable", async () => {
+    // Group path only: a DM knows its own packet id since #91, so it never
+    // needs the fallback.
     const sendText = vi.fn(() => new Promise<number>(() => undefined));
     const handle = {
       accountId: "default",
       myNodeNum: 123,
+      firmwareVersion: "2.7.15.567b8ea",
       device: {
         sendText,
         sendRaw: rawSendVia(sendText),
@@ -587,8 +609,8 @@ describe("sendMessageMeshtastic", () => {
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
 
-    const result = await sendMessageMeshtastic("!00000002", "no ack", {
-      cfg: createConfig(),
+    const result = await sendMessageMeshtastic("channel:0", "no ack", {
+      cfg: createConfig({ groupTransmit: true }),
       ackWaitMs: 1,
     });
 
@@ -620,6 +642,7 @@ describe("reserved broadcast refusal", () => {
     getMeshtasticDeviceMock.mockReturnValue({
       accountId: "default",
       myNodeNum: 123,
+      firmwareVersion: "2.7.15.567b8ea",
       device: { sendText, sendRaw: rawSendVia(sendText) },
     });
 
@@ -634,6 +657,7 @@ describe("reserved broadcast refusal", () => {
     getMeshtasticDeviceMock.mockReturnValue({
       accountId: "default",
       myNodeNum: 123,
+      firmwareVersion: "2.7.15.567b8ea",
       device: { sendText, sendRaw: rawSendVia(sendText) },
     });
 
@@ -650,6 +674,7 @@ describe("reserved broadcast refusal", () => {
     getMeshtasticDeviceMock.mockReturnValue({
       accountId: "default",
       myNodeNum: 123,
+      firmwareVersion: "2.7.15.567b8ea",
       device: { sendText, sendRaw: rawSendVia(sendText) },
     });
 
@@ -677,6 +702,7 @@ describe("out-of-range node number refusal", () => {
       getMeshtasticDeviceMock.mockReturnValue({
         accountId: "default",
         myNodeNum: 123,
+      firmwareVersion: "2.7.15.567b8ea",
         device: { sendText, sendRaw: rawSendVia(sendText) },
       });
 
@@ -691,7 +717,7 @@ describe("out-of-range node number refusal", () => {
 
   it("refuses at the device exit even when called directly", async () => {
     const sendText = vi.fn(async () => 42);
-    const handle = { accountId: "default", myNodeNum: 123, device: { sendText, sendRaw: rawSendVia(sendText) } };
+    const handle = { accountId: "default", myNodeNum: 123, firmwareVersion: "2.7.15.567b8ea", device: { sendText, sendRaw: rawSendVia(sendText) } };
 
     await expect(
       sendTextWithoutBlockingForAck({ handle, text: "wrap", destination: 8589934591 }),
@@ -721,6 +747,7 @@ describe("unicode sends (issue #17)", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
+      firmwareVersion: "2.7.15.567b8ea",
       device: {
         sendText,
         sendRaw: rawSendVia(sendText),

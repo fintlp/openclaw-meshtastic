@@ -57,7 +57,8 @@ function fakeHandle(
   const handle = {
     accountId: ACCT,
     myNodeNum: 123,
-    firmwareVersion: extra?.firmwareVersion ?? null,
+    firmwareVersion:
+      extra && "firmwareVersion" in extra ? extra.firmwareVersion : "2.7.15.567b8ea",
     device: { sendRaw, sendText },
   };
   getMeshtasticDeviceMock.mockReturnValue(handle);
@@ -148,6 +149,10 @@ describe("PKI DM frame encoding", () => {
 describe("firmware PKI support", () => {
   it.each([
     ["2.4.3.efc27f2", true],
+    ["v2.4.3", true],
+    ["V2.4.0-alpha", true],
+    ["v2.8.3.65961e2", false],
+    ["2.5.0-rc1", false],
     ["1.3.48", true],
     ["2.5.0.ab7de7f", false],
     ["2.7.15.567b8ea", false],
@@ -317,6 +322,55 @@ describe("sendMessageMeshtastic DM path (issue #91)", () => {
     expect(sendRaw).not.toHaveBeenCalled();
     expect(sendText).not.toHaveBeenCalled();
     expect(String(warn.mock.calls[0]![0])).toContain("has no PKI");
+  });
+
+  it("refuses for old firmware before charging any send budget", async () => {
+    const { handle, sendRaw } = fakeHandle(async (_b, id) => id!, { firmwareVersion: "2.4.3" });
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const cfg = createConfig({ sendRateLimit: { maxSends: 1 } });
+    for (let i = 0; i < 3; i += 1) {
+      await expect(sendMessageMeshtastic("!00000002", "hello", { cfg })).rejects.toThrow(
+        /needs 2\.5 or newer/,
+      );
+    }
+    expect(sendRaw).not.toHaveBeenCalled();
+    // The one-packet account budget is still untouched.
+    handle.firmwareVersion = "2.7.15";
+    await sendMessageMeshtastic("!00000002", "hello", { cfg });
+    expect(sendRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it("logs an unknown firmware version once per connection and still sends with PKI", async () => {
+    const { sendRaw } = fakeHandle(async (_b, id) => id!, { firmwareVersion: null });
+    const warn = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    await sendMessageMeshtastic("!00000002", "one", { cfg: createConfig() });
+    await sendMessageMeshtastic("!00000002", "two", { cfg: createConfig() });
+    expect(sendRaw).toHaveBeenCalledTimes(2);
+    const unknown = warn.mock.calls.filter((c) => String(c[0]).includes("firmware version unknown"));
+    expect(unknown).toHaveLength(1);
+    // A new connection (new handle) logs again.
+    fakeHandle(async (_b, id) => id!, { firmwareVersion: "custom-build" });
+    await sendMessageMeshtastic("!00000002", "three", { cfg: createConfig() });
+    expect(
+      warn.mock.calls.filter((c) => String(c[0]).includes("firmware version unknown")),
+    ).toHaveLength(2);
+  });
+
+  it("returns this DM's own packet id when the ACK wait times out", async () => {
+    const { handle, sendRaw } = fakeHandle(() => new Promise<number>(() => undefined), {
+      firmwareVersion: "2.7.15",
+    });
+    // Another packet queued later would be the "newest" id.
+    Object.assign(handle.device, { queue: { getState: () => [{ id: 999, added: new Date() }] } });
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const result = await sendMessageMeshtastic("!00000002", "hello", {
+      cfg: createConfig(),
+      ackWaitMs: 1,
+    });
+    const sentId = sendRaw.mock.calls[0]![1];
+    expect(result.messageId).toBe(String(sentId));
+    expect(sentId).not.toBe(999);
   });
 
   it("sends on firmware 2.5 and newer", async () => {
