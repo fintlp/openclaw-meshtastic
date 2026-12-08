@@ -24,7 +24,7 @@ Floor: OpenClaw ≥ 2026.10.5 (`peerDependencies`, `compat.pluginApi`, `install.
 | Transport | Status | Notes |
 |---|---|---|
 | TCP (port 4403) | ✅ verified daily | Production path. The node decrypts; packets for channels it does not carry are dropped. |
-| HTTP (port 4433, node API) | 🟡 expected | **Broken before v2026.10.19**: `normalizeMeshtasticTransport` silently rewrote `http` → `tcp`, so no HTTP config ever reached the HTTP path. Fixed in 2026.10.19; the probe and fallback logic are test-covered, but we have not run a production HTTP node yet. Requires the node's HTTP API enabled in firmware settings. |
+| HTTP (node web server, port 80 or 443) | 🟡 expected | **Broken before v2026.10.19**: `normalizeMeshtasticTransport` silently rewrote `http` → `tcp`, so no HTTP config ever reached the HTTP path. Fixed in 2026.10.19; the probe and fallback logic are test-covered, but we have not run a production HTTP node yet. Stock ESP32 firmware serves it on port 80 (443 with `tls`) once WiFi is up; the plugin default of 4433 does not match, so set `port`. |
 | USB serial | 🟡 expected | Code path shared with TCP after connect; untested by us. serial2tcp bridges benefit from the v2026.10.19 probe fallback (OPTIONS → GET on 404/405). |
 
 ## Node firmware
@@ -38,6 +38,6 @@ Floor: OpenClaw ≥ 2026.10.5 (`peerDependencies`, `compat.pluginApi`, `install.
 
 - **Mid-session TCP drop (before 2026.10.18):** the monitor never rejected its lifecycle promise, so the gateway health-monitor stayed blind and the channel went dark indefinitely. Fixed and lifecycle-test-pinned in 2026.10.18.
 - **HTTP transport selection (before 2026.10.19):** silently became TCP — see Transports above.
-- **Port confusion 4403 vs 4433:** TCP is the protobuf stream, HTTP is the node web API (and must be enabled on the node). The plugin cannot detect a swapped port; symptoms look like anything except a wrong port.
+- **Port confusion:** TCP is the protobuf stream on 4403, HTTP is the node web server on 80 (443 with `tls`). The plugin default for HTTP is 4433, which stock firmware does not use. The plugin cannot detect a swapped port; symptoms look like anything except a wrong port.
 - **Encrypted packets on TCP:** the node delivers its own channels decoded. Encrypted packets seen by a raw client belong to channels the node does not carry; the plugin drops them (#89).
 - **Outbound `target` shape:** v2026.10.18 mapped the send result `target` to the structured SDK shape (`{ kind, id }`) — required for clean operation against the OpenClaw 2026.10.1 SDK types.

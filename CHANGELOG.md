@@ -40,6 +40,7 @@ Fixed
 Docs
 
 - New README section "Network exposure": the node's client API has no login on ESP32 boards, so anyone on the LAN can read decrypted traffic and reconfigure the node. It covers isolating the node, managed mode (including its lockout risk) and serial (#92).
+- HTTP transport docs corrected (#92). The firmware web server listens on port 80, and 443 for HTTPS, on ESP32 boards once WiFi is up; there is no setting to enable it. The plugin's built-in HTTP default of 4433 does not match stock firmware, so the docs now say to set `port`. The node decrypts on HTTP just as on TCP. SECURITY.md now points to managed mode as well.
 
 ## 2026.12.3 - 2026-12-07
 

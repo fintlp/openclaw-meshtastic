@@ -31,7 +31,7 @@ Meshtastic is the largest LoRa mesh ecosystem there is — cheap hardware, phone
 
    `openclaw plugins inspect` will show Trust `provenance-invalid` for community ClawHub plugins — that is expected, not a fault (details in [docs/PUBLISHING.md](docs/PUBLISHING.md)).
 
-   The wizard asks how the gateway reaches your node (TCP 4403 / HTTP 4433 / USB serial), **probes the connection before writing anything** (with targeted fixes for the classic traps — see below), reads the node's identity (ID, name, LoRa region) off the radio, and walks you through access policy with the safe defaults pre-selected.
+   The wizard asks how the gateway reaches your node (TCP 4403 / HTTP / USB serial), **probes the connection before writing anything** (with targeted fixes for the classic traps, see below), reads the node's identity (ID, name, LoRa region) off the radio, and walks you through access policy with the safe defaults pre-selected.
 3. **Send yourself a DM** from a second device — a handheld, or the phone app paired to another node. Watch your agent answer. Over LoRa.
 
 Prefer one-liners? Fully non-interactive:
@@ -44,7 +44,7 @@ openclaw channels add meshtastic --transport tcp --host 192.168.1.10
 
 Two gotchas cost real evenings, so the wizard defuses them in-flow (and they live at the top here too):
 
-- **4403 ≠ 4433.** TCP (protobuf stream) is port **4403**; HTTP (the node's web API) is port **4433** — and the HTTP API must be explicitly enabled in the node's network settings. Picking "http" and pointing at 4403 (or vice versa) fails in ways that look like everything *except* a wrong port. The wizard's probe detects exactly this and offers to switch. When in doubt: `transport: "tcp"`, port 4403.
+- **TCP and HTTP use different ports.** TCP (protobuf stream) is port **4403**. HTTP talks to the node's web server, which the firmware runs on port **80** (and **443** with `tls: true`) on ESP32 boards with WiFi, with no setting to turn it on. The plugin's default HTTP port is 4433, which stock firmware does not use, so set `port: 80` (or 443) when you pick HTTP. Picking "http" and pointing at 4403 (or the other way round) fails in ways that look like everything *except* a wrong port. The wizard's probe detects this and offers to switch. When in doubt: `transport: "tcp"`, port 4403.
 - **The node decrypts, not the plugin.** On every transport the node hands over packets it already decrypted, with its own channel keys and its PKI key. A packet that still arrives encrypted belongs to a channel the node does not carry; the plugin drops it.
 
 Five minutes of [docs/meshtastic.md](docs/meshtastic.md) saves the evening.
@@ -78,7 +78,7 @@ If your node advertises a GPS position, that position is broadcast to every node
 
 ### Network exposure: protect the node's API
 
-The node's client API has no login on ESP32 boards. Anyone who can reach TCP port 4403 (or the node's web server) on your network can read every message the node decrypted, PKI DMs included, and send admin commands that change channels, keys and admin keys. Per-connection authorization exists only on some nRF52 builds. The plugin cannot close this gap; the network has to.
+The node's client API has no login on ESP32 boards. Anyone who can reach TCP port 4403 or the node's web server (ports 80 and 443) on your network can read every message the node decrypted, PKI DMs included, and send admin commands that change channels, keys and admin keys. Per-connection authorization exists only on some nRF52 builds. The plugin cannot close this gap; the network has to.
 
 - Put the node on its own VLAN or SSID, and allow its API port only from the gateway host. Block traffic from the node to the rest of your LAN.
 - Consider managed mode (`security.is_managed` with an `admin_key` set): the node then ignores config changes from local API clients, so a LAN client can no longer rewrite channels or keys. It can still read traffic. You then change settings by remote admin from a device that holds the admin key. Test that remote admin works before you rely on it: managed mode also refuses local admin over USB serial and Bluetooth, and firmware 2.6.13 and later will not enable it without an admin key. If you lose the device with the admin key, only a factory reset or reflash gets you back in. The plugin sends no admin messages, so managed mode does not affect it.
@@ -252,7 +252,7 @@ For local development, add the plugin path:
       enabled: true,
       transport: "http",
       host: "192.168.1.10",
-      port: 4433,
+      port: 80,
       dmPolicy: "pairing",
       groupPolicy: "disabled",
     },

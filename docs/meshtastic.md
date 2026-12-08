@@ -75,14 +75,14 @@ Enable plaintext excerpts only when you need short-lived debugging and trust log
 | `transport` | Package | Typical use |
 | ----------- | ------- | ----------- |
 | `tcp` (default) | `@meshtastic/transport-node` | Native protobuf TCP on port **4403** (firmware Wi‑Fi, or [go-meshtastic-serial2tcp](https://github.com/skrashevich/go-meshtastic-serial2tcp)) |
-| `http` | `@meshtastic/transport-http` | Node firmware HTTP API on port **4433** |
+| `http` | `@meshtastic/transport-http` | Node firmware web server on port **80** (443 with `tls: true`). Not yet tested on a live node |
 | `serial` | `@meshtastic/transport-node-serial` | USB serial on the Gateway host (`/dev/ttyUSB0`, etc.) |
 
 All modes use `@meshtastic/core` `MeshDevice` with the shared Meshtastic protobuf definitions.
 
 ### HTTP (`transport: "http"`)
 
-Enable the HTTP API on your Meshtastic node (default port **4433**). Packets arrive pre-decrypted.
+The firmware starts its web server on ESP32 boards once WiFi is connected (port **80**, and **443** for HTTPS with `tls: true`). There is no separate setting to enable it. The plugin's built-in default HTTP port is 4433, which stock firmware does not listen on, so set `port` explicitly. The node decrypts packets before they reach the plugin, as on TCP. The web server has no login, so the network advice in the README section "Network exposure" applies to it too.
 
 ```json5
 {
@@ -91,7 +91,7 @@ Enable the HTTP API on your Meshtastic node (default port **4433**). Packets arr
       enabled: true,
       transport: "http",
       host: "192.168.1.10",
-      port: 4433,
+      port: 80,
       tls: false,
     },
   },
@@ -502,7 +502,7 @@ receive a channel, add it on the node (same name and PSK as the other nodes use)
 
 ### HTTP vs TCP
 
-- **HTTP** (`4433`): request/response API wrapping protobuf (`/api/v1/fromradio`, `/api/v1/toradio`). The node decrypts.
+- **HTTP** (port 80, or 443 with `tls`): request/response API wrapping protobuf (`/api/v1/fromradio`, `/api/v1/toradio`). The node decrypts.
 - **TCP** (`4403`): continuous protobuf stream — same as Meshtastic Python `TCPInterface`. The node decrypts, as with HTTP.
 
 This plugin supports both via official transports; you are not limited to a single HTTP wrapper.
@@ -513,7 +513,7 @@ This plugin supports both via official transports; you are not limited to a sing
 | ---------------- | -------- | ------------- | -------------------------------------- |
 | `transport`      | string   | `"tcp"`       | `http`, `tcp`, or `serial`             |
 | `host`           | string   | required*     | Host for http/tcp                      |
-| `port`           | number   | transport dep.| 4433 (http) or 4403 (tcp)              |
+| `port`           | number   | transport dep.| 4403 (tcp). For http the built-in default is 4433; stock firmware serves 80, or 443 with `tls`, so set it |
 | `tls`            | boolean  | `false`       | HTTPS for `transport=http` only        |
 | `serialPath`     | string   | required*     | Device path for `transport=serial`     |
 | `baudRate`       | number   | `115200`      | Serial baud rate (9600–921600)         |
