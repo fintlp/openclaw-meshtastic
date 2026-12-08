@@ -24,6 +24,8 @@ openclaw plugins list
 
 Healthy: status shows meshtastic ok. At startup the plugin warns when the node's firmware is older than 2.7.15 (CVE-2025-53627); recommend a firmware update when that line appears.
 
+Security check: `openclaw security audit` includes a plugin finding `channels.meshtastic.<account>.dm_agent_tools` (warn, or info with `dmIdentity: "strict"`) or `.group_agent_tools.<channel>` (warn) when mesh traffic reaches an agent that still has shell or file-write tools (`exec`, `process`, `code_execution`, `write`, `edit`, `apply_patch`). Report it to the owner with the agent's name; narrowing that agent's tools (for example `tools.profile: "messaging"`) or routing mesh traffic to a dedicated agent is the owner's decision. See docs/AGENT-SCOPING.md.
+
 ## Pairing (default `dmPolicy: "pairing"`)
 
 ```bash
