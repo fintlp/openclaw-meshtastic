@@ -52,6 +52,7 @@ import {
 import { getMeshtasticRuntime } from "./runtime.js";
 import { sendMessageMeshtastic } from "./send.js";
 import { resolveChunkLimitBytes } from "./chunk-limit.js";
+import { resolveMeshtasticDisableBlockStreaming } from "./block-streaming.js";
 import { formatReactionNote, isOwnSentPacket } from "./tapback.js";
 import type { CoreConfig, MeshtasticInboundMessage } from "./types.js";
 
@@ -804,10 +805,7 @@ export async function handleMeshtasticInbound(params: {
           // message tool, which does not fit this channel.
           sourceReplyDeliveryMode: "automatic",
           skillFilter: groupMatch.groupConfig?.skills,
-          disableBlockStreaming:
-            typeof account.config.blockStreaming === "boolean"
-              ? !account.config.blockStreaming
-              : undefined,
+          disableBlockStreaming: resolveMeshtasticDisableBlockStreaming(account.config),
         },
         record: {
           onRecordError: (err) => {
