@@ -189,9 +189,11 @@ export type MeshtasticAccountConfig = {
   pkiManuallyVerified?: string[];
   /** When true, inbound info logs include up to 80 characters of message text (default: metadata only). */
   logInboundMessageContent?: boolean;
-  chunkMode?: "length" | "newline";
-  blockStreaming?: boolean;
-  blockStreamingCoalesce?: BlockStreamingCoalesceConfig;
+  /** Host delivery settings (the channel schema's `streaming` object). */
+  streaming?: {
+    chunkMode?: "length" | "newline";
+    block?: { enabled?: boolean; coalesce?: BlockStreamingCoalesceConfig };
+  };
   responsePrefix?: string;
 };
 
