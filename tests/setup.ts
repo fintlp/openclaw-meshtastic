@@ -16,7 +16,10 @@
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll } from "vitest";
+import { afterAll, beforeAll, beforeEach } from "vitest";
+import { clearAirtimeState } from "../src/airtime.js";
+import { clearTurnBudgetState } from "../src/turn-budget.js";
+import { resetDmReplayHistoryForTests } from "../src/dm-replay.js";
 
 const inheritedTmpdir = process.env.TMPDIR ?? tmpdir();
 const runStartedAt = Date.now();
@@ -29,6 +32,14 @@ beforeAll(() => {
   mkdirSync(tmpDir, { recursive: true });
   process.env.OPENCLAW_STATE_DIR = stateDir;
   process.env.TMPDIR = tmpDir;
+});
+
+// DM replay history (#93) is module state: start every test with an empty,
+// memory-only history so tests that reuse a (sender, packet id) pair never
+// see each other's DMs as replays. Tests of the history itself opt back into
+// a file with setDmReplayPathForTests.
+beforeEach(() => {
+  resetDmReplayHistoryForTests({ memoryOnly: true });
 });
 
 afterAll(() => {
@@ -58,3 +69,10 @@ afterAll(() => {
 export const testRunRoot = runRoot;
 export const testStateDir = stateDir;
 export const testTmpDir = tmpDir;
+
+// The inbound turn budget is process-wide state; give every test a fresh one
+// so suites that dispatch many turns from one sender stay independent.
+beforeEach(() => {
+  clearTurnBudgetState();
+  clearAirtimeState();
+});

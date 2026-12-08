@@ -82,7 +82,8 @@ function keyFpOfBase64(keyBase64: string): string {
   return meshtasticKeyFingerprint(new Uint8Array(Buffer.from(keyBase64, "base64")));
 }
 
-function manualEntryFor(
+/** Strongest pkiManuallyVerified entry for a node (exported for the DM send path, #91). */
+export function manualEntryFor(
   entries: string[] | undefined,
   num: number,
 ): { num: number; key?: string; keyInvalid?: boolean } | null {

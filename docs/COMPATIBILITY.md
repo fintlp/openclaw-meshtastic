@@ -24,7 +24,7 @@ Floor: OpenClaw ≥ 2026.10.5 (`peerDependencies`, `compat.pluginApi`, `install.
 | Transport | Status | Notes |
 |---|---|---|
 | TCP (port 4403) | ✅ verified daily | Production path. The node decrypts; packets for channels it does not carry are dropped. |
-| HTTP (port 4433, node API) | 🟡 expected | **Broken before v2026.10.19**: `normalizeMeshtasticTransport` silently rewrote `http` → `tcp`, so no HTTP config ever reached the HTTP path. Fixed in 2026.10.19; the probe and fallback logic are test-covered, but we have not run a production HTTP node yet. Requires the node's HTTP API enabled in firmware settings. |
+| HTTP (port 80, node web server API) | 🟡 expected | **Broken before v2026.10.19**: `normalizeMeshtasticTransport` silently rewrote `http` → `tcp`, so no HTTP config ever reached the HTTP path. Fixed in 2026.10.19; the probe and fallback logic are test-covered, but we have not run a production HTTP node yet. The default port was 4433 up to 2026.12.3, which the firmware does not listen on by default; it is now 80 (443 with tls). |
 | USB serial | 🟡 expected | Code path shared with TCP after connect; untested by us. serial2tcp bridges benefit from the v2026.10.19 probe fallback (OPTIONS → GET on 404/405). |
 
 ## Node firmware
@@ -39,6 +39,7 @@ Floor: OpenClaw ≥ 2026.10.5 (`peerDependencies`, `compat.pluginApi`, `install.
 
 - **Mid-session TCP drop (before 2026.10.18):** the monitor never rejected its lifecycle promise, so the gateway health-monitor stayed blind and the channel went dark indefinitely. Fixed and lifecycle-test-pinned in 2026.10.18.
 - **HTTP transport selection (before 2026.10.19):** silently became TCP — see Transports above.
-- **Port confusion 4403 vs 4433:** TCP is the protobuf stream, HTTP is the node web API (and must be enabled on the node). The plugin cannot detect a swapped port; symptoms look like anything except a wrong port.
+- **Port confusion 4403 vs 80:** TCP is the protobuf stream on 4403, HTTP is the node web server API on 80 (443 for HTTPS). The plugin cannot detect a swapped port; symptoms look like anything except a wrong port.
 - **Encrypted packets on TCP:** the node delivers its own channels decoded. Encrypted packets seen by a raw client belong to channels the node does not carry; the plugin drops them (#89).
+- **DMs need PKI on both ends (unreleased, #91):** outbound DMs request PKI and bind the recipient key, so the radio refuses instead of using the channel key. DMs to nodes on firmware before 2.5, or to nodes whose key the gateway radio has not learned, fail with `Routing_Error.PKI_FAILED` (2.5 to 2.7) or `PKI_SEND_FAIL_PUBLIC_KEY` (2.8). A gateway radio before 2.5 cannot send DMs at all. Checked against the firmware source (v2.5.0, v2.7.15, v2.8.3), not yet on live radios.
 - **Outbound `target` shape:** v2026.10.18 mapped the send result `target` to the structured SDK shape (`{ kind, id }`) — required for clean operation against the OpenClaw 2026.10.1 SDK types.

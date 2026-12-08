@@ -75,14 +75,14 @@ Enable plaintext excerpts only when you need short-lived debugging and trust log
 | `transport` | Package | Typical use |
 | ----------- | ------- | ----------- |
 | `tcp` (default) | `@meshtastic/transport-node` | Native protobuf TCP on port **4403** (firmware Wi‑Fi, or [go-meshtastic-serial2tcp](https://github.com/skrashevich/go-meshtastic-serial2tcp)) |
-| `http` | `@meshtastic/transport-http` | Node firmware HTTP API on port **4433** |
+| `http` | `@meshtastic/transport-http` | Node firmware web server API on port **80** (HTTPS 443, self-signed). Not yet tested on a live node |
 | `serial` | `@meshtastic/transport-node-serial` | USB serial on the Gateway host (`/dev/ttyUSB0`, etc.) |
 
 All modes use `@meshtastic/core` `MeshDevice` with the shared Meshtastic protobuf definitions.
 
 ### HTTP (`transport: "http"`)
 
-Enable the HTTP API on your Meshtastic node (default port **4433**). Packets arrive pre-decrypted.
+ESP32 nodes with WiFi serve the API on port **80** (and HTTPS on 443 with a self-signed certificate the gateway does not trust). The firmware does not start the web server when the display mode is COLOR or the build excludes it. Linux `meshtasticd` serves HTTPS on 9443 by default. Packets arrive decrypted by the node. The web server has no login, so the network advice in the README section "Network exposure" applies to it too.
 
 ```json5
 {
@@ -91,7 +91,7 @@ Enable the HTTP API on your Meshtastic node (default port **4433**). Packets arr
       enabled: true,
       transport: "http",
       host: "192.168.1.10",
-      port: 4433,
+      port: 80,
       tls: false,
     },
   },
@@ -159,6 +159,28 @@ AES-CCM channels (`ChannelSettings.use_aead`, firmware 2.8, experimental upstrea
 `aes-ctr` or `aes-ccm`) in the `node channels:` gateway log line at connect, in the account
 status as `meshChannels`, and in the channel directory names. The tag proves the sender holds
 the channel key, not which node sent the packet, so the sender grade stays `psk-grade`.
+
+### Outbound DMs (PKI only)
+
+Every DM part is sent as a MeshPacket with `pki_encrypted` set and, when the plugin knows
+the recipient's key, `public_key` set to it. The key comes from a key-bound
+`pkiManuallyVerified` entry first, then the keybook pin, then the full key of an eviction
+tombstone. With no anchor, `public_key` stays empty and the radio uses the key in its own
+node DB. The radio refuses rather than falling back to the channel key:
+
+- no key for the recipient: `Routing_Error.PKI_FAILED` (firmware 2.5 to 2.7) or
+  `PKI_SEND_FAIL_PUBLIC_KEY` (2.8);
+- its key differs from the bound key: `PKI_FAILED`.
+
+A refused DM fails the send with a clear error (the agent sees it) and one gateway log line
+with the node id and the key fingerprint, never the text or the full key. Nothing goes out
+under the channel key. DMs to nodes on firmware before 2.5 (they have no key) and to nodes
+the gateway radio has not heard a NodeInfo from therefore fail. A gateway radio on firmware
+before 2.5 does not know the PKI fields and would use the channel key, so the plugin refuses
+all DMs on such a radio before sending and before any send budget is charged. Only the
+attached radio's own DeviceMetadata sets that version; metadata replies from other nodes are
+ignored. If the radio has not reported its firmware version, the plugin sends with the PKI
+request and logs once per connection that the version is unknown. Channel sends are unchanged.
 
 ### Sender identity (trust model)
 
@@ -517,7 +539,7 @@ receive a channel, add it on the node (same name and PSK as the other nodes use)
 
 ### HTTP vs TCP
 
-- **HTTP** (`4433`): request/response API wrapping protobuf (`/api/v1/fromradio`, `/api/v1/toradio`). The node decrypts.
+- **HTTP** (`80`): request/response API wrapping protobuf (`/api/v1/fromradio`, `/api/v1/toradio`). The node decrypts.
 - **TCP** (`4403`): continuous protobuf stream — same as Meshtastic Python `TCPInterface`. The node decrypts, as with HTTP.
 
 This plugin supports both via official transports; you are not limited to a single HTTP wrapper.
@@ -528,7 +550,7 @@ This plugin supports both via official transports; you are not limited to a sing
 | ---------------- | -------- | ------------- | -------------------------------------- |
 | `transport`      | string   | `"tcp"`       | `http`, `tcp`, or `serial`             |
 | `host`           | string   | required*     | Host for http/tcp                      |
-| `port`           | number   | transport dep.| 4433 (http) or 4403 (tcp)              |
+| `port`           | number   | transport dep.| 4403 (tcp), 80 (http), 443 (http with tls)              |
 | `tls`            | boolean  | `false`       | HTTPS for `transport=http` only        |
 | `serialPath`     | string   | required*     | Device path for `transport=serial`     |
 | `baudRate`       | number   | `115200`      | Serial baud rate (9600–921600)         |
@@ -546,6 +568,7 @@ This plugin supports both via official transports; you are not limited to a sing
 | `groupPolicy`    | string   | `"disabled"`  | Broadcast access policy                |
 | `groupMonitorMode` | string | `"digest"` | `digest` writes admitted channel messages to the group log; `session` routes them to agent sessions |
 | `groupLog` | object | `{ retentionHours: 72, maxBytes: 5242880, respectOkToMqtt: false, ownNodes: [] }` | Group log settings: `retentionHours` 1 to 8760, `maxBytes` 65536 to 104857600, `respectOkToMqtt: true` skips default-key channel texts whose sender did not set OK to MQTT, `ownNodes` are always logged |
+| `inboundTurnBudget` | object | on, follows the send limits: 10 per sender, 26 per account / 10 min on LongFast | Caps admitted agent turns. Default derived from `sessionSendRateLimit` (per sender) and the effective `sendRateLimit` (per account, follows `airtimeBudget`); `perSender`, `perAccount` and `windowMs` can only tighten it. Excess is dropped before routing with one log line per sender and window. Replays are not charged. |
 | `groupAllowFrom` | array    | `[]`          | Allowed broadcast senders (empty + allowlist = nobody admitted, fail-closed) |
 | `groups`         | object   | `{}`          | Per-channel policy (`channel:0`, etc.) |
 | `groups.<id>.tools` | object | —             | Group-wide tool baseline (`allow`, `alsoAllow`, `deny`) |
@@ -555,6 +578,8 @@ This plugin supports both via official transports; you are not limited to a sing
 | `historyLimit`   | integer  | —             | Group history limit                    |
 | `dmHistoryLimit` | integer  | —             | DM history limit                       |
 | `contextVisibility` | string | `"all"`      | `all`, `allowlist`, or `allowlist_quote` |
+| `airtimeBudget` | object | on, 9% of 1 h | Caps the bot's LoRa time on air: `enabled`, `dutyCyclePercent` (default 9, EU868 allows 10% for all node traffic), `windowMs` (default 3600000, min 60000). Time on air from the node's reported preset (LongFast until reported). Persisted across restarts. A message over budget is refused whole with a retry hint. Measured guards from the node's own telemetry (under 5 min old): `nodeCeilingPercent` (default 10, node's TX share of the last hour incl. this message) and `busyChannelPercent` (default 25, 0 = off) |
+| `sendRateLimit` | object | DM: derived from `airtimeBudget` (26 / 10 min on LongFast, 20 with it off); group: 3 / 10 min | Account packet guard: `enabled`, `maxSends` (explicit value replaces the derived one), `groupMaxSends`, `windowMs` |
 | `textChunkLimit` | number   | `200`         | Outbound chunk size in UTF-8 **bytes** (capped at 221, the radio payload limit) |
 | `chunkNumbering` | boolean  | `false`       | Prefix each part of a multi-part reply with `[n/N] `. Costs 6+ bytes per part, counted against `textChunkLimit` |
 | `blockStreaming` | boolean  | —             | Enable streaming block output          |

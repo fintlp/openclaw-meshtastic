@@ -15,6 +15,7 @@ import {
   sessionSendRateLimitBucketCountForTests,
 } from "./session-rate-limit.js";
 import type { CoreConfig } from "./types.js";
+import { rawSendVia } from "./test-fixtures/raw-dm.js";
 
 const { connectMock, getMock } = vi.hoisted(() => ({ connectMock: vi.fn(), getMock: vi.fn() }));
 vi.mock("./device-client.js", async (importOriginal) => {
@@ -35,7 +36,7 @@ function config(overrides: Record<string, unknown> = {}): CoreConfig {
 }
 
 function device(sendText: ReturnType<typeof vi.fn>, accountId = "default") {
-  return { accountId, myNodeNum: 123, device: { sendText } };
+  return { accountId, myNodeNum: 123, device: { sendText, sendRaw: rawSendVia(sendText) } };
 }
 
 async function attempt(params: {
@@ -88,7 +89,9 @@ describe("Meshtastic low-level per-session flood guard (#5)", () => {
     expect(on).not.toHaveBeenCalled();
     expect(registerHook).not.toHaveBeenCalled();
     expect(telegram).toEqual({ allowProviderPreview: true });
-  });
+    // entry.register loads the host SDK and builds the channel config schema
+    // synchronously: about 2.3 s alone (main too), over 5 s under parallel CI load.
+  }, 20_000);
 
   it("refuses a real same-session Promise.all burst before device I/O with typed errors and safe logs", async () => {
     const cfg = config();
@@ -121,7 +124,9 @@ describe("Meshtastic low-level per-session flood guard (#5)", () => {
     await expect(promise).rejects.toThrow("waiting alone will not admit it");
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("retryAfterMs=600000"));
     expect(connectMock).not.toHaveBeenCalled();
-    expect(getMock).not.toHaveBeenCalled();
+    // The only device access is the registry lookup for the firmware gate
+    // (#91), a map read with no radio I/O.
+    expect(getMock.mock.calls).toEqual([["default"]]);
   });
 
   it("refuses invalid DM node numbers before session charging and before connect", async () => {
