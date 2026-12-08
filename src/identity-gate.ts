@@ -22,7 +22,13 @@ import type {
  * access policy might grant; it never admits a sender the policy denies.
  */
 
-export type IdentityGateGrade = "pki-verified" | "psk-grade" | "mismatch";
+/**
+ * "signed" (#90) is annotation only: every rule below compares against
+ * "pki-verified" or "mismatch", so a signed message gets exactly the rights
+ * of a psk-grade one. Never add a rule that grants anything for it without a
+ * maintainer decision.
+ */
+export type IdentityGateGrade = "pki-verified" | "signed" | "psk-grade" | "mismatch";
 
 export type IdentityGateDecision = {
   action: "admit" | "drop";

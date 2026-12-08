@@ -60,6 +60,7 @@ import { sendMessageMeshtastic } from "./send.js";
 import { resolveChunkLimitBytes } from "./chunk-limit.js";
 import { resolveMeshtasticDisableBlockStreaming } from "./block-streaming.js";
 import { formatReactionNote, isOwnSentPacket } from "./tapback.js";
+import { revalidateSignedIdentity } from "./node-book.js";
 import type { CoreConfig, MeshtasticInboundMessage } from "./types.js";
 
 const CHANNEL_ID = "meshtastic" as const;
@@ -736,20 +737,24 @@ export async function handleMeshtasticInbound(params: {
   // Sender identity (issue #7) rides the envelope as STRUCTURED channel
   // context — the same spoof-proof mechanism as the replay tag below — never
   // string-concatenated into the message text where a sender could forge it.
+  // A replayed "signed" annotation (#90) is re-checked against the current
+  // pin; a stale one is shown as psk-grade. Display only, like the grade.
+  const senderIdentity =
+    message.senderIdentity?.grade === "signed" && params.replayOf !== undefined
+      ? revalidateSignedIdentity(account.accountId, message.senderNodeNum, message.senderIdentity)
+      : message.senderIdentity;
   const structuredContext = [
-    ...(message.senderIdentity
+    ...(senderIdentity
       ? [
           {
             label: "Meshtastic Sender Identity",
             source: "meshtastic",
             type: "mesh_sender_identity",
             payload: {
-              grade: message.senderIdentity.grade,
-              ...(message.senderIdentity.keyFp ? { keyFp: message.senderIdentity.keyFp } : {}),
-              ...(message.senderIdentity.firstContact ? { firstContact: true } : {}),
-              ...(message.senderIdentity.detail
-                ? { detail: message.senderIdentity.detail }
-                : {}),
+              grade: senderIdentity.grade,
+              ...(senderIdentity.keyFp ? { keyFp: senderIdentity.keyFp } : {}),
+              ...(senderIdentity.firstContact ? { firstContact: true } : {}),
+              ...(senderIdentity.detail ? { detail: senderIdentity.detail } : {}),
             },
           },
         ]

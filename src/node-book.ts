@@ -212,6 +212,57 @@ const lastMismatchTriple = new Map<string, string>();
 let keyEventSink: ((line: string) => void) | null = null;
 let keyTestPath: string | undefined;
 
+/**
+ * The key the attached node's own database holds for each sender (#90),
+ * together with the keybook verdict for that sighting. Fed ONLY by sources
+ * that reflect the node database: the NodeInfo replay on connect and PKI
+ * packet provenance (the node stamps the key it decrypted with). Never by
+ * User/NodeInfo packets from the mesh: anyone can send those for any node
+ * number, and the node may ignore them, so they say nothing about the key
+ * firmware 2.8 used to verify a signature. In memory only: the node replays
+ * its database on every connect.
+ */
+type ObservedKey = {
+  key: string;
+  status: NodeKeyObservation["status"];
+  crc32Anomaly: boolean;
+};
+const OBSERVED_KEYS_MAX = 4000;
+const observedKeys = new Map<string, Map<number, ObservedKey>>();
+/** Sources that reflect the attached node's database (see observedKeys). */
+const NODE_DB_KEY_SOURCES: ReadonlySet<NodeKeySource> = new Set(["nodeinfo", "pki-packet"]);
+/**
+ * Senders with a key mismatch (from ANY source, mesh adverts included) seen
+ * since their last clean node-database sighting. While set, a signature claim
+ * for that sender is never shown as signed.
+ */
+const signedSuspect = new Map<string, Set<number>>();
+
+function suspectSetFor(accountId: string): Set<number> {
+  let set = signedSuspect.get(accountId);
+  if (!set) {
+    set = new Set();
+    signedSuspect.set(accountId, set);
+  }
+  return set;
+}
+
+function rememberObservedKey(accountId: string, num: number, entry: ObservedKey): void {
+  let book = observedKeys.get(accountId);
+  if (!book) {
+    book = new Map();
+    observedKeys.set(accountId, book);
+  }
+  book.delete(num); // refresh recency
+  book.set(num, entry);
+  if (book.size > OBSERVED_KEYS_MAX) {
+    const oldest = book.keys().next().value;
+    if (oldest !== undefined) {
+      book.delete(oldest);
+    }
+  }
+}
+
 let testPath: string | undefined;
 let throttleMs = DEFAULT_THROTTLE_MS;
 let throttleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -794,6 +845,31 @@ export function observeNodeKey(
   publicKey: string,
   source: NodeKeySource,
 ): NodeKeyObservation | null {
+  const observation = observeNodeKeyAgainstPin(accountId, num, publicKey, source);
+  if (observation) {
+    if (observation.status === "mismatch") {
+      suspectSetFor(accountId).add(num);
+    } else if (source === "nodeinfo") {
+      // A clean NodeInfo replay from the node database clears the suspicion.
+      suspectSetFor(accountId).delete(num);
+    }
+    if (NODE_DB_KEY_SOURCES.has(source)) {
+      rememberObservedKey(accountId, num, {
+        key: publicKey,
+        status: observation.status,
+        crc32Anomaly: observation.crc32Anomaly,
+      });
+    }
+  }
+  return observation;
+}
+
+function observeNodeKeyAgainstPin(
+  accountId: string,
+  num: number,
+  publicKey: string,
+  source: NodeKeySource,
+): NodeKeyObservation | null {
   if (!validNodeNum(num)) {
     return null;
   }
@@ -1003,6 +1079,118 @@ export function senderIdentityFromObservation(obs: NodeKeyObservation): Meshtast
     };
   }
   return { grade: "pki-verified", keyFp: obs.keyFp, ...(crcNote ? { detail: crcNote } : {}) };
+}
+
+/**
+ * Grade a packet the attached node marked XEdDSA-signed (#90, firmware 2.8+).
+ *
+ * Defined like pki-verified: the node's claim, plus key continuity from the
+ * keybook. The node verified the signature with the key its node database
+ * holds for the sender; the plugin checks that the key the node database
+ * last reported (connect replay or PKI provenance, never mesh adverts) is
+ * the pinned one. Without that evidence the packet keeps psk-grade. A key
+ * that conflicts with the pin (or an eviction tombstone), a missing pin
+ * (saturated store, re-pin), and any mismatch seen for the sender since its
+ * last clean database replay all keep psk-grade. Reads the keybook, never
+ * writes it.
+ *
+ * Annotation only: the identity gate grants nothing for this grade.
+ */
+export function senderIdentityFromSignedClaim(
+  accountId: string,
+  num: number,
+): MeshtasticSenderIdentity {
+  if (!validNodeNum(num)) {
+    return { grade: "psk-grade" };
+  }
+  if (signedSuspect.get(accountId)?.has(num)) {
+    return {
+      grade: "psk-grade",
+      detail:
+        "signature not shown: a key conflicting with the pin was seen for the sender since the node's last database replay",
+    };
+  }
+  const observed = observedKeys.get(accountId)?.get(num);
+  const observedBytes = observed ? base64ToKeyBytes(observed.key) : null;
+  if (!observed || !observedBytes) {
+    return {
+      grade: "psk-grade",
+      detail: "node reports a signature, but no key for the sender is known here (no continuity)",
+    };
+  }
+  const keyFp = meshtasticKeyFingerprint(observedBytes);
+  const keySha256 = createHash("sha256").update(observedBytes).digest("hex");
+  const crcNote = observed.crc32Anomaly
+    ? "node number is not the key's crc32 (pre-2.8 node or anomaly)"
+    : undefined;
+  const pin = pinsFor(accountId).get(num);
+  if (pin) {
+    if (pin.publicKey !== observed.key) {
+      const pinnedBytes = base64ToKeyBytes(pin.publicKey);
+      return {
+        grade: "psk-grade",
+        keyFp,
+        detail: `signature not shown: the node's key for the sender conflicts with the pin (pinned fp=${pinnedBytes ? meshtasticKeyFingerprint(pinnedBytes) : "unknown"})`,
+      };
+    }
+    // Option 2 of the #90 review: no key fingerprint and no firstContact on
+    // "signed". The packet does not say which key the node verified with,
+    // and the plugin learns the node's key only at connect and from PKI
+    // packets, so a key the node switched to in between could be shown with
+    // the old pin's fingerprint. Without the fingerprint the label claims
+    // only what the node verified. keySha256 stays internal for the replay
+    // re-check and never reaches the agent context.
+    return {
+      grade: "signed",
+      keySha256,
+      detail: crcNote
+        ? `node-verified signature; key continuity not claimed; ${crcNote}`
+        : "node-verified signature; key continuity not claimed",
+    };
+  }
+  const tombstone = tombstonesFor(accountId).get(num);
+  if (tombstone) {
+    // Same key as the evicted pin would have restored the pin on sighting,
+    // so a tombstone without a pin means the node holds a different key.
+    return {
+      grade: "psk-grade",
+      keyFp,
+      detail: `signature not shown: the node's key for the sender conflicts with an evicted pin (fp=${tombstone.keyFp})`,
+    };
+  }
+  // No pin and no tombstone (key store saturated, or right after an operator
+  // re-pin): no continuity, so never signed.
+  return {
+    grade: "psk-grade",
+    keyFp,
+    detail: "node reports a signature, but the sender has no pinned key (no continuity)",
+  };
+}
+
+/**
+ * Replay check for a stored signed annotation (#90): the key that vouched
+ * for it must still be the pinned key. Returns the annotation unchanged when
+ * it still holds, a psk-grade annotation otherwise. Display only.
+ */
+export function revalidateSignedIdentity(
+  accountId: string,
+  num: number,
+  identity: MeshtasticSenderIdentity,
+): MeshtasticSenderIdentity {
+  if (identity.grade !== "signed") {
+    return identity;
+  }
+  const pin = validNodeNum(num) ? pinsFor(accountId).get(num) : undefined;
+  const pinBytes = pin ? base64ToKeyBytes(pin.publicKey) : null;
+  const pinDigest = pinBytes ? createHash("sha256").update(pinBytes).digest("hex") : undefined;
+  if (pinDigest && identity.keySha256 && pinDigest === identity.keySha256) {
+    return identity;
+  }
+  return {
+    grade: "psk-grade",
+    ...(identity.keyFp ? { keyFp: identity.keyFp } : {}),
+    detail: "stored signature no longer matches the pinned key",
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1288,6 +1476,8 @@ export function resetNodeBookForTests(): void {
   keyPinsLoaded.clear();
   keyMismatches.clear();
   lastMismatchTriple.clear();
+  observedKeys.clear();
+  signedSuspect.clear();
   keyEventSink = null;
   keyTestPath = undefined;
   pending.clear();

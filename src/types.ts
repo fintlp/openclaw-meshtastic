@@ -21,6 +21,7 @@ export type MeshtasticGroupConfig = {
 };
 
 import type { MeshtasticTransport } from "./transport.js";
+import type { MeshtasticChannelInfo } from "./channel-info.js";
 
 export type { MeshtasticTransport };
 
@@ -34,13 +35,20 @@ export type { MeshtasticTransport };
  *   claim, not proof (anyone holding the channel PSK can forge it).
  * - "mismatch": PKI-marked provenance that conflicts with the pinned key (or
  *   carries no key material at all) — never treated as verified.
+ * - "signed": a broadcast the attached radio (firmware 2.8+) reports as
+ *   XEdDSA-signed (MeshPacket.xeddsa_signed), and the key the radio holds for
+ *   the sender is the keybook pin (#90). Annotation only: the identity gate
+ *   treats it exactly like psk-grade, and group traffic never carries command
+ *   authority. A signature whose key conflicts with the pin stays psk-grade.
+ *   It carries no keyFp and no firstContact: the radio does not report which
+ *   key it verified with, so the label does not claim key continuity.
  *
  * Trust root: the grade certifies the ATTACHED RADIO'S claim about the
  * packet, not physical reality. A compromised gateway-side radio can assert
  * any of it. Key fingerprints, never full keys, appear in logs.
  */
 export type MeshtasticSenderIdentity = {
-  grade: "pki-verified" | "psk-grade" | "mismatch";
+  grade: "pki-verified" | "signed" | "psk-grade" | "mismatch";
   /** SHA-256 fingerprint prefix (12 hex chars) of the observed key, when known. */
   keyFp?: string;
   /**
@@ -236,6 +244,12 @@ export type MeshtasticProbe = BaseProbeResult<string> & {
   tls: boolean;
   serialPath?: string;
   latencyMs?: number;
+  /**
+   * Channels the live node reported, with their encryption mode (#90:
+   * "aes-ccm" when ChannelSettings.use_aead is set). Only on a probe answered
+   * from the running channel's connection.
+   */
+  meshChannels?: MeshtasticChannelInfo[];
 };
 
 export type { MeshtasticConfig };
