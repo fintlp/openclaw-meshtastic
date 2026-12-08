@@ -10,7 +10,9 @@ import {
 import { isOutboundEcho, rememberOutboundEcho } from "./echo-dedupe.js";
 import { appendGroupLogEntryOnce, pruneGroupLog, resolveGroupLogLimits } from "./group-log.js";
 import { handleMeshtasticInbound } from "./inbound.js";
-import { isPublicChannelPsk, mayLogGroupText, resolveOkToMqttPolicy } from "./ok-to-mqtt.js";
+import { ChannelKeyTable, formatPublicChannelWarning } from "./channel-key.js";
+import { mayLogGroupText, resolveOkToMqttPolicy } from "./ok-to-mqtt.js";
+import { resolveMeshtasticEffectiveGroupMatch } from "./policy.js";
 import { DEFAULT_DURABILITY_CONFIG, type DurabilityStore } from "./durability.js";
 import { formatMeshtasticChannelTarget, formatMeshtasticNodeId } from "./normalize.js";
 import {
@@ -410,9 +412,46 @@ export function monitorMeshtasticProvider(
       return identity;
     };
 
-    // Group log OK-to-MQTT policy: which channel indices use a public key
-    // (default/none). A channel missing here counts as public (fail closed).
-    const channelIsPublic = new Map<number, boolean>();
+    // Which channel indices use a public key (default, simpleN or none), as
+    // the node reports them (#83). Read by the group log OK-to-MQTT policy (a
+    // channel with no class yet counts as public there, fail closed), the
+    // inbound context and the public-channel warning.
+    const channelKeys = new ChannelKeyTable();
+    const channelIsPublic = (index: number): boolean | undefined => {
+      const keyClass = channelKeys.classOf(index);
+      return keyClass === undefined ? undefined : keyClass === "public";
+    };
+    // Warn once per connection for each public channel that groupPolicy
+    // admits. Sender allowlists on such a channel only match node numbers,
+    // which anyone in range can claim.
+    const warnedPublicChannels = new Set<number>();
+    const groupPolicyForWarning = account.config.groupPolicy ?? "disabled";
+    const channelIsAdmitted = (index: number): boolean => {
+      if (groupPolicyForWarning === "disabled" || !allowedChannels.has(index)) {
+        return false;
+      }
+      const match = resolveMeshtasticEffectiveGroupMatch({
+        cfg,
+        account,
+        target: formatMeshtasticChannelTarget(index),
+      });
+      if (match.groupConfig?.enabled === false || match.wildcardConfig?.enabled === false) {
+        return false;
+      }
+      return groupPolicyForWarning === "open" || (match.hasConfiguredGroups && match.allowed);
+    };
+    const warnPublicAdmittedChannels = () => {
+      for (const index of channelKeys.indices()) {
+        if (warnedPublicChannels.has(index) || channelKeys.classOf(index) !== "public") {
+          continue;
+        }
+        if (!channelIsAdmitted(index)) {
+          continue;
+        }
+        warnedPublicChannels.add(index);
+        console.warn(formatPublicChannelWarning(account.accountId, index));
+      }
+    };
     // Sender bitfield per decoded packet, keyed by (from, id) like the
     // provenance map. Bounded; read (not consumed) by the digest hook, which
     // dedupes on its own.
@@ -435,15 +474,22 @@ export function monitorMeshtasticProvider(
     // own channels on every transport, so the plugin keeps no channel keys (#89).
     unsubscribers.push(
       handle.device.events.onChannelPacket.subscribe(
-        (channel: { index?: number; settings?: { psk?: Uint8Array } }) => {
+        (channel: { index?: number; role?: number; settings?: { psk?: Uint8Array } }) => {
           opts.statusSink?.({
             lastEventAt: Date.now(),
             lastTransportActivityAt: Date.now(),
           });
-          channelIsPublic.set(channel.index ?? 0, isPublicChannelPsk(channel.settings?.psk));
           // #90: role, name and AES-CCM flag (use_aead) for status and the
           // channel directory. Display only; never the key.
           recordChannelInfo(account.accountId, channel);
+          channelKeys.set(channel.index ?? 0, channel.role, channel.settings?.psk);
+          try {
+            warnPublicAdmittedChannels();
+          } catch (err) {
+            logger.debug?.(
+              `[${account.accountId}] public-channel check failed: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
         },
       ),
     );
@@ -496,7 +542,7 @@ export function monitorMeshtasticProvider(
           !mayLogGroupText({
             policy: okToMqttPolicy,
             senderNodeNum: admitted.senderNodeNum,
-            channelIsPublic: channelIsPublic.get(admitted.meshChannel),
+            channelIsPublic: channelIsPublic(admitted.meshChannel),
             bitfield: packetBitfields.get(`${admitted.senderNodeNum}:${packetId}`),
           })
         ) {
@@ -733,6 +779,12 @@ export function monitorMeshtasticProvider(
             });
             if (!message) {
               return;
+            }
+            if (message.isGroup) {
+              const channelKey = channelKeys.classOf(message.meshChannel);
+              if (channelKey) {
+                message.channelKey = channelKey;
+              }
             }
             if (tapback) {
               // Reaction note, not a turn: handleMeshtasticInbound runs the

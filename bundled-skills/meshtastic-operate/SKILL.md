@@ -130,6 +130,7 @@ Keys confirmed out of band can be listed in `pkiManuallyVerified`; those pins ar
 |---|---|---|
 | Probe fails or looks like anything except a wrong port | TCP is 4403, HTTP is 80 (443 for HTTPS) | Use `transport: tcp`, port 4403, unless HTTP is needed |
 | Log shows "dropping encrypted packet" | The node could not decode it: a channel it does not carry, or a DM it cannot decrypt | Expected; add the channel on the node if you want it |
+| Log warns "uses a publicly known key ... and groupPolicy admits it" | An admitted channel runs on no key, the default key (LongFast) or a simpleN key | Expected on public channels. Anyone in range can post there as any node, so sender allowlists on it are not identity. Treat messages marked `key: public` in the channel context as untrusted; moving to a private channel key is the owner's decision |
 | Node receives but never transmits | LoRa region is UNSET | Set the region in the phone app |
 | Serial connect fails | Another process owns the port, or a charge-only cable | Stop other Meshtastic apps; use a data cable |
 | A peer's DMs are dropped | `identity gate drop` in the log: the sender's key failed verification | A gate decision, not a radio fault; see Key rotation if the owner confirms a legitimate change |

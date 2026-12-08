@@ -759,6 +759,27 @@ export async function handleMeshtasticInbound(params: {
           },
         ]
       : []),
+    // #83: tell the agent when a channel's key is publicly known, so it does
+    // not treat a channel sender number as proof of identity.
+    ...(message.isGroup && message.channelKey
+      ? [
+          {
+            label: "Meshtastic Channel Key",
+            source: "meshtastic",
+            type: "mesh_channel_key",
+            payload: {
+              channel: message.meshChannel,
+              key: message.channelKey,
+              ...(message.channelKey === "public"
+                ? {
+                    detail:
+                      "Publicly known key (default, simpleN or none): anyone in range can read this channel and post as any sender.",
+                  }
+                : {}),
+            },
+          },
+        ]
+      : []),
     ...(params.replayOf !== undefined
       ? [
           {

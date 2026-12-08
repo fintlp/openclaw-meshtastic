@@ -228,6 +228,8 @@ export type MeshtasticInboundMessage = {
   timestamp: number;
   isGroup: boolean;
   meshChannel: number;
+  /** Group messages only: whether the channel key is publicly known (#83). Absent when the node has not reported the channel yet. */
+  channelKey?: "public" | "private";
   replyToId?: string;
   /** Set for a tapback (emoji reaction): delivered to the session as a system event, never as an agent turn. */
   reaction?: {
