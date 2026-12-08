@@ -1,5 +1,5 @@
 import { MeshDevice, Types } from "@meshtastic/core";
-import { setAccountRadio } from "./airtime.js";
+import { setAccountRadio, setNodeAirtime } from "./airtime.js";
 import { meshtasticRadioFromLoraConfig } from "./lora-radio.js";
 import { TransportHTTP } from "@meshtastic/transport-http";
 import type { MeshtasticTransport } from "./transport.js";
@@ -167,6 +167,32 @@ export async function connectMeshtasticDevice(params: {
       // Keep the last known (or fallback) radio settings.
     }
   });
+
+  // The node's own airtime measurements. With a client connected the firmware
+  // sends its own device metrics to the client about once a minute
+  // (DeviceTelemetryModule, phone-only), plus LocalStats every 15 minutes.
+  // Only packets from this node count. Never throws (gateway rule).
+  device.events.onTelemetryPacket?.subscribe(
+    (packet: { from?: number; data?: { variant?: { case?: string; value?: unknown } } }) => {
+      try {
+        if (handle.myNodeNum === null || packet?.from !== handle.myNodeNum) {
+          return;
+        }
+        const variant = packet.data?.variant;
+        if (variant?.case !== "deviceMetrics" && variant?.case !== "localStats") {
+          return;
+        }
+        const value = variant.value as { airUtilTx?: number; channelUtilization?: number } | undefined;
+        setNodeAirtime(params.accountId, {
+          at: Date.now(),
+          txPercent: value?.airUtilTx,
+          channelPercent: value?.channelUtilization,
+        });
+      } catch {
+        // Keep the last measurement.
+      }
+    },
+  );
 
   devices.set(params.accountId, handle);
 

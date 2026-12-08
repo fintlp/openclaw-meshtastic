@@ -516,7 +516,7 @@ This plugin supports both via official transports; you are not limited to a sing
 | `historyLimit`   | integer  | —             | Group history limit                    |
 | `dmHistoryLimit` | integer  | —             | DM history limit                       |
 | `contextVisibility` | string | `"all"`      | `all`, `allowlist`, or `allowlist_quote` |
-| `airtimeBudget` | object | on, 9% of 1 h | Caps the bot's LoRa time on air: `enabled`, `dutyCyclePercent` (default 9, EU868 allows 10% for all node traffic), `windowMs` (default 3600000, min 60000). Time on air from the node's reported preset (LongFast until reported). Persisted across restarts. A message over budget is refused whole with a retry hint |
+| `airtimeBudget` | object | on, 9% of 1 h | Caps the bot's LoRa time on air: `enabled`, `dutyCyclePercent` (default 9, EU868 allows 10% for all node traffic), `windowMs` (default 3600000, min 60000). Time on air from the node's reported preset (LongFast until reported). Persisted across restarts. A message over budget is refused whole with a retry hint. Measured guards from the node's own telemetry (under 5 min old): `nodeCeilingPercent` (default 10, node's TX share of the last hour incl. this message) and `busyChannelPercent` (default 25, 0 = off) |
 | `sendRateLimit` | object | DM: derived from `airtimeBudget` (26 / 10 min on LongFast, 20 with it off); group: 3 / 10 min | Account packet guard: `enabled`, `maxSends` (explicit value replaces the derived one), `groupMaxSends`, `windowMs` |
 | `textChunkLimit` | number   | `200`         | Outbound chunk size in UTF-8 **bytes** (capped at 221, the radio payload limit) |
 | `chunkMode`      | string   | `"length"`    | `length` or `newline`                  |

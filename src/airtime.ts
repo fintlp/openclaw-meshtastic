@@ -39,12 +39,18 @@ export type AirtimeBudgetConfig = {
   enabled?: boolean;
   dutyCyclePercent?: number;
   windowMs?: number;
+  nodeCeilingPercent?: number;
+  busyChannelPercent?: number;
 };
 
 export type ResolvedAirtimeBudget = {
   enabled: boolean;
   dutyCyclePercent: number;
   windowMs: number;
+  /** Refuse when the node's own measured TX share of the last hour would pass this. */
+  nodeCeilingPercent: number;
+  /** Refuse while the measured channel utilization is at or above this (0 = off). */
+  busyChannelPercent: number;
 };
 
 /** Defaults. Change them here; the config schema and docs follow these values. */
@@ -52,6 +58,8 @@ export const AIRTIME_BUDGET_DEFAULTS: ResolvedAirtimeBudget = {
   enabled: true,
   dutyCyclePercent: 9,
   windowMs: 3_600_000,
+  nodeCeilingPercent: 10,
+  busyChannelPercent: 25,
 };
 
 export function resolveAirtimeBudget(raw: AirtimeBudgetConfig | undefined): ResolvedAirtimeBudget {
@@ -66,6 +74,14 @@ export function resolveAirtimeBudget(raw: AirtimeBudgetConfig | undefined): Reso
       typeof value.windowMs === "number" && value.windowMs >= 60_000
         ? value.windowMs
         : AIRTIME_BUDGET_DEFAULTS.windowMs,
+    nodeCeilingPercent:
+      typeof value.nodeCeilingPercent === "number" && value.nodeCeilingPercent > 0 && value.nodeCeilingPercent <= 100
+        ? value.nodeCeilingPercent
+        : AIRTIME_BUDGET_DEFAULTS.nodeCeilingPercent,
+    busyChannelPercent:
+      typeof value.busyChannelPercent === "number" && value.busyChannelPercent >= 0 && value.busyChannelPercent <= 100
+        ? value.busyChannelPercent
+        : AIRTIME_BUDGET_DEFAULTS.busyChannelPercent,
   };
 }
 
@@ -142,6 +158,8 @@ export function setAirtimePersistDirForTests(dir: string | undefined): void {
 export function clearAirtimeState(): void {
   charges.clear();
   radios.clear();
+  nodeAirtime.clear();
+  txCounters.clear();
 }
 
 const fileBaseName = "meshtastic-airtime";
@@ -224,6 +242,118 @@ export function airtimeUsedMs(accountId: string, budget: ResolvedAirtimeBudget, 
   return list.reduce((sum, [, ms]) => sum + ms, 0);
 }
 
+// ---------------------------------------------------------------------------
+// Measured node airtime: what the node itself reports, used as a hard ceiling
+// on top of the bot's own estimate (step 2). In memory only: after a restart
+// the node reports again within a minute or so.
+// ---------------------------------------------------------------------------
+
+/** Measurements older than this are ignored. */
+export const NODE_AIRTIME_MAX_AGE_MS = 5 * 60_000;
+const HOUR_MS = 3_600_000;
+
+export type NodeAirtimeSample = {
+  at: number;
+  /** Percent of the last hour the node itself transmitted (all traffic). */
+  txPercent?: number;
+  /** Percent of recent time the channel was busy (everyone's traffic). */
+  channelPercent?: number;
+};
+
+const nodeAirtime = new Map<string, NodeAirtimeSample>();
+
+function finitePercent(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100 ? value : undefined;
+}
+
+/** Record a measurement from the node. Fields that are missing keep their last value. */
+export function setNodeAirtime(accountId: string, sample: NodeAirtimeSample): void {
+  const txPercent = finitePercent(sample.txPercent);
+  const channelPercent = finitePercent(sample.channelPercent);
+  if (txPercent === undefined && channelPercent === undefined) {
+    return;
+  }
+  const previous = nodeAirtime.get(accountId);
+  nodeAirtime.set(accountId, {
+    at: sample.at,
+    txPercent: txPercent ?? previous?.txPercent,
+    channelPercent: channelPercent ?? previous?.channelPercent,
+  });
+}
+
+export function getNodeAirtime(accountId: string): NodeAirtimeSample | undefined {
+  return nodeAirtime.get(accountId);
+}
+
+type TxCounterSample = [at: number, txAirSecs: number];
+const txCounters = new Map<string, TxCounterSample[]>();
+
+/**
+ * Record a cumulative TX airtime counter (MeshCore txAirSecs) and derive the
+ * node's TX share of the last hour from it. A counter that goes backwards
+ * (node reboot) starts a new series. Until an hour of samples exists, the
+ * share covers what was seen so far over a full hour (it can only undercount;
+ * the bot's own budget still applies).
+ */
+export function recordNodeTxCounter(accountId: string, txAirSecs: number, at = Date.now()): void {
+  if (!Number.isFinite(txAirSecs) || txAirSecs < 0) {
+    return;
+  }
+  let list = txCounters.get(accountId) ?? [];
+  const last = list[list.length - 1];
+  if (last && txAirSecs < last[1]) {
+    list = [];
+  }
+  list.push([at, txAirSecs]);
+  // Keep one sample at or before the hour boundary as the baseline.
+  while (list.length > 2 && list[1]![0] <= at - HOUR_MS) {
+    list.shift();
+  }
+  txCounters.set(accountId, list);
+  const base = list[0]!;
+  const usedSecs = Math.max(0, txAirSecs - base[1]);
+  setNodeAirtime(accountId, { at, txPercent: Math.min(100, (usedSecs * 1000 * 100) / HOUR_MS) });
+}
+
+function assertNodeAirtime(params: {
+  accountId: string;
+  needMs: number;
+  budget: ResolvedAirtimeBudget;
+  channelLabel: string;
+  configPath: string;
+  now: number;
+}): void {
+  const sample = nodeAirtime.get(params.accountId);
+  if (!sample || params.now - sample.at > NODE_AIRTIME_MAX_AGE_MS || sample.at - params.now > NODE_AIRTIME_MAX_AGE_MS) {
+    return;
+  }
+  const { budget } = params;
+  if (
+    budget.busyChannelPercent > 0 &&
+    sample.channelPercent !== undefined &&
+    sample.channelPercent >= budget.busyChannelPercent
+  ) {
+    throw new SendRateLimitExceededError(
+      `${params.channelLabel} channel busy: the node measures ${sample.channelPercent.toFixed(1)}% channel ` +
+        `utilization (brake at ${budget.busyChannelPercent}%, the firmware's polite limit). Retry in ~60s, ` +
+        `or tune ${params.configPath}.busyChannelPercent (LoRa airtime rule).`,
+      60_000,
+    );
+  }
+  if (sample.txPercent !== undefined) {
+    const projected = sample.txPercent + (params.needMs * 100) / HOUR_MS;
+    if (projected > budget.nodeCeilingPercent) {
+      throw new SendRateLimitExceededError(
+        `${params.channelLabel} node airtime ceiling reached: the node measures ${sample.txPercent.toFixed(2)}% ` +
+          `of the last hour on air (all its traffic), and this message would take it to ${projected.toFixed(2)}% ` +
+          `(ceiling ${budget.nodeCeilingPercent}%). Retry in ~300s, or tune ${params.configPath}.nodeCeilingPercent ` +
+          `(LoRa airtime rule).`,
+        300_000,
+      );
+    }
+  }
+}
+
 /**
  * Charge a message's packets against the airtime budget, or refuse it whole
  * with a typed error that carries retryAfterMs. Nothing is charged on refusal.
@@ -243,10 +373,19 @@ export function assertAirtimeBudget(params: {
     return;
   }
   const now = params.now ?? Date.now();
+  const need = params.packetMs.reduce((sum, ms) => sum + ms, 0);
+  // Measured guards first: they charge nothing.
+  assertNodeAirtime({
+    accountId: params.accountId,
+    needMs: need,
+    budget,
+    channelLabel: params.channelLabel,
+    configPath: params.configPath,
+    now,
+  });
   const list = load(params.accountId);
   prune(list, now, budget.windowMs);
   const used = list.reduce((sum, [, ms]) => sum + ms, 0);
-  const need = params.packetMs.reduce((sum, ms) => sum + ms, 0);
   const limit = airtimeBudgetMs(budget);
   if (used + need > limit) {
     // Earliest moment enough old charges have aged out for this message to fit.
