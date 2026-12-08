@@ -24,6 +24,7 @@ import {
   type OutboundReplyPayload,
 } from "openclaw/plugin-sdk/reply-payload";
 import { resolveAgentRoute } from "openclaw/plugin-sdk/routing";
+import { enqueueSystemEvent } from "openclaw/plugin-sdk/system-event-runtime";
 import type { RuntimeEnv } from "openclaw/plugin-sdk/runtime";
 import {
   GROUP_POLICY_BLOCKED_LABEL,
@@ -51,6 +52,7 @@ import {
 import { getMeshtasticRuntime } from "./runtime.js";
 import { sendMessageMeshtastic } from "./send.js";
 import { resolveChunkLimitBytes } from "./chunk-limit.js";
+import { formatReactionNote, isOwnSentPacket } from "./tapback.js";
 import type { CoreConfig, MeshtasticInboundMessage } from "./types.js";
 
 const CHANNEL_ID = "meshtastic" as const;
@@ -195,6 +197,12 @@ export async function handleMeshtasticInbound(params: {
   replayOf?: number;
   /** The stored LOCAL receive time of a replayed event (for the agent-visible replay tag). */
   replayReceivedAt?: number;
+  /**
+   * Digest mode (groupMonitorMode "digest", port of openclaw-meshcore #7):
+   * called for an admitted channel message instead of routing it to an agent
+   * session. When set, the message never wakes a session.
+   */
+  onAdmittedGroup?: (message: MeshtasticInboundMessage) => void | Promise<void>;
 }): Promise<void> {
   const { message, account, config, runtime } = params;
   const core = getMeshtasticRuntime();
@@ -367,6 +375,55 @@ export async function handleMeshtasticInbound(params: {
     return;
   }
 
+  // Tapback (#95): a reaction becomes a system event on the routed session,
+  // read by the agent on its next turn. No turn, no reply, no pairing
+  // challenge, no durability row. Same identity gate and access checks as a
+  // message; an unadmitted sender's reaction is dropped.
+  if (message.reaction) {
+    if (access.ingress.admission !== "dispatch") {
+      runtime.log?.(
+        `meshtastic: drop reaction from ${message.senderId} (admission=${access.ingress.admission})`,
+      );
+      return;
+    }
+    const replyId = message.reaction.replyId;
+    if (
+      message.isGroup &&
+      (replyId === undefined || !isOwnSentPacket(account.accountId, replyId))
+    ) {
+      // Group reactions only count when they point at the agent's own
+      // message ("own" mode); others' tapbacks are channel noise.
+      return;
+    }
+    const reactionRoute = resolveAgentRoute({
+      cfg: config as OpenClawConfig,
+      channel: CHANNEL_ID,
+      accountId: account.accountId,
+      peer: {
+        kind: message.isGroup ? "group" : "direct",
+        id: message.isGroup ? message.target : message.senderId,
+      },
+    });
+    const queued = enqueueSystemEvent(
+      formatReactionNote({
+        emoji: message.reaction.emoji,
+        senderId: message.senderId,
+        replyToId: replyId !== undefined ? String(replyId) : undefined,
+        isGroup: message.isGroup,
+        target: message.target,
+      }),
+      {
+        sessionKey: reactionRoute.sessionKey,
+        contextKey: `meshtastic:reaction:${account.accountId}:${message.senderNodeNum}:${message.messageId}`,
+        replace: true,
+      },
+    );
+    runtime.log?.(
+      `meshtastic: reaction from ${message.senderId}${replyId !== undefined ? ` on packet ${replyId}` : ""} ${queued ? "queued for the session" : "not queued"} (no agent turn)`,
+    );
+    return;
+  }
+
   // Durability duplicate probe (#8): persistent dedupe collapses firmware
   // retransmissions and reconnect re-deliveries BEFORE any dispatch work.
   const store = params.durability ?? null;
@@ -491,6 +548,18 @@ export async function handleMeshtasticInbound(params: {
 
   // PKI mismatch admission is decided by the identity gate (#33) BEFORE
   // access resolution — nothing here re-checks it.
+
+  // Digest mode hook: an admitted channel message is recorded in the group
+  // log and does not wake a session. Digest traffic is not durability-logged:
+  // the group-log file is its record. A replayed event (stored while the
+  // account ran in session mode) is recorded and marked dispatched.
+  if (message.isGroup && params.onAdmittedGroup) {
+    await params.onAdmittedGroup(message);
+    if (store && params.replayOf !== undefined) {
+      store.markDispatched(account.accountId, params.replayOf);
+    }
+    return;
+  }
 
   // Inbound turn budget (backlog row 9, port of openclaw-meshcore): cap
   // admitted agent turns per sender and per account. Live traffic only; a

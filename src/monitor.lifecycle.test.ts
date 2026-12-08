@@ -35,10 +35,6 @@ vi.mock("./device-client.js", async (importOriginal) => {
 
 vi.mock("./runtime.js", () => ({ getMeshtasticRuntime: getMeshtasticRuntimeMock }));
 vi.mock("./inbound.js", () => ({ handleMeshtasticInbound: vi.fn() }));
-vi.mock("./crypto.js", () => ({
-  expandPsk: vi.fn(),
-  decryptChannelPacket: vi.fn(),
-}));
 
 function createRuntime() {
   return {

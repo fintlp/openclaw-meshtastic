@@ -86,6 +86,19 @@ export type MeshtasticAccountConfig = {
     perAccount?: number;
     windowMs?: number;
   };
+  /** Channel monitoring mode. "digest" (default) appends admitted channel messages to a JSONL log without waking sessions. "session" routes them to agent sessions. */
+  groupMonitorMode?: "digest" | "session";
+  /** Digest log limits (digest mode only). Defaults: 72 hours, 5 MiB per account file. */
+  groupLog?: {
+    /** Drop entries older than this many hours (default 72). */
+    retentionHours?: number;
+    /** Keep the file at most this many bytes by dropping the oldest entries (default 5242880). */
+    maxBytes?: number;
+    /** On public-key channels, log a text only when its sender set OK to MQTT (default false). */
+    respectOkToMqtt?: boolean;
+    /** With respectOkToMqtt on: node ids that are always logged, e.g. your own handhelds. */
+    ownNodes?: Array<string | number>;
+  };
   groups?: Record<string, MeshtasticGroupConfig>;
   /** Mesh channel indices (0-7) to listen for broadcast messages. */
   channels?: number[];
@@ -95,6 +108,8 @@ export type MeshtasticAccountConfig = {
   dmHistoryLimit?: number;
   dms?: Record<string, DmConfig>;
   textChunkLimit?: number;
+  /** Prefix multi-part replies with "[n/N] " so the receiver can spot missing or reordered parts. Default false. The prefix counts against textChunkLimit. */
+  chunkNumbering?: boolean;
   /** Outbound flood guard: cap airtime packets per rolling window (defaults: DM packets derived from airtimeBudget, 26/10min on LongFast, or 20/10min with airtimeBudget off; 3/10min group). Refuses with a retry hint when tripped. Set enabled:false to disable. */
   sendRateLimit?: { enabled?: boolean; maxSends?: number; windowMs?: number; groupMaxSends?: number };
   /** Airtime budget: charges every sent packet its real LoRa time on air (from the node's radio settings) and caps the bot at dutyCyclePercent of a rolling window. Default on, 9% of one hour (EU868 allows 10% for all node traffic). Charges persist across restarts. With it on, sendRateLimit.maxSends defaults to the full-size packets that fit in its window. Two measured guards use the node's own telemetry (fresh within 5 minutes): nodeCeilingPercent (default 10) refuses when the node's measured TX share of the last hour (airUtilTx, all its traffic) would pass it; busyChannelPercent (default 25, the firmware's polite limit, 0 = off) refuses while channel utilization is at or above it. */
@@ -204,6 +219,12 @@ export type MeshtasticInboundMessage = {
   isGroup: boolean;
   meshChannel: number;
   replyToId?: string;
+  /** Set for a tapback (emoji reaction): delivered to the session as a system event, never as an agent turn. */
+  reaction?: {
+    emoji: string;
+    /** Packet id of the message the reaction points at. */
+    replyId?: number;
+  };
 };
 
 export type MeshtasticProbe = BaseProbeResult<string> & {

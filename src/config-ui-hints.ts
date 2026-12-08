@@ -49,9 +49,21 @@ export const meshtasticChannelConfigUiHints = {
     label: "Meshtastic Inbound Turn Budget",
     help: "Caps admitted agent turns. Default on and derived from the airtime budget: perSender = sessionSendRateLimit.maxSends, perAccount = the effective sendRateLimit.maxSends, each over its own window (10 per sender and 26 per account per 10 minutes on LongFast by default). perSender, perAccount and windowMs can only make it tighter. Over budget, a message is dropped with one log line per sender and window: no agent turn, no reply, no airtime. Replays after a restart are not charged.",
   },
+  groupMonitorMode: {
+    label: "Meshtastic Group Monitor Mode",
+    help: '"digest" (default) writes admitted channel messages to state/meshtastic-group-log.jsonl without waking an agent session. "session" routes each one to an agent session. Only applies when groupPolicy admits channel traffic (default "disabled").',
+  },
+  groupLog: {
+    label: "Meshtastic Group Log Limits",
+    help: "Digest log limits. retentionHours (default 72) drops older entries; maxBytes (default 5242880, 5 MiB) drops the oldest entries when the file grows past it. The log keeps full message text on disk, readable by the gateway user only. respectOkToMqtt (default false) set to true logs a text on a default-key channel only when its sender set OK to MQTT; channels with your own key are always logged. ownNodes lists node ids that are then always logged, e.g. your own handhelds.",
+  },
   textChunkLimit: {
     label: "Meshtastic Text Chunk Limit",
     help: "Maximum characters per outbound mesh text message (default ~200). Long replies are split into chunks.",
+  },
+  chunkNumbering: {
+    label: "Meshtastic Chunk Numbering",
+    help: 'Default false. When true, multi-part replies start each part with "[n/N] " so the receiver can see missing or out-of-order parts. The prefix (6 bytes or more) counts against textChunkLimit, so a long reply can need one more packet. Single-part replies are never prefixed.',
   },
   sendRateLimit: {
     label: "Meshtastic Send Rate Limit",

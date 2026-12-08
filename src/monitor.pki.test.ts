@@ -27,15 +27,11 @@ const {
   disconnectMeshtasticDeviceMock,
   resolveMeshtasticAccountMock,
   getMeshtasticRuntimeMock,
-  expandPskMock,
-  decryptChannelPacketMock,
 } = vi.hoisted(() => ({
   connectMeshtasticDeviceMock: vi.fn(),
   disconnectMeshtasticDeviceMock: vi.fn(),
   resolveMeshtasticAccountMock: vi.fn(),
   getMeshtasticRuntimeMock: vi.fn(),
-  expandPskMock: vi.fn(),
-  decryptChannelPacketMock: vi.fn(),
 }));
 
 vi.mock("./accounts.js", async (importOriginal) => {
@@ -52,10 +48,6 @@ vi.mock("./device-client.js", async (importOriginal) => {
 });
 vi.mock("./runtime.js", () => ({ getMeshtasticRuntime: getMeshtasticRuntimeMock }));
 vi.mock("./inbound.js", () => ({ handleMeshtasticInbound: vi.fn(async () => undefined) }));
-vi.mock("./crypto.js", () => ({
-  expandPsk: expandPskMock,
-  decryptChannelPacket: decryptChannelPacketMock,
-}));
 
 const inboundMock = vi.mocked(handleMeshtasticInbound);
 
@@ -190,7 +182,6 @@ describe("monitor PKI sender identity (issue #7)", () => {
       port: 4403,
       config: { dmPolicy: "pairing", allowFrom: [], groupPolicy: "disabled", channels: [0] },
     });
-    expandPskMock.mockReturnValue(new Uint8Array(16).fill(7));
   });
 
   afterEach(() => {
@@ -411,12 +402,9 @@ describe("monitor PKI sender identity (issue #7)", () => {
       publicKey: key(0x44),
       payloadVariant: { case: "encrypted", value: new Uint8Array([9, 9, 9]) },
     });
-    expect(decryptChannelPacketMock).not.toHaveBeenCalled();
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(inboundMock).not.toHaveBeenCalled();
-    expect(consoleLogSpy).not.toHaveBeenCalledWith(
-      expect.stringContaining("inbound (decrypted)"),
-    );
+    expect(consoleLogSpy).not.toHaveBeenCalledWith(expect.stringContaining("] inbound "));
     // The dropped packet's claimed key is never pinned.
     expect(getNodeKeyPin("default", SENDER)).toBeNull();
     abortController.abort();
@@ -743,14 +731,12 @@ describe("security rework (#7 review)", () => {
     await monitorPromise;
   });
 
-  it("T20 the plugin-side decrypt path never builds DMs; broadcasts still decrypt (CVE-2025-53627, MCP07)", async () => {
-    expandPskMock.mockReturnValue(new Uint8Array(16).fill(7));
+  it("T20 encrypted packets never reach the inbound pipeline, DM or broadcast (#89, CVE-2025-53627 class)", async () => {
     const { consoleLogSpy, subs, abortController, monitorPromise } = await startWith();
     inboundMock.mockClear();
-    decryptChannelPacketMock.mockClear();
     subs.onChannelPacket?.[0]?.({ index: 0, settings: { psk: new Uint8Array([1]) } } as never);
 
-    // Channel-key packet addressed to ONE node: refused before the decryptor.
+    // Channel-key packet addressed to ONE node.
     fireRawMeshPacket(subs, {
       id: 7201,
       from: SENDER,
@@ -759,27 +745,21 @@ describe("security rework (#7 review)", () => {
       rxTime: 1790000000,
       payloadVariant: { case: "encrypted", value: new Uint8Array([9, 9, 9]) },
     });
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(decryptChannelPacketMock).not.toHaveBeenCalled();
-    expect(inboundMock).not.toHaveBeenCalled();
-    expect(consoleLogSpy).not.toHaveBeenCalledWith(
-      expect.stringContaining("inbound (decrypted)"),
-    );
-
-    // A broadcast on the same path still decrypts and dispatches.
-    decryptChannelPacketMock.mockReturnValue(new TextEncoder().encode("hello mesh"));
+    // Broadcast on a channel the node does not carry (hash 8, default key).
     fireRawMeshPacket(subs, {
       id: 7202,
       from: SENDER,
       to: 0xffffffff,
-      channel: 0,
+      channel: 8,
       rxTime: 1790000000,
       payloadVariant: { case: "encrypted", value: new Uint8Array([9, 9, 9]) },
     });
-    await vi.waitFor(() => expect(inboundMock).toHaveBeenCalled());
-    const message = await lastInboundMessage();
-    expect(message.isGroup).toBe(true);
-    expect(message.senderIdentity?.grade).toBe("psk-grade");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(inboundMock).not.toHaveBeenCalled();
+    const lines = consoleLogSpy.mock.calls.map((call) => String(call[0]));
+    expect(lines.some((line) => /id=720[12]\b/u.test(line))).toBe(false);
+    // Neither packet teaches the keybook anything.
+    expect(getNodeKeyPin("default", SENDER)).toBeNull();
     abortController.abort();
     await monitorPromise;
   });
