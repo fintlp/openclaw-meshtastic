@@ -10,7 +10,7 @@ are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
 Security
 
-- The plugin no longer decrypts mesh traffic itself (#89). The node already decrypts its own channels and PKI DMs on every transport, so a packet that still arrives encrypted belongs to a channel the node does not carry. The plugin used to decrypt those with its channel 0 key, wrong nonce bytes and no protobuf parse, and passed the result on as a channel 0 message: noise for other keys, protobuf bytes for same-key channels under another name. They are now dropped. The first drop per connection is logged at gateway level, later ones at debug. Channels and DMs the node decodes are unchanged. Supersedes the key-expansion fix in #88 (#82).
+- The plugin no longer decrypts mesh traffic itself (#89). The node already decrypts its own channels and PKI DMs on every transport, so a packet that still arrives encrypted belongs to a channel the node does not carry. The plugin used to decrypt those with a key picked by the channel hash (hash 0 to 7 used as a channel index, anything else as channel 0), wrong nonce bytes and no protobuf parse, and passed the result on as a channel message: noise for other keys, protobuf bytes for same-key channels under another name. They are now dropped. The first drop per connection is logged at gateway level, later ones at debug. Channels and DMs the node decodes are unchanged. Supersedes the key-expansion fix in #88 (#82).
 
 - zod is now 4.6.7, which fixes GHSA-mrhx-c7xc-m3w5 (memory exhaustion while validating oversized collections). zod only validates operator-written config here, never mesh traffic, so exposure was low (#47).
 

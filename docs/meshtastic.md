@@ -145,10 +145,14 @@ with its private key, and hands the plugin decoded packets. The plugin keeps no 
 and never decrypts mesh traffic itself.
 
 A packet that still arrives encrypted belongs to a channel the node does not carry (no
-channel hash matched), or is a DM the node could not decrypt. The plugin drops it. The first
-drop per connection is logged at gateway level, later ones at debug level. Up to 2026.12.3 the
-plugin tried to decrypt such packets with its channel 0 key and passed the result on as a
-channel 0 message (issue #89).
+channel hash matched, or the hash matched but decoding failed), or is a DM the node could not
+decrypt. The plugin drops it. The first drop per connection is logged at gateway level, later
+ones at debug level. Up to 2026.12.3 the plugin tried to decrypt such packets with a key picked
+by the channel hash and passed the result on as a channel message (issue #89).
+
+Transparent mode (`lora.transparent_mode`, firmware 2.8.3) is not supported. In that mode the
+node does no decryption or routing and passes every packet through still encrypted, so the
+plugin drops all traffic.
 
 ### Sender identity (trust model)
 
@@ -463,7 +467,8 @@ both meshes on one map.
 ### Log line "dropping encrypted packet"
 
 The node could not decode that packet: it belongs to a channel the node does not carry, or it
-is a DM the node could not decrypt. This is expected on a busy mesh and needs no action. To
+is a DM the node could not decrypt. This is expected on a busy mesh and needs no action. If
+every packet is dropped, check that the node is not in transparent mode (`lora.transparent_mode`). To
 receive a channel, add it on the node (same name and PSK as the other nodes use).
 
 ### HTTP vs TCP

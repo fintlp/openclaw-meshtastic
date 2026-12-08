@@ -348,7 +348,9 @@ Add `--accept-capabilities` when OpenClaw refuses the update with "requires capa
 
 The Meshtastic node does all decryption, on every transport: TCP, HTTP and serial use the same node API. The node decrypts its own channels with their PSKs and PKI direct messages with its private key, and hands the plugin decoded packets. The plugin keeps no channel keys and never decrypts mesh traffic itself.
 
-A packet that still arrives encrypted belongs to a channel the node does not carry (no channel hash matched), or is a DM the node could not decrypt. The plugin drops it. The first drop per connection is logged at gateway level, later ones at debug level. Up to 2026.12.3 the plugin tried to decrypt such packets with its channel 0 key and passed the result on as a channel 0 message ([#89](https://github.com/fintlp/openclaw-meshtastic/issues/89)).
+A packet that still arrives encrypted belongs to a channel the node does not carry (no channel hash matched, or the hash matched but decoding failed), or is a DM the node could not decrypt. The plugin drops it. The first drop per connection is logged at gateway level, later ones at debug level. Up to 2026.12.3 the plugin tried to decrypt such packets with a key picked by the channel hash and passed the result on as a channel message ([#89](https://github.com/fintlp/openclaw-meshtastic/issues/89)).
+
+Transparent mode (`lora.transparent_mode`, firmware 2.8.3) is not supported. In that mode the node does no decryption or routing and passes every packet through still encrypted, so the plugin drops all traffic.
 
 Note what channel encryption (AES-CTR) does **not** give you: authenticity. A channel packet's `from` field is an unverified claim. See [Sender identity](#sender-identity-what-you-can-and-cannot-trust).
 
