@@ -53,6 +53,7 @@ Fixed
 
 Docs
 
+- The bundled operate skill has a settings guide: a table of every setting with its default, trade-off and risk class (security, airtime, privacy, connection), and a fixed procedure for changes. The agent shows the current value, backs up the config, warns and waits for an explicit yes on any security, airtime or privacy change, applies one change, verifies it and explains how to undo it. The connect skill points to it.
 - The configuration reference in docs/meshtastic.md now lists every key the channel schema accepts, with defaults: `groupTransmit`, the per-channel `groups.<id>` keys, `sessionSendRateLimit`, `durability`, `logInboundMessageContent`, `streaming`, `dms` and `name`, and the airtime row says how loosening works. It no longer lists `blockStreaming` and `blockStreamingCoalesce`, which the schema refuses; use `streaming.block`. The operate skill explains tapbacks and that error. The Control UI help for `airtimeBudget` mentions loosening.
 - New README section "Network exposure": the node's client API has no login on ESP32 boards, so anyone on the LAN can read decrypted traffic and reconfigure the node. It covers isolating the node, managed mode (including its lockout risk) and serial (#92).
 - HTTP transport docs corrected (#92). The firmware web server listens on port 80, and 443 for HTTPS, on ESP32 boards once WiFi is up; there is no setting to enable it. The plugin's built-in HTTP default now matches (see Fixed). The node decrypts on HTTP just as on TCP. SECURITY.md now points to managed mode as well.
