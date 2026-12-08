@@ -21,8 +21,8 @@ function setup(react: Reaction, over: Partial<{ anchored: boolean; hold: "hold" 
   writeFileSync(logFile, "");
   const stateDir = join(dir, "state");
   const cfg = ConfigSchema.parse({
-    gateway: { nodeId: "!0a0b0c0d", host: "192.168.1.225", logFile, stateDir },
-    peer: { transport: "tcp", host: "192.168.1.230" },
+    gateway: { nodeId: "!0a0b0c0d", host: "192.0.2.10", logFile, stateDir },
+    peer: { transport: "tcp", host: "192.0.2.40" },
     expect: { weakDmHold: over.hold ?? "hold" },
   });
   const heard: HeardPacket[] = [];

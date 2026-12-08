@@ -1,7 +1,7 @@
 {
   "gateway": {
     "nodeId": "!12345678",
-    "host": "192.168.1.225",
+    "host": "192.0.2.10",
     "port": 4403,
     "accountId": "default",
     "logFile": "~/.openclaw/logs/gateway.log",
@@ -10,12 +10,12 @@
   },
   "peer": {
     "transport": "tcp",
-    "host": "192.168.1.227",
+    "host": "192.0.2.30",
     "port": 4403,
     "hopLimit": 0
   },
   "forbidden": {
-    "hosts": ["192.168.1.226"],
+    "hosts": ["192.0.2.20"],
     "serialPaths": []
   },
   "limits": {

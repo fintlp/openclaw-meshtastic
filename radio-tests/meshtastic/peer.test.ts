@@ -75,7 +75,7 @@ function fakeTransport(opts: { licensed?: boolean }) {
         setTimeout(() => {
           push(enc(FR, { myInfo: { myNodeNum: PEER } }));
           push(enc(FR, { nodeInfo: { num: PEER, user: { longName: "peer", isLicensed: !!opts.licensed } } }));
-          push(enc(FR, { nodeInfo: { num: GW, user: { longName: "Verax GW", publicKey: new Uint8Array(32).fill(7) } } }));
+          push(enc(FR, { nodeInfo: { num: GW, user: { longName: "Gateway", publicKey: new Uint8Array(32).fill(7) } } }));
           push(enc(FR, { config: { lora: { usePreset: true, modemPreset: 0, region: 3, hopLimit: 3, txEnabled: true } } }));
           push(enc(FR, { channel: { index: 0, role: 1, settings: { psk: Uint8Array.from([1]), name: "" } } }));
           push(enc(FR, { configCompleteId: id }));

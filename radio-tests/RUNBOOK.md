@@ -42,8 +42,8 @@ Every case that needs the agent costs one normal agent turn.
 
 | Role | Node | Connection |
 | --- | --- | --- |
-| Gateway radio (never opened by the harness) | Heltec V4.3, 192.168.1.225 | TCP 4403, used by the gateway |
-| Test peer | one of your own Meshtastic nodes | WiFi TCP 4403 or USB serial to the Mac mini |
+| Gateway radio (never opened by the harness) | your gateway node, for example 192.0.2.10 | TCP 4403, used by the gateway |
+| Test peer | one of your own Meshtastic nodes | WiFi TCP 4403 or USB serial to the gateway host |
 
 The test peer needs:
 
@@ -59,9 +59,9 @@ The test peer needs:
 Firmware 2.7 or 2.8 both work. The weak-DM case builds its channel-key DM
 itself, so it does not depend on the firmware's fallback behaviour.
 
-## One-time setup on the Mac mini
+## One-time setup on the gateway host
 
-Run these as user openclaw. The clone has its own node_modules and does not
+Run these as the macOS or Linux user that runs the OpenClaw gateway. The clone has its own node_modules and does not
 touch the global OpenClaw install.
 
 ```

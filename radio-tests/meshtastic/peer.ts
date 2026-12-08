@@ -1,5 +1,5 @@
 /**
- * The Meshtastic test peer: one of Peter's own nodes, never the gateway's.
+ * The Meshtastic test peer: one of the operator's own nodes, never the gateway's.
  * It talks to its own radio over TCP 4403 or USB serial with the same
  * @meshtastic/core stack the plugin uses, and only ever sends DMs to the
  * gateway node with hop_limit 0 (no relay) and no ACK request.
