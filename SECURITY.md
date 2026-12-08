@@ -47,7 +47,7 @@ says only that you would like a private contact — no technical details.
 In scope:
 
 - This plugin's code: the outbound send path (including the group-transmit
-  guard), inbound message handling, client-side decryption, pairing and
+  guard), inbound message handling, pairing and
   allowlist enforcement, group policy, and config validation.
 - The release metadata and publish flow described in
   [docs/PUBLISHING.md](docs/PUBLISHING.md).

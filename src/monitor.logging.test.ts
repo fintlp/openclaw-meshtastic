@@ -8,16 +8,12 @@ const {
   resolveMeshtasticAccountMock,
   getMeshtasticRuntimeMock,
   childLoggerInfoMock,
-  expandPskMock,
-  decryptChannelPacketMock,
 } = vi.hoisted(() => ({
   connectMeshtasticDeviceMock: vi.fn(),
   disconnectMeshtasticDeviceMock: vi.fn(),
   resolveMeshtasticAccountMock: vi.fn(),
   getMeshtasticRuntimeMock: vi.fn(),
   childLoggerInfoMock: vi.fn(),
-  expandPskMock: vi.fn(),
-  decryptChannelPacketMock: vi.fn(),
 }));
 
 vi.mock("./accounts.js", async (importOriginal) => {
@@ -36,10 +32,6 @@ vi.mock("./device-client.js", async (importOriginal) => {
 
 vi.mock("./runtime.js", () => ({ getMeshtasticRuntime: getMeshtasticRuntimeMock }));
 vi.mock("./inbound.js", () => ({ handleMeshtasticInbound: vi.fn() }));
-vi.mock("./crypto.js", () => ({
-  expandPsk: expandPskMock,
-  decryptChannelPacket: decryptChannelPacketMock,
-}));
 
 function createRuntime() {
   return {
@@ -109,8 +101,6 @@ describe("monitorMeshtasticProvider logging routes (fork#1)", () => {
     vi.clearAllMocks();
     getMeshtasticRuntimeMock.mockReturnValue(createRuntime());
     resolveMeshtasticAccountMock.mockReturnValue(createResolvedAccount());
-    expandPskMock.mockReturnValue(new Uint8Array(16).fill(7));
-    decryptChannelPacketMock.mockReturnValue(new TextEncoder().encode("secret dm payload"));
   });
 
   afterEach(() => {
@@ -177,46 +167,41 @@ describe("monitorMeshtasticProvider logging routes (fork#1)", () => {
     await expect(monitorPromise).resolves.toEqual({ stop: expect.any(Function) });
   });
 
-  it("routes decrypted inbound message lines through console.log (site :259)", async () => {
+  it("drops encrypted packets; the first drop per connection reaches console.log (#89)", async () => {
     const { consoleLogSpy, subs, abortController, monitorPromise } = await startMonitor();
 
-    // Populate the channel PSK first (onChannelPacket path).
-    expect(subs.onChannelPacket).toHaveLength(1);
-    subs.onChannelPacket[0]!({ index: 0, settings: { psk: new Uint8Array([1]) } } as never);
-
-    // Two subscribers since #15: the node book and the decrypt path. Dispatch
-    // to all of them, as the real event dispatcher does.
+    // Two subscribers since #15: the node book and the raw-packet path.
+    // Dispatch to all of them, as the real event dispatcher does.
     expect(subs.onMeshPacket).toHaveLength(2);
-    for (const onMeshPacket of subs.onMeshPacket) {
-      onMeshPacket({
-        id: 9,
-        from: 456,
-        // 2026.11.1 (MCP07): the plugin-side decrypt path is broadcast-only — a
-        // channel-key packet addressed to one node is refused before decrypt
-        // (CVE-2025-53627 class). The routing assertion moves to a broadcast.
-        to: 0xffffffff,
-        channel: 0,
-        rxTime: 0,
-        payloadVariant: { case: "encrypted", value: new Uint8Array([9, 9, 9]) },
-      } as never);
+    for (const id of [9, 10]) {
+      for (const onMeshPacket of subs.onMeshPacket) {
+        onMeshPacket({
+          id,
+          from: 456,
+          to: 0xffffffff,
+          channel: 8,
+          rxTime: 0,
+          payloadVariant: { case: "encrypted", value: new Uint8Array([9, 9, 9]) },
+        } as never);
+      }
     }
 
-    await vi.waitFor(() => {
-      expect(consoleLogSpy).toHaveBeenCalledWith(
-        expect.stringContaining("inbound (decrypted) group from"),
-      );
-    });
-    expect(consoleLogSpy).not.toHaveBeenCalledWith(expect.stringContaining("secret dm payload"));
-    expect(childLoggerInfoMock).not.toHaveBeenCalled();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const dropLines = consoleLogSpy.mock.calls
+      .map((call) => String(call[0]))
+      .filter((line) => line.includes("dropping encrypted packet"));
+    // Only the first drop is logged at gateway level; later ones go to debug.
+    expect(dropLines).toHaveLength(1);
+    expect(dropLines[0]).toContain("dropping encrypted packet 9");
+    expect(consoleLogSpy).not.toHaveBeenCalledWith(expect.stringContaining("] inbound "));
 
     abortController.abort();
     await expect(monitorPromise).resolves.toEqual({ stop: expect.any(Function) });
   });
 
-  it("drops PKI-encrypted packets without decrypting or dispatching (fail-closed, #7)", async () => {
+  it("drops PKI-encrypted packets without dispatching (fail-closed, #7)", async () => {
     const { consoleLogSpy, subs, abortController, monitorPromise } = await startMonitor();
 
-    // Channel PSK present, so an ordinary encrypted packet WOULD be decrypted.
     subs.onChannelPacket[0]!({ index: 0, settings: { psk: new Uint8Array([1]) } } as never);
 
     for (const onMeshPacket of subs.onMeshPacket) {
@@ -231,14 +216,9 @@ describe("monitorMeshtasticProvider logging routes (fork#1)", () => {
       } as never);
     }
 
-    // Never mis-decrypt with the channel key, never reach the agent pipeline.
-    // (AES-CTR cannot throw on the wrong key — the garble-then-forward edge
-    // from the PR review is why this check exists.)
-    expect(decryptChannelPacketMock).not.toHaveBeenCalled();
+    // Never reach the agent pipeline.
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(consoleLogSpy).not.toHaveBeenCalledWith(
-      expect.stringContaining("inbound (decrypted)"),
-    );
+    expect(consoleLogSpy).not.toHaveBeenCalledWith(expect.stringContaining("] inbound "));
 
     abortController.abort();
     await expect(monitorPromise).resolves.toEqual({ stop: expect.any(Function) });

@@ -71,7 +71,7 @@ If the gateway runs under a service manager (launchd, systemd), stop and start i
 ## Verified traps (each one cost someone an evening)
 
 - **4403 is not 4433.** TCP (native protobuf stream) is port 4403 and works out of the box. HTTP (the node's web API) is port 4433 and must be enabled in the node's network settings. Mixing them up fails in ways that look like everything except a wrong port. When in doubt: `transport tcp`, port 4403. The wizard's probe detects this case and offers to switch.
-- **TCP/serial payloads arrive encrypted** and `@meshtastic/core` does NOT decrypt them. The plugin decrypts client-side (per-channel PSKs, zero config). A raw TCP client shows ciphertext; that is not a bug.
+- **The node decrypts, not the plugin.** Every transport delivers packets the node already decrypted. Encrypted packets belong to channels the node does not carry; the plugin drops them and logs the first one.
 - **Region UNSET.** The node receives but cannot transmit. Set the region in the phone app first; the wizard warns when it reads UNSET from the node.
 - **Serial: only one process may own the port.** Stop other Meshtastic apps and CLIs first, and use a USB *data* cable. Charge-only cables are the most common serial trap.
 - **IoT VLANs with client isolation** make a healthy node look dead. Probe from the same VLAN when in doubt.
