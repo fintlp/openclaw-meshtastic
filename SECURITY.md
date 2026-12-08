@@ -130,6 +130,13 @@ rather than instructional:
   with no commands and no known-contact session) — `dmIdentity: "strict"`
   closes that gap, and the grade itself still trusts the attached radio and
   first-seen pinning unless a contact is key-bound.
+- **Firmware 2.8 packet signatures are shown, never trusted for rights**
+  (#90): a broadcast the attached radio reports as XEdDSA-signed, whose key
+  is the keybook pin, is annotated `signed`. The identity gate treats it
+  exactly like `psk-grade`, and a signature whose key conflicts with the pin
+  is not shown as signed. The bundled protobufs do not know the field yet, so
+  it is read from the raw packet's unknown fields; malformed data reads as
+  unsigned.
 - **Cautious access defaults:** `dmPolicy: "pairing"` (every new contact needs
   your approval) and `groupPolicy: "disabled"` (channel traffic never triggers
   the agent until you opt in).

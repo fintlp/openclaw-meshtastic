@@ -33,6 +33,7 @@ Floor: OpenClaw ≥ 2026.10.5 (`peerDependencies`, `compat.pluginApi`, `install.
 |---|---|---|---|
 | ESP32-class node (WiFi) | Meshtastic firmware, current stable line | ✅ verified as the gateway's node | Daily production over TCP 4403: DM two-way, channel traffic. Exact board/firmware version not pinned here — see gateway logs. |
 | Remote handhelds/other nodes | Meshtastic firmware | ✅ verified as peers | Inbound channel + DM traffic observed in production. |
+| Gateway node on firmware 2.8 | 2.8.x | 🟡 expected | Packet signatures (`xeddsa_signed`, MeshPacket field 22) and AES-CCM channels (`use_aead`, ChannelSettings field 8) are read from unknown protobuf fields (#90). Tested with hand-built packets decoded by @meshtastic/core 2.6.7, not on a real 2.8 node. |
 
 ## Known interop quirks
 

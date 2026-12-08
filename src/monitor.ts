@@ -24,6 +24,7 @@ import {
   observeNodeKey,
   pruneRepinMarkers,
   senderIdentityFromObservation,
+  senderIdentityFromSignedClaim,
   setKeyEventSink,
   setRepinMarker,
   subscribeNodeBook,
@@ -41,6 +42,13 @@ import { formatMeshtasticEndpoint } from "./transport.js";
 import type { RuntimeEnv } from "./runtime-api.js";
 import { getMeshtasticRuntime } from "./runtime.js";
 import { TapbackMarks, isReactionEmoji, tapbackFromDecoded } from "./tapback.js";
+import {
+  clearChannelInfo,
+  formatChannelInfoSummary,
+  listChannelInfo,
+  recordChannelInfo,
+} from "./channel-info.js";
+import { readXeddsaSigned } from "./unknown-fields.js";
 import type { CoreConfig, MeshtasticInboundMessage, MeshtasticSenderIdentity } from "./types.js";
 
 type MeshtasticMonitorOptions = {
@@ -209,6 +217,8 @@ export function monitorMeshtasticProvider(
     installUnknownVariantGuard(handle.device, logger, account.accountId);
 
     const allowedChannels = new Set(account.config.channels ?? [0]);
+    // A new connection replays the node's channels; forget the old ones.
+    clearChannelInfo(account.accountId);
     const unsubscribers: Array<() => void> = [];
 
     // Identity gate (#33): node ids on the manual-verification list (either
@@ -338,6 +348,8 @@ export function monitorMeshtasticProvider(
       pkiEncrypted: boolean;
       publicKey?: string;
       observation?: NodeKeyObservation;
+      /** MeshPacket.xeddsa_signed (field 22, firmware 2.8+), read from unknown fields (#90). */
+      xeddsaSigned?: boolean;
     };
     const PROVENANCE_MAX_ENTRIES = 2000;
     const packetProvenance = new Map<string, PacketProvenance>();
@@ -353,13 +365,23 @@ export function monitorMeshtasticProvider(
         }
       }
     };
-    const senderIdentityFor = (from: number, id: number): MeshtasticSenderIdentity => {
+    const senderIdentityFor = (
+      from: number,
+      id: number,
+      isBroadcast: boolean,
+    ): MeshtasticSenderIdentity => {
       const key = provenanceKey(from, id);
       const prov = packetProvenance.get(key);
       if (prov) {
         // Consume the entry: a grade is never re-read by a later packet that
         // recycles the same (from, id). One packet, one graded read.
         packetProvenance.delete(key);
+      }
+      if (prov && !prov.pkiEncrypted && prov.xeddsaSigned && isBroadcast) {
+        // #90: the node verified an XEdDSA signature on this broadcast. Shown
+        // as "signed" only with key continuity from the keybook; annotation
+        // only, the identity gate grants nothing for it.
+        return senderIdentityFromSignedClaim(account.accountId, from);
       }
       if (!prov || !prov.pkiEncrypted) {
         // Channel-PSK or cleartext provenance (or the HTTP transport, whose
@@ -413,6 +435,9 @@ export function monitorMeshtasticProvider(
             lastTransportActivityAt: Date.now(),
           });
           channelIsPublic.set(channel.index ?? 0, isPublicChannelPsk(channel.settings?.psk));
+          // #90: role, name and AES-CCM flag (use_aead) for status and the
+          // channel directory. Display only; never the key.
+          recordChannelInfo(account.accountId, channel);
         },
       ),
     );
@@ -644,6 +669,7 @@ export function monitorMeshtasticProvider(
                 pkiEncrypted,
                 publicKey,
                 observation,
+                xeddsaSigned: readXeddsaSigned(meshPacket),
               });
               return;
             }
@@ -682,7 +708,7 @@ export function monitorMeshtasticProvider(
         if (tapback && !isReactionEmoji(packet.data ?? "")) {
           // A tapback flag on a payload that is not a short pure emoji is
           // malformed or hostile: no turn, no system event.
-          senderIdentityFor(packet.from, packet.id);
+          senderIdentityFor(packet.from, packet.id, packet.type === "broadcast");
           logger.info?.(
             `[${account.accountId}] drop malformed tapback from ${formatMeshtasticNodeId(packet.from)} (${packet.type}, payload is not an emoji)`,
           );
@@ -693,7 +719,11 @@ export function monitorMeshtasticProvider(
             const message = buildInboundMessage({
               packet,
               myNodeNum: handle.myNodeNum,
-              senderIdentity: senderIdentityFor(packet.from, packet.id),
+              senderIdentity: senderIdentityFor(
+                packet.from,
+                packet.id,
+                packet.type === "broadcast",
+              ),
             });
             if (!message) {
               return;
@@ -814,6 +844,12 @@ export function monitorMeshtasticProvider(
     // start — after the connect replay and the manual-verification marks,
     // so pins and marks are in place for the key-difference comparison.
     emitStartupLines();
+
+    // #90: one line with the node's channels and their encryption mode
+    // (aes-ccm = use_aead, firmware 2.8+). Never the key.
+    console.log(
+      `[${account.accountId}] meshtastic: node channels: ${formatChannelInfoSummary(listChannelInfo(account.accountId))}`,
+    );
 
     // console.log, not logger.info — child-logger info lines never reach
     // gateway.log (default 'info' level, no override; ctx.log and console.*

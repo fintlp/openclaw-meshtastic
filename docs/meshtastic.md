@@ -154,6 +154,12 @@ Transparent mode (`lora.transparent_mode`, firmware 2.8.3) is not supported. In 
 node does no decryption or routing and passes every packet through still encrypted, so the
 plugin drops all traffic.
 
+AES-CCM channels (`ChannelSettings.use_aead`, firmware 2.8, experimental upstream) add a
+12-byte authentication tag to every packet. The plugin shows each channel's mode (`none`,
+`aes-ctr` or `aes-ccm`) in the `node channels:` gateway log line at connect, in the account
+status as `meshChannels`, and in the channel directory names. The tag proves the sender holds
+the channel key, not which node sent the packet, so the sender grade stays `psk-grade`.
+
 ### Sender identity (trust model)
 
 AES-CTR decrypts; it does **not** authenticate. Since firmware 2.5, per-node PKI direct
@@ -172,6 +178,12 @@ context next to the sender id, never part of the message text):
   windows (first-contact race, radio-side eviction re-learn, the weak crc32 number
   binding on firmware 2.8+). See the README section "Sender identity" for the full
   limits before relying on this grade.
+- **`signed`**: a broadcast the attached radio (firmware 2.8+) reports as XEdDSA-signed
+  (`MeshPacket.xeddsa_signed`), where the key the radio last reported for the sender is the
+  keybook pin. Same trust root and TOFU limits as `pki-verified`. Annotation only: the
+  identity gate gives it exactly the rights of `psk-grade`, and group traffic never carries
+  command authority. A signature whose key conflicts with the pin stays `psk-grade`, with a
+  detail saying why. DMs and the HTTP transport never get this grade.
 - **`mismatch`** — the PKI provenance conflicts with the pinned key (or has no key
   material): never admitted as verified. Refused by default since 2026.11.1 (`pkiMismatch: "drop"`,
   at the identity gate); `"unverified"` admits it marked and only takes effect with

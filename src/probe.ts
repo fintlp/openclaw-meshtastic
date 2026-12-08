@@ -1,6 +1,7 @@
 import { TransportHTTP } from "@meshtastic/transport-http";
 import { resolveMeshtasticAccount } from "./accounts.js";
 import { buildMeshtasticTransportAddress, getMeshtasticDevice } from "./device-client.js";
+import { listChannelInfo } from "./channel-info.js";
 import { formatMeshtasticEndpoint } from "./transport.js";
 import type { CoreConfig, MeshtasticProbe } from "./types.js";
 
@@ -51,7 +52,8 @@ export async function probeMeshtastic(
           error: "channel is connecting; probe skipped so it does not take the node's only client slot",
         };
       }
-      return { ...base, ok: true };
+      const meshChannels = listChannelInfo(account.accountId);
+      return { ...base, ok: true, ...(meshChannels.length > 0 ? { meshChannels } : {}) };
     }
   }
 

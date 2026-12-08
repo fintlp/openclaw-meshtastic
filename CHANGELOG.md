@@ -16,11 +16,15 @@ Added
 - Optional sender consent for the group log: new `groupLog.respectOkToMqtt` (default false, every admitted text is logged). When true, a text on a channel with the default key or no encryption is logged only when its sender set the firmware's OK to MQTT flag; a message without the flag (firmware before 2.5) counts as not OK, as in the firmware. Channels with your own key are always logged. New `groupLog.ownNodes` lists node ids that are then always logged, for example your own handheld. Details: docs/GROUP-LOG.md.
 - SECURITY.md has a new "Data at rest" section listing where message text and metadata are stored, including OpenClaw's own session transcripts.
 
+- Firmware 2.8 AES-CCM channels are visible (#90). The plugin reads `ChannelSettings.use_aead` and shows each channel's mode (none, aes-ctr or aes-ccm) in a "node channels:" gateway log line at connect, in the account status (meshChannels) and in the channel directory names. The channel key is never stored or shown.
+
 Upgrade note
 
 - Digest is the default for every deployment with channel monitoring on. If you used `groupPolicy` `"open"` or `"allowlist"` so that channel messages reach agent sessions, set `groupMonitorMode` to `"session"` after upgrading: `openclaw config set channels.meshtastic.groupMonitorMode '"session"'` with the gateway stopped.
 
 Security
+
+- New sender grade `signed` for firmware 2.8 packet signatures (#90). A broadcast the attached node reports as XEdDSA-signed (MeshPacket.xeddsa_signed) is graded `signed` when the key the node last reported for the sender is the keybook pin, the same continuity rule as `pki-verified`. A signature whose key conflicts with the pin stays `psk-grade`, with a detail saying why. The grade is annotation only: the identity gate treats it exactly like `psk-grade`, and group traffic still never carries command authority. DMs and the HTTP transport never get it. The bundled protobufs (2.7.8) do not know the field, so the plugin reads it from the packet's unknown fields; malformed data reads as unsigned. No dependency change. Not yet tested on a real 2.8 node.
 
 - The plugin no longer decrypts mesh traffic itself (#89). The node already decrypts its own channels and PKI DMs on every transport, so a packet that still arrives encrypted belongs to a channel the node does not carry. The plugin used to decrypt those with a key picked by the channel hash (hash 0 to 7 used as a channel index, anything else as channel 0), wrong nonce bytes and no protobuf parse, and passed the result on as a channel message: noise for other keys, protobuf bytes for same-key channels under another name. They are now dropped. The first drop per connection is logged at gateway level, later ones at debug. Channels and DMs the node decodes are unchanged. Supersedes the key-expansion fix in #88 (#82).
 
