@@ -56,7 +56,7 @@ Five minutes of [docs/meshtastic.md](docs/meshtastic.md) saves the evening.
 - **Three official transports:** TCP (4403, default), HTTP (node API), USB serial.
 - **Node-side decryption** on every transport: channel PSKs and PKI DMs are decrypted by the radio, and the plugin keeps no keys.
 - **Reply-to threading, multi-account, multi-agent binding.**
-- **Byte-accurate outbound chunking.** Long replies are split to a UTF-8 **byte** budget (`textChunkLimit`, default 200 bytes) and capped at the 221-byte radio payload limit — larger configured values are clamped with a one-time log note. Whitespace boundaries are preferred and hard splits happen only at grapheme clusters, so combined characters (emoji sequences, flags, niqqud, tashkeel, decomposed accents) never break across parts. This guarantee covers the plugin's own split; if the OpenClaw host pre-chunks a long reply before handing it to the plugin, upstream cuts are outside the plugin's control.
+- **Byte-accurate outbound chunking.** Long replies are split to a UTF-8 **byte** budget (`textChunkLimit`, default 200 bytes) and capped at the 221-byte radio payload limit — larger configured values are clamped with a one-time log note. Whitespace boundaries are preferred and hard splits happen only at grapheme clusters, so combined characters (emoji sequences, flags, niqqud, tashkeel, decomposed accents) never break across parts. The plugin does the whole split itself (the host does not pre-chunk). Optional `chunkNumbering: true` prefixes each part of a multi-part reply with `[n/N] `.
 
 ## Safety by default: an agent with a transmitter
 

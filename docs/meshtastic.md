@@ -304,15 +304,19 @@ Inbound mesh text messages expose `packet.id`. Outbound replies can pass `replyI
 Mesh text frames are byte-limited on the radio: the Data payload is at most 233 bytes
 and encrypted DMs lose 12 more to PKC overhead, so **221 bytes** is the hard cap per
 part — oversized parts are refused by the firmware (`Routing_Error.TOO_LARGE`), not
-truncated. OpenClaw splits long agent replies to a UTF-8 **byte** budget
+truncated. The plugin splits long agent replies itself, to a UTF-8 **byte** budget
 (`textChunkLimit`, default 200 bytes; a configured value above 221 is clamped to 221
 with a one-time log note — the schema range 40..500 still validates existing configs).
-Whitespace boundaries are preferred; hard splits (no-space scripts) happen only at
+The OpenClaw host does not pre-chunk Meshtastic replies, so the split covers the whole
+reply. Whitespace boundaries are preferred; hard splits (no-space scripts) happen only at
 grapheme cluster boundaries, so combined characters (emoji sequences, flags, niqqud,
-tashkeel, decomposed accents) never break across parts — this guarantee covers the plugin's own split; the host pre-chunker cuts upstream of it. A radio refusal of a part
-fails the send visibly instead of reporting success. Host pre-chunked 200-character
-pieces are re-split to the byte budget on the way out. Chunk mode can be `length`
-(default) or `newline` (split on paragraph boundaries).
+tashkeel, decomposed accents) never break across parts. A radio refusal of a part
+fails the send visibly instead of reporting success.
+
+With `chunkNumbering: true`, each part of a multi-part reply starts with `[n/N] `
+(for example `[2/3] `), so readers can spot missing or reordered parts. The prefix
+counts against `textChunkLimit` (6 bytes up to 9 parts, 8 bytes from 10 parts), and a
+reply that fits in one part is never prefixed. Off by default to save airtime.
 
 ## Probe and status
 
@@ -510,7 +514,7 @@ This plugin supports both via official transports; you are not limited to a sing
 | `dmHistoryLimit` | integer  | —             | DM history limit                       |
 | `contextVisibility` | string | `"all"`      | `all`, `allowlist`, or `allowlist_quote` |
 | `textChunkLimit` | number   | `200`         | Outbound chunk size in UTF-8 **bytes** (capped at 221, the radio payload limit) |
-| `chunkMode`      | string   | `"length"`    | `length` or `newline`                  |
+| `chunkNumbering` | boolean  | `false`       | Prefix each part of a multi-part reply with `[n/N] `. Costs 6+ bytes per part, counted against `textChunkLimit` |
 | `blockStreaming` | boolean  | —             | Enable streaming block output          |
 | `blockStreamingCoalesce` | object | —     | Streaming coalesce settings            |
 | `responsePrefix` | string   | —             | Prefix for outbound messages           |
