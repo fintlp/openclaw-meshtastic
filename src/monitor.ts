@@ -12,6 +12,16 @@ import { appendGroupLogEntryOnce, pruneGroupLog, resolveGroupLogLimits } from ".
 import { handleMeshtasticInbound } from "./inbound.js";
 import { isPublicChannelPsk, mayLogGroupText, resolveOkToMqttPolicy } from "./ok-to-mqtt.js";
 import { DEFAULT_DURABILITY_CONFIG, type DurabilityStore } from "./durability.js";
+import {
+  enqueueSystemEvent,
+  resolveMainSessionKeyFromConfig,
+} from "openclaw/plugin-sdk/system-event-runtime";
+import {
+  decodeSensorText,
+  formatSensorAlert,
+  resolveSensorAlertPolicy,
+  SensorAlertGate,
+} from "./sensor-alerts.js";
 import { formatMeshtasticChannelTarget, formatMeshtasticNodeId } from "./normalize.js";
 import {
   clearNodeKeyPin,
@@ -106,6 +116,13 @@ type MeshtasticPacket = {
   to: number;
   channel: number;
   data: string;
+};
+
+type SensorPacket = {
+  id: number;
+  from: number;
+  channel?: number;
+  data?: Uint8Array;
 };
 
 export function buildInboundMessage(params: {
@@ -416,6 +433,54 @@ export function monitorMeshtasticProvider(
         },
       ),
     );
+
+    // Detection-sensor alerts (#85), off by default: a DETECTION_SENSOR_APP
+    // packet from a listed node becomes a system note in the main agent
+    // session. No agent turn, no reply, nothing on air. Errors stay here.
+    const sensorAlertPolicy = resolveSensorAlertPolicy(account.config.sensorAlerts);
+    const sensorEvents = (
+      handle.device.events as {
+        onDetectionSensorPacket?: { subscribe: (fn: (packet: SensorPacket) => void) => () => void };
+      }
+    ).onDetectionSensorPacket;
+    if (sensorAlertPolicy.enabled && sensorEvents) {
+      const sensorGate = new SensorAlertGate(sensorAlertPolicy);
+      unsubscribers.push(
+        sensorEvents.subscribe((packet: SensorPacket) => {
+          try {
+            if (!packet || typeof packet.from !== "number" || packet.from === handle.myNodeNum) {
+              return;
+            }
+            const nodeId = formatMeshtasticNodeId(packet.from);
+            const decision = sensorGate.decide(packet.from, packet.id);
+            if (decision !== "deliver") {
+              logger.debug?.(`[${account.accountId}] sensor packet ${packet.id} from ${nodeId}: ${decision}`);
+              return;
+            }
+            const note = formatSensorAlert({
+              nodeNum: packet.from,
+              nodeName: getNodeLongName(account.accountId, packet.from),
+              text: decodeSensorText(packet.data),
+              channel: packet.channel ?? 0,
+            });
+            const queued = enqueueSystemEvent(note, {
+              sessionKey: resolveMainSessionKeyFromConfig(),
+              contextKey: `meshtastic:sensor:${account.accountId}:${packet.from}`,
+              replace: true,
+            });
+            console.log(
+              `[${account.accountId}] sensor alert from ${nodeId} ${queued ? "queued for the main session" : "not queued"} (no agent turn)`,
+            );
+          } catch (err) {
+            logger.debug?.(
+              `[${account.accountId}] sensor alert failed: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+        }),
+      );
+    } else if (sensorAlertPolicy.enabled) {
+      console.warn(`[${account.accountId}] sensorAlerts is on, but this Meshtastic library has no detection sensor events`);
+    }
 
     // Shared dispatch path for live intake and durability replay (#8, m4):
     // one builder, identical params, channel filter applied in both modes.

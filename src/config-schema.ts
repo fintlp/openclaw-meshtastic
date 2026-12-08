@@ -139,6 +139,14 @@ const MeshtasticAccountSchemaBase = z
       })
       .strict()
       .optional(),
+    sensorAlerts: z
+      .object({
+        enabled: z.boolean().optional(),
+        allowFrom: z.array(z.union([z.string(), z.number()])).optional(),
+        minIntervalMs: z.number().int().min(10_000).max(86_400_000).optional(),
+      })
+      .strict()
+      .optional(),
     groups: z.record(z.string(), MeshtasticGroupSchema.optional()).optional(),
     channels: z.array(z.number().int().min(0).max(7)).optional(),
     mentionPatterns: z.array(z.string()).optional(),

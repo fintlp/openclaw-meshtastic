@@ -159,6 +159,22 @@ How it works, briefly: admitted frames are appended to the log and claimed with 
 
 **Exposure note.** The log keeps message bodies only while work is pending; dispatched and dead rows are blanked, leaving dedupe keys and metadata. Pending bodies share the exposure class of the host session store. Wire encryption is unchanged; the log holds no keys.
 
+## Sensor alerts (off by default)
+
+A node with the Meshtastic detection sensor module sends a short text when a GPIO input changes (motion, a door contact). With `sensorAlerts` on, those packets from the nodes you list become a note in your main agent session ([#85](https://github.com/fintlp/openclaw-meshtastic/issues/85)). The note waits there until the agent's next turn or heartbeat. It starts no agent turn, sends no reply and transmits nothing.
+
+```json
+"sensorAlerts": {
+  "enabled": true,
+  "allowFrom": ["!a1b2c3d4"],
+  "minIntervalMs": 300000
+}
+```
+
+- `allowFrom` is required and has no wildcard. Packets from other nodes and from the gateway node itself are ignored.
+- `minIntervalMs` (default 5 minutes, minimum 10 seconds) allows at most one note per node in that window, so a flapping input cannot flood the session. A newer note from the same node replaces one the agent has not seen yet.
+- Sensor packets are channel traffic and unverified: anyone with the channel key can send one under any node number. The note says so, and the sensor text is cut to 80 characters and quoted. Never let an agent act on a sensor note alone for anything with physical consequences.
+
 ## Privacy and logging
 
 Inbound mesh traffic can include personal or operational content. By default this plugin logs **metadata only** (account, DM vs group, sender id, target, message id, text length) — not message bodies.

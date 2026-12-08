@@ -57,6 +57,10 @@ export const meshtasticChannelConfigUiHints = {
     label: "Meshtastic Group Log Limits",
     help: "Digest log limits. retentionHours (default 72) drops older entries; maxBytes (default 5242880, 5 MiB) drops the oldest entries when the file grows past it. The log keeps full message text on disk, readable by the gateway user only. respectOkToMqtt (default false) set to true logs a text on a default-key channel only when its sender set OK to MQTT; channels with your own key are always logged. ownNodes lists node ids that are then always logged, e.g. your own handhelds.",
   },
+  sensorAlerts: {
+    label: "Meshtastic Sensor Alerts",
+    help: "Default off. When enabled, detection-sensor packets (DETECTION_SENSOR_APP) from the node ids in allowFrom become a note in the main agent session: no agent turn, no reply, nothing transmitted. There is no wildcard. minIntervalMs (default 300000, 5 minutes) allows at most one note per node in that window. Sensor packets are unverified; anyone with the channel key can send one.",
+  },
   textChunkLimit: {
     label: "Meshtastic Text Chunk Limit",
     help: "Maximum characters per outbound mesh text message (default ~200). Long replies are split into chunks.",
