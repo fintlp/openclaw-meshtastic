@@ -45,8 +45,8 @@ function node(id: number) {
 describe("decodePosition", () => {
   it("converts 1e7 fixed point to decimal degrees and keeps optional fields", () => {
     expect(
-      decodePosition({ latitudeI: 471369510, longitudeI: 154816690, altitude: 395, time: 1790000000, precisionBits: 32 }),
-    ).toEqual({ lat: 47.136951, lon: 15.481669, altitude: 395, positionTime: 1790000000, precisionBits: 32 });
+      decodePosition({ latitudeI: 515007290, longitudeI: -1246250, altitude: 12, time: 1790000000, precisionBits: 32 }),
+    ).toEqual({ lat: 51.500729, lon: -0.124625, altitude: 12, positionTime: 1790000000, precisionBits: 32 });
   });
 
   it("treats 0/0, out-of-range and malformed values as no position", () => {
@@ -66,8 +66,8 @@ describe("connect replay (NodeInfo)", () => {
   it("records names, role, hardware, position and the radio's own lastHeard", () => {
     recordNodeInfo(ACCT, {
       num: 0xa1b2c3d4,
-      user: { longName: "Schoeckl Router", shortName: "SCHK", hwModel: HELTEC_V3, role: ROLE_ROUTER },
-      position: { latitudeI: 471983000, longitudeI: 154650000, time: 1790000000 },
+      user: { longName: "Hilltop Router", shortName: "HILL", hwModel: HELTEC_V3, role: ROLE_ROUTER },
+      position: { latitudeI: 514779000, longitudeI: -15000, time: 1790000000 },
       lastHeard: 1790000100,
       snr: 6.25,
       hopsAway: 1,
@@ -75,12 +75,12 @@ describe("connect replay (NodeInfo)", () => {
     });
     expect(node(0xa1b2c3d4)).toMatchObject({
       id: "!a1b2c3d4",
-      name: "Schoeckl Router",
-      shortName: "SCHK",
+      name: "Hilltop Router",
+      shortName: "HILL",
       role: "router",
       hwModel: "heltec_v3",
-      lat: 47.1983,
-      lon: 15.465,
+      lat: 51.4779,
+      lon: -0.0015,
       lastHeard: 1790000100,
       snr: 6.25,
       hopsAway: 1,
@@ -116,9 +116,9 @@ describe("timestamp rule", () => {
   it("never treats replayed position or user events as 'heard' evidence", () => {
     recordNodeInfo(ACCT, { num: 7, lastHeard: 1700000000 });
     // The library stamps these with rxTime = now during replay.
-    recordPosition(ACCT, { from: 7, rxTime: new Date(), data: { latitudeI: 470000000, longitudeI: 150000000 } });
+    recordPosition(ACCT, { from: 7, rxTime: new Date(), data: { latitudeI: 510000000, longitudeI: -10000000 } });
     recordUser(ACCT, { from: 7, rxTime: new Date(), data: { longName: "Renamed" } });
-    expect(node(7)).toMatchObject({ lastHeard: 1700000000, name: "Renamed", lat: 47, lon: 15 });
+    expect(node(7)).toMatchObject({ lastHeard: 1700000000, name: "Renamed", lat: 51, lon: -1 });
   });
 
   it("updates lastHeard, SNR and hops from live mesh packets", () => {
@@ -143,13 +143,13 @@ describe("timestamp rule", () => {
 
 describe("positions", () => {
   it("keeps the newer position when an older fix arrives later", () => {
-    recordPosition(ACCT, { from: 3, data: { latitudeI: 471000000, longitudeI: 154000000, time: 1790000200 } });
-    recordPosition(ACCT, { from: 3, data: { latitudeI: 460000000, longitudeI: 140000000, time: 1790000100 } });
-    expect(node(3)).toMatchObject({ lat: 47.1, lon: 15.4, positionTime: 1790000200 });
+    recordPosition(ACCT, { from: 3, data: { latitudeI: 515000000, longitudeI: -1000000, time: 1790000200 } });
+    recordPosition(ACCT, { from: 3, data: { latitudeI: 500000000, longitudeI: -20000000, time: 1790000100 } });
+    expect(node(3)).toMatchObject({ lat: 51.5, lon: -0.1, positionTime: 1790000200 });
   });
 
   it("records the coarsening level so consumers can show it", () => {
-    recordPosition(ACCT, { from: 4, data: { latitudeI: 471000000, longitudeI: 154000000, precisionBits: 13 } });
+    recordPosition(ACCT, { from: 4, data: { latitudeI: 515000000, longitudeI: -1000000, precisionBits: 13 } });
     expect(node(4)?.precisionBits).toBe(13);
   });
 
@@ -218,7 +218,7 @@ describe("snapshot", () => {
   });
 
   it("counts nodes with a position and omits position fields otherwise", () => {
-    recordNodeInfo(ACCT, { num: 1, position: { latitudeI: 470000000, longitudeI: 150000000 } });
+    recordNodeInfo(ACCT, { num: 1, position: { latitudeI: 510000000, longitudeI: -10000000 } });
     recordNodeInfo(ACCT, { num: 2 });
     const book = buildNodeBook(ACCT);
     expect(book.totalNodes).toBe(2);
@@ -298,7 +298,7 @@ describe("snapshot", () => {
       num: 1,
       lastHeard: 0,
       user: { longName: "Home Gateway", shortName: "HG", role: ROLE_ROUTER, hwModel: HELTEC_V3 },
-      position: { latitudeI: 471369510, longitudeI: 154816690 },
+      position: { latitudeI: 515007290, longitudeI: -1246250 },
     });
     for (let i = 2; i <= NODE_BOOK_MAX_NODES + 1; i += 1) {
       recordNodeInfo(ACCT, { num: i, lastHeard: 1000 + i });
@@ -311,8 +311,8 @@ describe("snapshot", () => {
     expect(self.shortName).toBe("HG");
     expect(self.role).toBe("router");
     expect(self.hwModel).toBe("heltec_v3");
-    expect(self.lat).toBeCloseTo(47.136951, 5);
-    expect(self.lon).toBeCloseTo(15.481669, 5);
+    expect(self.lat).toBeCloseTo(51.500729, 5);
+    expect(self.lon).toBeCloseTo(-0.124625, 5);
   });
 });
 
@@ -393,8 +393,8 @@ describe("subscribeNodeBook", () => {
     expect(unsubs).toHaveLength(5);
     handlers.onMyNodeInfo({ myNodeNum: 77 });
     handlers.onNodeInfoPacket({ num: 77, user: { longName: "Gateway" } });
-    handlers.onPositionPacket({ from: 77, data: { latitudeI: 471369510, longitudeI: 154816690 } });
-    expect(node(77)).toMatchObject({ self: true, name: "Gateway", lat: 47.136951 });
+    handlers.onPositionPacket({ from: 77, data: { latitudeI: 515007290, longitudeI: -1246250 } });
+    expect(node(77)).toMatchObject({ self: true, name: "Gateway", lat: 51.500729 });
     for (const unsub of unsubs) unsub();
     expect(Object.keys(handlers)).toHaveLength(0);
   });

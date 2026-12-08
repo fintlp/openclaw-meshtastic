@@ -240,11 +240,11 @@ With `weakDmHold: "hold"` (the default) a DM that did not arrive PKI-encrypted i
 - `/meshtastic_deny <code>` discards it.
 - Either command without a code lists what is held.
 
-The commands accept only an owner on a non-mesh channel, taken from `commands.ownerAllowFrom` (`channel:id` entries such as `whatsapp:+436641234567`). If you are not listed yet, the command reply names the entry to add. Check the list before you change it, because `config set` replaces it:
+The commands accept only an owner on a non-mesh channel, taken from `commands.ownerAllowFrom` (`channel:id` entries such as `whatsapp:+15555550123`). If you are not listed yet, the command reply names the entry to add. Check the list before you change it, because `config set` replaces it:
 
 ```bash
 openclaw config get commands.ownerAllowFrom
-openclaw config set commands.ownerAllowFrom '["whatsapp:+436641234567"]'
+openclaw config set commands.ownerAllowFrom '["whatsapp:+15555550123"]'
 openclaw gateway restart
 ```
 
@@ -436,10 +436,10 @@ your own node). Nothing else in the plugin reads it; it exists for your agent.
   "nodes": [
     { "id": "!a1b2c3d4", "num": 2712847316, "name": "Home Gateway", "shortName": "HOME",
       "role": "client", "hwModel": "heltec_v3", "self": true,
-      "lat": 47.07090, "lon": 15.43830, "lastHeard": 1793120000, "viaMqtt": false },
+      "lat": 51.50073, "lon": -0.12463, "lastHeard": 1793120000, "viaMqtt": false },
     { "id": "!0badcafe", "num": 195939070, "name": "Hilltop Router", "shortName": "HILL",
       "role": "router", "hwModel": "rak4631", "self": false,
-      "lat": 47.19830, "lon": 15.46500, "precisionBits": 13,
+      "lat": 51.47790, "lon": -0.00150, "precisionBits": 13,
       "lastHeard": 1793118200, "snr": 6.25, "hopsAway": 1, "viaMqtt": false }
   ]
 }

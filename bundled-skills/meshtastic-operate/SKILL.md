@@ -44,7 +44,7 @@ A DM that did not arrive PKI-encrypted is held, and a notice with the node id an
 /meshtastic_deny <code>
 ```
 
-Without a code, both list what is held. If the reply says the owner is not listed, help them add the entry it names to `commands.ownerAllowFrom` (`channel:id`, for example `whatsapp:+436641234567`). Show the current list first with `openclaw config get commands.ownerAllowFrom`, because `openclaw config set commands.ownerAllowFrom '[...]'` replaces it: keep existing entries. Then `openclaw gateway restart`. Never add a mesh node id there.
+Without a code, both list what is held. If the reply says the owner is not listed, help them add the entry it names to `commands.ownerAllowFrom` (`channel:id`, for example `whatsapp:+15555550123`). Show the current list first with `openclaw config get commands.ownerAllowFrom`, because `openclaw config set commands.ownerAllowFrom '[...]'` replaces it: keep existing entries. Then `openclaw gateway restart`. Never add a mesh node id there.
 
 ## Update the plugin
 

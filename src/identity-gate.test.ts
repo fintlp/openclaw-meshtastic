@@ -69,7 +69,7 @@ describe("identity gate rule edges", () => {
     observeNodeKey("default", 2, KEY_A, "pki-packet");
     const coreConfig = {
       channels: { meshtastic: { host: "192.0.2.10" } },
-      commands: { ownerAllowFrom: ["+436766078167", "436766078167", "whatsapp:!00000002"] },
+      commands: { ownerAllowFrom: ["+15555550123", "15555550123", "whatsapp:!00000002"] },
     } as unknown as CoreConfig;
     const d = gate({ identity: { grade: "psk-grade" }, coreConfig });
     // Not dropped as an owner message — the ordinary known-keys rule decides.
