@@ -425,6 +425,7 @@ Note what channel encryption (AES-CTR) does **not** give you: authenticity. A ch
 - [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md): verified host/plugin/transport matrix, known interop quirks.
 - [docs/PUBLISHING.md](docs/PUBLISHING.md): the ClawHub release run-book.
 - [CHANGELOG.md](CHANGELOG.md): release history, mechanism-level entries.
+- [CONTRIBUTING.md](CONTRIBUTING.md): placeholder data for docs and tests, and the privacy guard.
 - [Issues](https://github.com/fintlp/openclaw-meshtastic/issues): roadmap and known state live here.
 
 **Sibling:** running MeshCore hardware instead of Meshtastic? Same agent, other mesh: [openclaw-meshcore](https://github.com/fintlp/openclaw-meshcore) (`openclaw plugins install clawhub:@fintlp/openclaw-meshcore`).
