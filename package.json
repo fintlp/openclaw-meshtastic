@@ -78,7 +78,7 @@
             "kind": "string",
             "cli": {
               "flags": "--transport <mode>",
-              "description": "tcp (port 4403, recommended), http (4433), or serial"
+              "description": "tcp (port 4403, recommended), http (port 80), or serial"
             }
           },
           {

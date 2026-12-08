@@ -39,6 +39,7 @@ Changed
 
 Fixed
 
+- The HTTP transport now defaults to port 80, or 443 with `tls`, where the firmware web server listens. It defaulted to 4433, which no firmware serves by default, so an HTTP config without an explicit port never connected. Configs with an explicit port are unchanged. The wizard now asks about HTTPS before the port, and its hints no longer say the HTTP API is off by default: ESP32 nodes with WiFi start it automatically. The HTTPS certificate is self-signed, which the gateway does not trust; the TLS hint says so (#92).
 - Named accounts inherit the root settings again. OpenClaw fills schema defaults into the resolved config, and the account schema carried the same defaults as the root, so every named account got `dmPolicy: "pairing"`, `groupPolicy: "disabled"`, `groupTransmit: false`, `groupMonitorMode: "digest"`, `chunkNumbering: false`, `dmIdentity: "known-keys"`, `commandIdentity` and `pairingIdentity` `"verified"`, `pkiMismatch: "drop"` and `transport: "tcp"` filled in, whatever the root said. A root `dmIdentity: "strict"`, for example, did not reach named accounts. Defaults now live on the root only. Single-account setups are unchanged. Security-relevant: named accounts now follow the root's access and identity settings, which can be looser or tighter than the defaults they had.
 - `streaming.block.enabled` now switches block streaming for Meshtastic replies. The plugin read a top-level `blockStreaming` key instead, which the channel schema refuses, so the setting had no effect and the host default always applied. Unset still means the host default.
 - A failed connect handshake no longer leaves a half-open connection behind. If configure() fails, the plugin now closes the device and drops its listeners before the channel restarts. Before, the dead handle could hold the node's single API client slot, and the next send could pick it up.
@@ -47,7 +48,7 @@ Fixed
 Docs
 
 - New README section "Network exposure": the node's client API has no login on ESP32 boards, so anyone on the LAN can read decrypted traffic and reconfigure the node. It covers isolating the node, managed mode (including its lockout risk) and serial (#92).
-- HTTP transport docs corrected (#92). The firmware web server listens on port 80, and 443 for HTTPS, on ESP32 boards once WiFi is up; there is no setting to enable it. The plugin's built-in HTTP default of 4433 does not match stock firmware, so the docs now say to set `port`. The node decrypts on HTTP just as on TCP. SECURITY.md now points to managed mode as well.
+- HTTP transport docs corrected (#92). The firmware web server listens on port 80, and 443 for HTTPS, on ESP32 boards once WiFi is up; there is no setting to enable it. The plugin's built-in HTTP default now matches (see Fixed). The node decrypts on HTTP just as on TCP. SECURITY.md now points to managed mode as well.
 
 ## 2026.12.3 - 2026-12-07
 

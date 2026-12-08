@@ -3,7 +3,7 @@ import type { ChannelConfigUiHint } from "openclaw/plugin-sdk/core";
 export const meshtasticChannelConfigUiHints = {
   "": {
     label: "Meshtastic",
-    help: "Meshtastic mesh channel via official protobuf transports: HTTP API (4433), native TCP (4403, e.g. go-meshtastic-serial2tcp), or USB serial.",
+    help: "Meshtastic mesh channel via official protobuf transports: HTTP API (80, or 443 with TLS), native TCP (4403, e.g. go-meshtastic-serial2tcp), or USB serial.",
   },
   transport: {
     label: "Meshtastic Transport",
@@ -11,11 +11,11 @@ export const meshtasticChannelConfigUiHints = {
   },
   host: {
     label: "Meshtastic Host",
-    help: "Hostname or IP for http/tcp. Optional port suffix (host:4433 or host:4403) is supported.",
+    help: "Hostname or IP for http/tcp. Optional port suffix (host:80 or host:4403) is supported.",
   },
   port: {
     label: "Meshtastic Port",
-    help: "Port for the selected transport (default 4433 for http, 4403 for tcp). Ignored when host includes a port.",
+    help: "Port for the selected transport (default 4403 for tcp, 80 for http, 443 for http with tls). Ignored when host includes a port.",
   },
   tls: {
     label: "Meshtastic TLS",
