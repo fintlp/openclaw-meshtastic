@@ -531,6 +531,7 @@ This plugin supports both via official transports; you are not limited to a sing
 | `groupPolicy`    | string   | `"disabled"`  | Broadcast access policy                |
 | `groupMonitorMode` | string | `"digest"` | `digest` writes admitted channel messages to the group log; `session` routes them to agent sessions |
 | `groupLog` | object | `{ retentionHours: 72, maxBytes: 5242880, respectOkToMqtt: false, ownNodes: [] }` | Group log settings: `retentionHours` 1 to 8760, `maxBytes` 65536 to 104857600, `respectOkToMqtt: true` skips default-key channel texts whose sender did not set OK to MQTT, `ownNodes` are always logged |
+| `inboundTurnBudget` | object | on, follows the send limits: 10 per sender, 20 per account / 10 min | Caps admitted agent turns. Default derived from `sessionSendRateLimit` (per sender) and `sendRateLimit` (per account); `perSender`, `perAccount` and `windowMs` can only tighten it. Excess is dropped before routing with one log line per sender and window. Replays are not charged. |
 | `groupAllowFrom` | array    | `[]`          | Allowed broadcast senders (empty + allowlist = nobody admitted, fail-closed) |
 | `groups`         | object   | `{}`          | Per-channel policy (`channel:0`, etc.) |
 | `groups.<id>.tools` | object | —             | Group-wide tool baseline (`allow`, `alsoAllow`, `deny`) |

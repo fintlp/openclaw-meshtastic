@@ -45,6 +45,10 @@ export const meshtasticChannelConfigUiHints = {
     label: "Meshtastic Group Transmit",
     help: "Default false: the send path refuses every channel/broadcast message (LoRa airtime rule). Set true to opt in to group transmission. The reserved broadcast address (4294967295 / ^all) is always refused.",
   },
+  inboundTurnBudget: {
+    label: "Meshtastic Inbound Turn Budget",
+    help: "Caps admitted agent turns. Default on and derived from the airtime budget: perSender = sessionSendRateLimit.maxSends, perAccount = sendRateLimit.maxSends, each over its own window (10 and 20 per 10 minutes by default). perSender, perAccount and windowMs can only make it tighter. Over budget, a message is dropped with one log line per sender and window: no agent turn, no reply, no airtime. Replays after a restart are not charged.",
+  },
   groupMonitorMode: {
     label: "Meshtastic Group Monitor Mode",
     help: '"digest" (default) writes admitted channel messages to state/meshtastic-group-log.jsonl without waking an agent session. "session" routes each one to an agent session. Only applies when groupPolicy admits channel traffic (default "disabled").',

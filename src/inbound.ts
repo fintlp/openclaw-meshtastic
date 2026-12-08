@@ -1,3 +1,6 @@
+import { resolveSendRateLimitConfig } from "./rate-limit.js";
+import { resolveSessionSendRateLimitConfig } from "./session-rate-limit.js";
+import { chargeInboundTurn, resolveTurnBudget, type AirtimeTurnLimits } from "./turn-budget.js";
 import {
   createChannelInboundEnvelopeBuilderAsync,
   logInboundDrop,
@@ -139,6 +142,25 @@ async function deliverMeshtasticReply(params: {
       params.statusSink?.({ lastOutboundAt: Date.now() });
     },
   });
+}
+
+/**
+ * The airtime budget the inbound turn budget derives from: every answered
+ * turn costs at least one packet, so the per-session send limit caps turns
+ * per sender and the account send limit caps turns per account.
+ */
+function airtimeTurnLimits(cfg: {
+  sendRateLimit?: unknown;
+  sessionSendRateLimit?: unknown;
+}): AirtimeTurnLimits {
+  const account = resolveSendRateLimitConfig(cfg.sendRateLimit as Record<string, unknown> | undefined);
+  const session = resolveSessionSendRateLimitConfig(
+    cfg.sessionSendRateLimit as Record<string, unknown> | undefined,
+  );
+  return {
+    sender: session.enabled ? { max: session.maxSends, windowMs: session.windowMs } : undefined,
+    account: account.enabled ? { max: account.maxSends, windowMs: account.windowMs } : undefined,
+  };
 }
 
 export async function handleMeshtasticInbound(params: {
@@ -517,6 +539,26 @@ export async function handleMeshtasticInbound(params: {
       store.markDispatched(account.accountId, params.replayOf);
     }
     return;
+  }
+
+  // Inbound turn budget (backlog row 9, port of openclaw-meshcore): cap
+  // admitted agent turns per sender and per account. Live traffic only; a
+  // replay was charged when it arrived. Over budget the message is dropped
+  // before routing and durability intake: no turn, no reply, no airtime.
+  if (params.replayOf === undefined) {
+    const budgetDecision = chargeInboundTurn({
+      accountId: account.accountId,
+      senderKey: message.senderId,
+      budget: resolveTurnBudget(account.config.inboundTurnBudget, airtimeTurnLimits(account.config)),
+    });
+    if (!budgetDecision.allowed) {
+      if (budgetDecision.log) {
+        runtime.log?.(
+          `meshtastic: drop inbound turn (${budgetDecision.scope} budget) account=${account.accountId} sender ${message.senderId} retryAfterMs=${budgetDecision.retryAfterMs} (further drops for this sender are not logged in this window)`,
+        );
+      }
+      return;
+    }
   }
 
   const peerId = message.isGroup ? message.target : message.senderId;

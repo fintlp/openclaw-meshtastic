@@ -79,6 +79,13 @@ export type MeshtasticAccountConfig = {
   groupAllowFrom?: Array<string | number>;
   /** Default false: the send path refuses every channel/broadcast target (LoRa airtime rule). Set true to opt in to group transmission. Independent of this flag: the reserved broadcast address (4294967295 / ^all) is always refused. */
   groupTransmit?: boolean;
+  /** Cap on admitted agent turns. Default on, derived from the send limits (sessionSendRateLimit per sender, sendRateLimit per account); explicit values can only tighten it. */
+  inboundTurnBudget?: {
+    enabled?: boolean;
+    perSender?: number;
+    perAccount?: number;
+    windowMs?: number;
+  };
   /** Channel monitoring mode. "digest" (default) appends admitted channel messages to a JSONL log without waking sessions. "session" routes them to agent sessions. */
   groupMonitorMode?: "digest" | "session";
   /** Digest log limits (digest mode only). Defaults: 72 hours, 5 MiB per account file. */

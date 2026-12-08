@@ -125,7 +125,7 @@ function mergeMeshtasticAccountConfig(cfg: CoreConfig, accountId: string): Mesht
       | undefined,
     accountId,
     omitKeys: ["defaultAccount"],
-    nestedObjectKeys: ["sessionSendRateLimit", "groupLog"],
+    nestedObjectKeys: ["sessionSendRateLimit", "inboundTurnBudget", "groupLog"],
     normalizeAccountId,
   });
 }
