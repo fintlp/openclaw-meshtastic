@@ -17,6 +17,7 @@ vi.mock("@meshtastic/transport-node", () => ({
 }));
 
 import { probeMeshtastic } from "./probe.js";
+import { recordChannelInfo, resetChannelInfoForTests } from "./channel-info.js";
 
 const tcpConfig = {
   channels: { meshtastic: { transport: "tcp", host: "192.0.2.20", port: 4403 } },
@@ -37,6 +38,24 @@ describe("probeMeshtastic with a running channel (TCP)", () => {
 
     expect(result.ok).toBe(true);
     expect(nodeCreateMock).not.toHaveBeenCalled();
+  });
+
+  it("#90: a live probe carries the node's channels and their encryption mode", async () => {
+    getDeviceMock.mockReturnValue({ accountId: "default", connected: true, myNodeNum: 1 });
+    recordChannelInfo("default", {
+      index: 1,
+      role: 2,
+      settings: { name: "Ops", psk: new Uint8Array(16).fill(5), $unknown: [{ no: 8, wireType: 0, data: new Uint8Array([1]) }] },
+    });
+    try {
+      const result = await probeMeshtastic(tcpConfig);
+      expect(result.ok).toBe(true);
+      expect(result.meshChannels).toEqual([
+        { index: 1, role: "secondary", name: "Ops", useAead: true, encryption: "aes-ccm" },
+      ]);
+    } finally {
+      resetChannelInfoForTests();
+    }
   });
 
   it("does not take the client slot while the channel is still connecting", async () => {

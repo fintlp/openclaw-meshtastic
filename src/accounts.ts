@@ -156,7 +156,7 @@ export function resolveMeshtasticAccount(params: {
           ? parseTruthy(process.env.MESHTASTIC_TLS)
           : false;
     const port =
-      configHost.port ?? envHost.port ?? merged.port ?? envPort ?? defaultPortForTransport(transport);
+      configHost.port ?? envHost.port ?? merged.port ?? envPort ?? defaultPortForTransport(transport, tls);
     const envSerial =
       accountId === DEFAULT_ACCOUNT_ID ? normalizeOptionalString(process.env.MESHTASTIC_SERIAL) : "";
     const serialPath = normalizeOptionalString(merged.serialPath) ?? envSerial ?? "";
