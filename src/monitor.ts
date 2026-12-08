@@ -38,6 +38,7 @@ import { installUnknownVariantGuard } from "./unknown-variant-guard.js";
 import { formatMeshtasticEndpoint } from "./transport.js";
 import type { RuntimeEnv } from "./runtime-api.js";
 import { getMeshtasticRuntime } from "./runtime.js";
+import { TapbackMarks, tapbackFromDecoded } from "./tapback.js";
 import type { CoreConfig, MeshtasticInboundMessage, MeshtasticSenderIdentity } from "./types.js";
 
 type MeshtasticMonitorOptions = {
@@ -499,6 +500,32 @@ export function monitorMeshtasticProvider(
       });
     };
 
+    // Tapbacks: mark emoji reactions from the raw packet (the typed text
+    // event loses Data.emoji/replyId) so they never start an agent turn.
+    // All transports; the raw event fires synchronously before the typed one.
+    const tapbackMarks = new TapbackMarks();
+    unsubscribers.push(
+      handle.device.events.onMeshPacket.subscribe(
+        (meshPacket: {
+          id: number;
+          from: number;
+          payloadVariant: { case: string; value: unknown };
+        }) => {
+          try {
+            if (meshPacket.payloadVariant?.case !== "decoded") {
+              return;
+            }
+            const mark = tapbackFromDecoded(meshPacket.payloadVariant.value);
+            if (mark) {
+              tapbackMarks.mark(meshPacket.from, meshPacket.id, mark);
+            }
+          } catch {
+            // Never let a malformed packet reach the library dispatcher.
+          }
+        },
+      ),
+    );
+
     if (account.transport !== "http") {
       unsubscribers.push(
         handle.device.events.onMeshPacket.subscribe(
@@ -631,6 +658,18 @@ export function monitorMeshtasticProvider(
           lastEventAt: Date.now(),
           lastTransportActivityAt: Date.now(),
         });
+        const tapback = tapbackMarks.consume(packet.from, packet.id);
+        if (tapback) {
+          // Consume the provenance entry too, so it cannot grade a later
+          // packet that recycles the same (from, id).
+          senderIdentityFor(packet.from, packet.id);
+          logger.info?.(
+            `[${account.accountId}] tapback from ${formatMeshtasticNodeId(packet.from)}` +
+              (tapback.replyId ? ` on packet ${tapback.replyId}` : "") +
+              ` (${packet.type}, no agent turn)`,
+          );
+          return;
+        }
         void (async () => {
           try {
             const message = buildInboundMessage({

@@ -14,6 +14,7 @@ Security
 
 Changed
 
+- Tapbacks (emoji reactions) no longer start an agent turn. The library drops the emoji flag before its text event, so a thumbs-up on a reply used to reach the agent as plain text and could trigger a reply that costs airtime. The plugin now reads the flag from the raw packet and logs one line instead, without the emoji. See docs/meshtastic.md, Tapbacks (#95).
 - The plugin now builds and typechecks against OpenClaw 2026.12.3, which bundles the same zod. The minimum OpenClaw version stays 2026.10.5, and CI also runs the full test suite on 2026.10.5.
 
 Fixed

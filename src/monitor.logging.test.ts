@@ -184,9 +184,9 @@ describe("monitorMeshtasticProvider logging routes (fork#1)", () => {
     expect(subs.onChannelPacket).toHaveLength(1);
     subs.onChannelPacket[0]!({ index: 0, settings: { psk: new Uint8Array([1]) } } as never);
 
-    // Two subscribers since #15: the node book and the decrypt path. Dispatch
-    // to all of them, as the real event dispatcher does.
-    expect(subs.onMeshPacket).toHaveLength(2);
+    // Three subscribers: the node book (#15), the tapback marker and the
+    // decrypt path. Dispatch to all of them, as the real event dispatcher does.
+    expect(subs.onMeshPacket).toHaveLength(3);
     for (const onMeshPacket of subs.onMeshPacket) {
       onMeshPacket({
         id: 9,
