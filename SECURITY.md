@@ -134,6 +134,16 @@ rather than instructional:
   your approval) and `groupPolicy: "disabled"` (channel traffic never triggers
   the agent until you opt in).
 - **Per-producing-session outbound flood containment:** `sessionSendRateLimit` runs inside the low-level send path after final production chunking and trimmed UTF-8 byte measurement, before device I/O and before the unchanged account/class guard. Defaults are 10 DM packets plus 2210 bytes per resolved account + producing session per 10 minutes, and 3 group packets plus 2210 bytes (two-packet group replies remain possible). Named accounts inherit the root object, while partial account overrides deep-merge field-by-field; only explicit `enabled: true` reverses a root opt-out. Group classification uses the normalized target. Synchronous admission charging is not refunded after later delivery failure; excess throws a typed `retryAfterMs` error with exactly one metadata-only plugin warning (the host `onError` may additionally log it) and is never queued. Fanout from one key shares one budget, so `dmScope: "main"` can be a tighter shared DM cap. Oversized single sends must be split or tuned because waiting alone will not admit them. Missing, empty, and whitespace-only keys are account-only. On 2026.10.5, host-driven adapter sends without a producing key are account-only, but plugin auto-replies still carry the route key and remain session-limited. Disabling this layer never affects account DM/group budgets or `groupTransmit`/reserved-broadcast refusals. State resets on restart. No global message hooks are registered, so Telegram preview gates and legacy auto-reply cancellation cannot be changed by this feature.
+- **DM replay history (issue #93):** every admitted DM is remembered by
+  (sender, packet id) for 30 days, and a repeat is dropped with a distinct,
+  throttled log line, so a recorded PKI DM re-sent on air after the 24 h
+  durability dedupe window no longer passes with the original sender's
+  identity. Replays from the plugin's own durability store are exempt.
+  Channel messages keep the 24 h window. Bounded at 10 000 DMs per account and
+  1 000 per sender; DMs that are not `pki-verified` with key continuity are
+  evicted first, so DMs forged under another node's number cannot evict
+  verified entries. Under `dmPolicy: "open"` a flood from many new nodes,
+  each with its own key, can still age out older entries early.
 - **Metadata-only logging by default:** inbound message bodies are not logged
   unless `logInboundMessageContent: true` is set deliberately.
 
@@ -159,6 +169,7 @@ What is stored where (paths under `~/.openclaw`):
 | Group log (digest mode, opt-in) | `state/meshtastic-group-log.jsonl` | Yes, full channel text | `groupLog.retentionHours` (72) and `groupLog.maxBytes` (5 MiB). Mode 0600. Optional: on default-key channels only senders who set OK to MQTT (`groupLog.respectOkToMqtt`, default off). See [docs/GROUP-LOG.md](docs/GROUP-LOG.md). |
 | Gateway log | OpenClaw log files | No by default; up to 80 characters per message with `logInboundMessageContent: true` | Host log rotation |
 | Pairing requests and approved senders | `state/openclaw.sqlite` (host) | No | Until removed |
+| DM replay history | `state/meshtastic-dm-replay.json`, named accounts `state/meshtastic-dm-replay.<accountId>.json` (mode 0600) | No: sender id, packet id and time of each admitted DM | 30 days, at most 10 000 entries per account |
 | Node book and key book | `state/meshtastic-nodes*.json`, `state/meshtastic-keys*.json` (mode 0600) | No | Capped, see README |
 
 The model provider also receives every message the agent handles, under its own retention terms. An agent with file or memory tools can copy content elsewhere; that is outside the plugin's control.
