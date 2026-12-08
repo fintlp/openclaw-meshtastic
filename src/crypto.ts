@@ -44,27 +44,88 @@ export function decryptChannelPacket(
   }
 }
 
+/** Meshtastic default channel key ("AQ==" / simple1), from firmware `defaultpsk`. */
+const DEFAULT_PSK = Object.freeze([
+  0xd4, 0xf1, 0xbb, 0x3a, 0x20, 0x29, 0x07, 0x59,
+  0xf0, 0xbc, 0xff, 0xab, 0xcf, 0x4e, 0x69, 0x01,
+]);
+
+/** Channel.Role values from the Meshtastic protobufs. */
+export const CHANNEL_ROLE_DISABLED = 0;
+export const CHANNEL_ROLE_PRIMARY = 1;
+export const CHANNEL_ROLE_SECONDARY = 2;
+
 /**
- * Expand a raw PSK value from channel settings.
- * Single-byte PSK (e.g. 0x01 = "AQ==") maps to the default key.
- * 16-byte and 32-byte PSKs are used as-is.
+ * Expand a raw PSK value from channel settings into an AES key, mirroring the
+ * firmware's `Channels::getKey` (src/mesh/Channels.cpp):
+ *
+ * - 0 bytes: no key (encryption off; a SECONDARY channel inherits the primary
+ *   key, which {@link resolveChannelKey} handles).
+ * - 1 byte `0x00`: encryption off.
+ * - 1 byte `0x01`..`0xFF` ("simpleN"): the default key with its last byte
+ *   raised by `index - 1` (8-bit arithmetic, like the firmware's uint8_t).
+ * - 2..15 bytes: zero-padded to 16 bytes (AES-128).
+ * - 17..31 bytes: zero-padded to 32 bytes (AES-256).
+ * - 16 or 32 bytes: used as-is. Longer values are invalid.
+ *
+ * Returns null when there is no usable key.
  */
 export function expandPsk(rawPsk: Uint8Array): Uint8Array | null {
-  if (rawPsk.length === 1) {
-    // Default Meshtastic key for single-byte index 1 ("AQ==")
-    if (rawPsk[0] === 1) {
-      return new Uint8Array([
-        0xd4, 0xf1, 0xbb, 0x3a, 0x20, 0x29, 0x07, 0x59,
-        0xf0, 0xbc, 0xff, 0xab, 0xcf, 0x4e, 0x69, 0x01,
-      ]);
-    }
-    // Other single-byte indices are not standard; return null
+  const len = rawPsk.length;
+  if (len === 0) {
     return null;
   }
-  if (rawPsk.length === 16 || rawPsk.length === 32) {
-    return rawPsk;
+  if (len === 1) {
+    const index = rawPsk[0]!;
+    if (index === 0) {
+      return null;
+    }
+    const key = Uint8Array.from(DEFAULT_PSK);
+    key[key.length - 1] = (key[key.length - 1]! + index - 1) & 0xff;
+    return key;
+  }
+  if (len === 16 || len === 32) {
+    return Uint8Array.from(rawPsk);
+  }
+  if (len < 16) {
+    const key = new Uint8Array(16);
+    key.set(rawPsk);
+    return key;
+  }
+  if (len < 32) {
+    const key = new Uint8Array(32);
+    key.set(rawPsk);
+    return key;
   }
   return null;
+}
+
+export type RawChannelKey = {
+  /** Raw `ChannelSettings.psk`; undefined when the channel has no settings. */
+  psk?: Uint8Array;
+  /** `Channel.role`; undefined is treated as "not SECONDARY". */
+  role?: number;
+};
+
+/**
+ * Resolve the effective AES key for one channel, including the firmware rule
+ * that a SECONDARY channel with an empty PSK uses the primary channel's key.
+ * DISABLED channels never yield a key.
+ */
+export function resolveChannelKey(
+  channel: RawChannelKey,
+  primary: RawChannelKey | undefined,
+): Uint8Array | null {
+  if (channel.role === CHANNEL_ROLE_DISABLED || !channel.psk) {
+    return null;
+  }
+  if (channel.psk.length === 0) {
+    if (channel.role === CHANNEL_ROLE_SECONDARY && primary && primary !== channel) {
+      return primary.psk && primary.psk.length > 0 ? expandPsk(primary.psk) : null;
+    }
+    return null;
+  }
+  return expandPsk(channel.psk);
 }
 
 function constructNonce(fromNode: number, packetId: number, extraNonce: number): Buffer {

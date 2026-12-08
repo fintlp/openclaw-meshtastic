@@ -53,7 +53,9 @@ vi.mock("./device-client.js", async (importOriginal) => {
 vi.mock("./runtime.js", () => ({ getMeshtasticRuntime: getMeshtasticRuntimeMock }));
 vi.mock("./inbound.js", () => ({ handleMeshtasticInbound: vi.fn(async () => undefined) }));
 vi.mock("./crypto.js", () => ({
-  expandPsk: expandPskMock,
+  CHANNEL_ROLE_PRIMARY: 1,
+  resolveChannelKey: (entry: { psk?: Uint8Array }) =>
+    entry.psk && entry.psk.length > 0 ? expandPskMock(entry.psk) : null,
   decryptChannelPacket: decryptChannelPacketMock,
 }));
 

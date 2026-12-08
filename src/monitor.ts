@@ -7,7 +7,12 @@ import {
   disconnectMeshtasticDevice,
   type MeshtasticDeviceHandle,
 } from "./device-client.js";
-import { decryptChannelPacket, expandPsk } from "./crypto.js";
+import {
+  CHANNEL_ROLE_PRIMARY,
+  decryptChannelPacket,
+  resolveChannelKey,
+  type RawChannelKey,
+} from "./crypto.js";
 import { isOutboundEcho, rememberOutboundEcho } from "./echo-dedupe.js";
 import { handleMeshtasticInbound } from "./inbound.js";
 import { DEFAULT_DURABILITY_CONFIG, type DurabilityStore } from "./durability.js";
@@ -382,22 +387,37 @@ export function monitorMeshtasticProvider(
     };
 
     const channelPsks = new Map<number, Uint8Array>();
+    // Raw channel settings by index. Keys are re-resolved on every channel
+    // packet because a SECONDARY channel with an empty PSK inherits the
+    // PRIMARY key, and the two can arrive in either order (#82).
+    const rawChannels = new Map<number, RawChannelKey>();
+    const rebuildChannelPsks = () => {
+      let primary: RawChannelKey | undefined;
+      for (const entry of rawChannels.values()) {
+        if (entry.role === CHANNEL_ROLE_PRIMARY) {
+          primary = entry;
+          break;
+        }
+      }
+      channelPsks.clear();
+      for (const [idx, entry] of rawChannels) {
+        const key = resolveChannelKey(entry, primary);
+        if (key) {
+          channelPsks.set(idx, key);
+        }
+      }
+    };
 
     unsubscribers.push(
       handle.device.events.onChannelPacket.subscribe(
-        (channel: { index?: number; settings?: { psk?: Uint8Array } }) => {
+        (channel: { index?: number; role?: number; settings?: { psk?: Uint8Array } }) => {
           opts.statusSink?.({
             lastEventAt: Date.now(),
             lastTransportActivityAt: Date.now(),
           });
           const idx = channel.index ?? 0;
-          const rawPsk = channel.settings?.psk;
-          if (rawPsk && rawPsk.length > 0) {
-            const expanded = expandPsk(rawPsk);
-            if (expanded) {
-              channelPsks.set(idx, expanded);
-            }
-          }
+          rawChannels.set(idx, { psk: channel.settings?.psk, role: channel.role });
+          rebuildChannelPsks();
         },
       ),
     );

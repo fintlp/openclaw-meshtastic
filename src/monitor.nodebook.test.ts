@@ -41,7 +41,11 @@ vi.mock("./device-client.js", async (importOriginal) => {
 });
 vi.mock("./runtime.js", () => ({ getMeshtasticRuntime: getMeshtasticRuntimeMock }));
 vi.mock("./inbound.js", () => ({ handleMeshtasticInbound: vi.fn() }));
-vi.mock("./crypto.js", () => ({ expandPsk: vi.fn(), decryptChannelPacket: vi.fn() }));
+vi.mock("./crypto.js", () => ({
+  CHANNEL_ROLE_PRIMARY: 1,
+  resolveChannelKey: vi.fn(),
+  decryptChannelPacket: vi.fn(),
+}));
 
 type Handler = (payload: never) => void;
 
