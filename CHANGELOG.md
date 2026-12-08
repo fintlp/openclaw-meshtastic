@@ -23,7 +23,7 @@ Fixed
 
 Docs
 
-- New README section "Network exposure": the node's client API has no login on ESP32 boards, so anyone on the LAN can read decrypted traffic and reconfigure the node. It covers isolating the node, managed mode and serial (#92).
+- New README section "Network exposure": the node's client API has no login on ESP32 boards, so anyone on the LAN can read decrypted traffic and reconfigure the node. It covers isolating the node, managed mode (including its lockout risk) and serial (#92).
 
 ## 2026.12.3 - 2026-12-07
 
