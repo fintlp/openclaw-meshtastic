@@ -76,6 +76,15 @@ Before that final account rail, `sessionSendRateLimit` limits each resolved acco
 
 If your node advertises a GPS position, that position is broadcast to every node in range — publish one you are comfortable sharing with strangers.
 
+### Network exposure: protect the node's API
+
+The node's client API has no login on ESP32 boards. Anyone who can reach TCP port 4403 (or the node's web server) on your network can read every message the node decrypted, PKI DMs included, and send admin commands that change channels, keys and admin keys. Per-connection authorization exists only on some nRF52 builds. The plugin cannot close this gap; the network has to.
+
+- Put the node on its own VLAN or SSID, and allow its API port only from the gateway host. Block traffic from the node to the rest of your LAN.
+- Consider managed mode (`security.is_managed` with an `admin_key` set): the node then ignores config changes from local API clients, so a LAN client can no longer rewrite channels or keys. It can still read traffic. You then change settings by remote admin from a device that holds the admin key.
+- Keep `admin_channel_enabled` off.
+- USB serial avoids network exposure entirely (the serial transport is not yet production-tested).
+
 ### Sender identity: what you can and cannot trust
 
 Meshtastic encrypts channel traffic with AES-CTR and a shared channel PSK. **AES-CTR authenticates neither the sender nor the ciphertext**, and this plugin's TCP/serial receive path decrypts exactly that way (see [Encryption (TCP / serial)](#encryption-tcp--serial)). Since firmware 2.5, direct messages can instead be encrypted per-node (PKI): the radio AEAD-decrypts them with the sender key pinned in its own node database and stamps the packet `pki_encrypted` plus the sender's public key. Every inbound message carries a structured **sender-identity grade** — shown to the agent as channel context next to the sender id, never as part of the message text, so a sender cannot forge the annotation by typing it. The three grades:

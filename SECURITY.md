@@ -57,6 +57,10 @@ Out of scope:
 - **OpenClaw core / the Gateway host** — please report to the OpenClaw project.
 - **Radio firmware and the Meshtastic protocol itself** — for protocol issues,
   the [Meshtastic project](https://github.com/meshtastic) is the right place.
+  This includes the node's client API: on ESP32 boards TCP port 4403 has no
+  authentication, so anyone on the same network can read decrypted traffic and
+  reconfigure the node. Isolate the node on the network (see the README section
+  "Network exposure").
 - **Third-party dependencies** (for example `@meshtastic/core`) — please
   report those upstream. We still want to hear about them when they affect
   this plugin.
