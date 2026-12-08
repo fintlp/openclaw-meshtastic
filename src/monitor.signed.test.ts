@@ -204,9 +204,10 @@ describe("monitor: signed broadcasts (#90)", () => {
     expect(message.senderIdentity?.grade).toBe("signed");
     expect(message.senderIdentity?.firstContact).toBeUndefined();
     expect(message.senderIdentity?.keySha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(message.senderIdentity?.keyFp).toBeUndefined();
     expect(message.text).toBe("fixture text");
     await vi.waitFor(() =>
-      expect(consoleLogSpy).toHaveBeenCalledWith(expect.stringContaining("identity=signed(")),
+      expect(consoleLogSpy).toHaveBeenCalledWith(expect.stringMatching(/identity=signed(?!\()/)),
     );
     abortController.abort();
     await monitorPromise;

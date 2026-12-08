@@ -48,13 +48,14 @@ describe("senderIdentityFromSignedClaim (#90)", () => {
     expect(id.detail).toContain("no continuity");
   });
 
-  it("first sighting pins the key: signed, marked first contact", () => {
+  it("first sighting pins the key: signed, without fingerprint or continuity claim", () => {
     observeNodeKey("default", NUM, KEY_A, "nodeinfo");
     const id = senderIdentityFromSignedClaim("default", NUM);
     expect(id.grade).toBe("signed");
-    expect(id.firstContact).toBe(true);
+    expect(id.firstContact).toBeUndefined();
     expect(id.keySha256).toBe(sha256(KEY_A));
-    expect(id.keyFp).toMatch(/^[0-9a-f]{12}$/);
+    expect(id.keyFp).toBeUndefined();
+    expect(id.detail).toContain("key continuity not claimed");
   });
 
   it("a later matching sighting gives continuity: signed without first contact", () => {

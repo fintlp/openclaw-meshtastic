@@ -184,7 +184,9 @@ context next to the sender id, never part of the message text):
   keybook pin. Same trust root and TOFU limits as `pki-verified`. Annotation only: the
   identity gate gives it exactly the rights of `psk-grade`, and group traffic never carries
   command authority. A signature whose key conflicts with the pin stays `psk-grade`, with a
-  detail saying why. DMs and the HTTP transport never get this grade.
+  detail saying why. DMs and the HTTP transport never get this grade. No key fingerprint
+  and no `firstContact` are attached, because the radio does not report which key it
+  verified with; the label does not claim key continuity.
 - **`mismatch`** — the PKI provenance conflicts with the pinned key (or has no key
   material): never admitted as verified. Refused by default since 2026.11.1 (`pkiMismatch: "drop"`,
   at the identity gate); `"unverified"` admits it marked and only takes effect with

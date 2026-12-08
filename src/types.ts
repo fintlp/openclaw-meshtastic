@@ -40,6 +40,8 @@ export type { MeshtasticTransport };
  *   the sender is the keybook pin (#90). Annotation only: the identity gate
  *   treats it exactly like psk-grade, and group traffic never carries command
  *   authority. A signature whose key conflicts with the pin stays psk-grade.
+ *   It carries no keyFp and no firstContact: the radio does not report which
+ *   key it verified with, so the label does not claim key continuity.
  *
  * Trust root: the grade certifies the ATTACHED RADIO'S claim about the
  * packet, not physical reality. A compromised gateway-side radio can assert

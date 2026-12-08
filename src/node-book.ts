@@ -1133,17 +1133,19 @@ export function senderIdentityFromSignedClaim(
         detail: `signature not shown: the node's key for the sender conflicts with the pin (pinned fp=${pinnedBytes ? meshtasticKeyFingerprint(pinnedBytes) : "unknown"})`,
       };
     }
-    const firstContact = observed.status === "pinned";
+    // Option 2 of the #90 review: no key fingerprint and no firstContact on
+    // "signed". The packet does not say which key the node verified with,
+    // and the plugin learns the node's key only at connect and from PKI
+    // packets, so a key the node switched to in between could be shown with
+    // the old pin's fingerprint. Without the fingerprint the label claims
+    // only what the node verified. keySha256 stays internal for the replay
+    // re-check and never reaches the agent context.
     return {
       grade: "signed",
-      keyFp,
       keySha256,
-      ...(firstContact ? { firstContact: true } : {}),
-      ...(firstContact
-        ? { detail: crcNote ? `first-seen pin (TOFU); ${crcNote}` : "first-seen pin (TOFU)" }
-        : crcNote
-          ? { detail: crcNote }
-          : {}),
+      detail: crcNote
+        ? `node-verified signature; key continuity not claimed; ${crcNote}`
+        : "node-verified signature; key continuity not claimed",
     };
   }
   const tombstone = tombstonesFor(accountId).get(num);
