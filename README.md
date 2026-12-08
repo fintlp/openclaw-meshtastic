@@ -133,11 +133,11 @@ Meshtastic encrypts channel traffic with AES-CTR and a shared channel PSK. **AES
 
 **Weak-encryption DMs are held for the owner.** A DM that did not arrive PKI-encrypted was protected only by a channel key that every channel member shares, so anyone with that key could have read or forged it. With `weakDmHold: "hold"` (the default) such a DM never reaches the agent on its own. The plugin holds it for 36 hours at most (less when `groupLog.retentionHours` is shorter) and tells the owner in the main session, without the message text or the sender's node name, with a recommendation not to interact with weak-encryption nodes. The owner releases that one message with `/meshtastic_approve <code>` or discards it with `/meshtastic_deny <code>` (without a code, both list what is held). Only an owner listed in `commands.ownerAllowFrom` may do this, and never from a mesh channel. A released message passes every gate again. Limits: 3 held DMs per sender, 10 per account. Held DMs survive a gateway restart: they are kept in `~/.openclaw/state/meshtastic-held-dms.json` (mode 0600), which holds the untrusted message text until the DM is approved, denied or expires, and is deleted when empty. The HTTP transport carries no PKI provenance, so there every DM is held; use TCP or serial, or set `weakDmHold: "off"`.
 
-**Owner id for held DMs.** `/meshtastic_approve` and `/meshtastic_deny` accept only an owner on a non-mesh channel. OpenClaw knows the owner from `commands.ownerAllowFrom`, a list of `channel:id` entries, for example `whatsapp:+436641234567` or `telegram:123456789`. To find your id, send `/meshtastic_approve` from the chat you want to use: if you are not listed yet, the reply names the exact entry to add. Check the current list first, because `config set` replaces the whole list:
+**Owner id for held DMs.** `/meshtastic_approve` and `/meshtastic_deny` accept only an owner on a non-mesh channel. OpenClaw knows the owner from `commands.ownerAllowFrom`, a list of `channel:id` entries, for example `whatsapp:+15555550123` or `telegram:123456789`. To find your id, send `/meshtastic_approve` from the chat you want to use: if you are not listed yet, the reply names the exact entry to add. Check the current list first, because `config set` replaces the whole list:
 
 ```bash
 openclaw config get commands.ownerAllowFrom
-openclaw config set commands.ownerAllowFrom '["whatsapp:+436641234567"]'
+openclaw config set commands.ownerAllowFrom '["whatsapp:+15555550123"]'
 openclaw gateway restart
 ```
 

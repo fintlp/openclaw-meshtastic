@@ -62,8 +62,8 @@ function createHandle() {
         fn({ num: 0x11, user: { longName: "Home Gateway" } } as never);
         fn({
           num: 0x22,
-          user: { longName: "Schoeckl" },
-          position: { latitudeI: 471983000, longitudeI: 154650000 },
+          user: { longName: "Hilltop" },
+          position: { latitudeI: 514779000, longitudeI: -15000 },
           lastHeard: 1790000000,
         } as never);
       }
@@ -131,7 +131,7 @@ describe("monitor node book wiring (#15)", () => {
     // Replayed during configure(): only possible if subscribed before it.
     const book = buildNodeBook("default");
     expect(book.selfId).toBe("!00000011");
-    expect(book.nodes.map((n) => n.name)).toEqual(["Home Gateway", "Schoeckl"]);
+    expect(book.nodes.map((n) => n.name)).toEqual(["Home Gateway", "Hilltop"]);
 
     // Nothing on disk yet (throttled), then stop flushes it.
     expect(readNodeBook("default")).toBeUndefined();
@@ -139,6 +139,6 @@ describe("monitor node book wiring (#15)", () => {
     await monitorPromise;
     const file = readNodeBook("default");
     expect(file?.withPosition).toBe(1);
-    expect(file?.nodes.find((n) => n.name === "Schoeckl")).toMatchObject({ lat: 47.1983, lon: 15.465 });
+    expect(file?.nodes.find((n) => n.name === "Hilltop")).toMatchObject({ lat: 51.4779, lon: -0.0015 });
   });
 });
