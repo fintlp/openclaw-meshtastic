@@ -39,6 +39,7 @@ Changed
 
 Fixed
 
+- `streaming.block.enabled` now switches block streaming for Meshtastic replies. The plugin read a top-level `blockStreaming` key instead, which the channel schema refuses, so the setting had no effect and the host default always applied. Unset still means the host default.
 - A failed connect handshake no longer leaves a half-open connection behind. If configure() fails, the plugin now closes the device and drops its listeners before the channel restarts. Before, the dead handle could hold the node's single API client slot, and the next send could pick it up.
 - The disconnect timeout timer is cleared once the device closes, so it no longer runs for 5 seconds after every reconnect.
 
