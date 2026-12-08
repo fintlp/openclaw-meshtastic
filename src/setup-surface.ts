@@ -135,7 +135,7 @@ export const meshtasticSetupWizard: ChannelSetupWizard = {
   introNote: {
     title: "Meshtastic setup",
     lines: [
-      "Connect via native TCP protobuf (4403, recommended), HTTP API (4433), or USB serial.",
+      "Connect via native TCP protobuf (4403, recommended), HTTP API (80, or 443 for HTTPS), or USB serial.",
       "The wizard probes the node before anything is written, so typos cost seconds, not evenings.",
       `Docs: ${formatDocsLink("/channels/meshtastic", "channels/meshtastic")}`,
     ],
@@ -158,7 +158,7 @@ export const meshtasticSetupWizard: ChannelSetupWizard = {
         {
           value: "http",
           label: "HTTP API",
-          hint: "port 4433 — must be explicitly enabled in the node's network settings",
+          hint: "the node's web server, port 80 (443 for HTTPS); ESP32 nodes with WiFi",
         },
         {
           value: "serial",
@@ -171,7 +171,7 @@ export const meshtasticSetupWizard: ChannelSetupWizard = {
 
     let endpoint = {
       host: account.host,
-      port: account.port || defaultPortForTransport(transport),
+      port: account.port || defaultPortForTransport(transport, account.tls),
       tls: account.tls,
       serialPath: account.serialPath,
       baudRate: account.baudRate || DEFAULT_SERIAL_BAUD,
@@ -225,7 +225,14 @@ export const meshtasticSetupWizard: ChannelSetupWizard = {
         });
         const split = splitHostPort(hostRaw);
         endpoint.host = split.host;
-        const portDefault = defaultPortForTransport(transport);
+        endpoint.tls =
+          transport === "http"
+            ? await prompter.confirm({
+                message: "Use HTTPS for the Meshtastic HTTP API? (the node's certificate is self-signed)",
+                initialValue: endpoint.tls,
+              })
+            : false;
+        const portDefault = defaultPortForTransport(transport, endpoint.tls);
         endpoint.port = parsePort(
           await prompter.text({
             message: transport === "tcp" ? "TCP port" : "HTTP API port",
@@ -233,13 +240,6 @@ export const meshtasticSetupWizard: ChannelSetupWizard = {
           }),
           split.port ?? portDefault,
         );
-        endpoint.tls =
-          transport === "http"
-            ? await prompter.confirm({
-                message: "Use HTTPS for the Meshtastic HTTP API?",
-                initialValue: endpoint.tls,
-              })
-            : false;
         endpoint.serialPath = "";
       }
 
