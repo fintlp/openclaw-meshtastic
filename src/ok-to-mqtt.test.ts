@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { expandPsk } from "./crypto.js";
 import {
   isPublicChannelPsk,
   mayLogGroupText,
@@ -26,7 +25,7 @@ describe("isPublicChannelPsk", () => {
     expect(isPublicChannelPsk(new Uint8Array([5]))).toBe(true);
   });
   it("treats the default key pasted as full bytes as public", () => {
-    expect(isPublicChannelPsk(expandPsk(new Uint8Array([1]))!)).toBe(true);
+    expect(isPublicChannelPsk(Buffer.from("1PG7OiApB1nwvP+rz05pAQ==", "base64"))).toBe(true);
   });
   it("treats a custom 16 or 32 byte key as private", () => {
     expect(isPublicChannelPsk(new Uint8Array(16).fill(7))).toBe(false);

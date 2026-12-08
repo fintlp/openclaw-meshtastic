@@ -1,4 +1,3 @@
-import { expandPsk } from "./crypto.js";
 import { normalizeMeshtasticAllowlist, formatMeshtasticNodeId } from "./normalize.js";
 
 /**
@@ -21,7 +20,11 @@ export function senderAllowsInternet(bitfield: number | undefined): boolean {
   return typeof bitfield === "number" && (bitfield & BITFIELD_OK_TO_MQTT_MASK) !== 0;
 }
 
-const DEFAULT_KEY = expandPsk(new Uint8Array([1]));
+// The published Meshtastic default channel key (single-byte PSK 1, "AQ==")
+// as full bytes. Kept here because the plugin no longer has a crypto module (#89).
+const DEFAULT_KEY = new Uint8Array([
+  0xd4, 0xf1, 0xbb, 0x3a, 0x20, 0x29, 0x07, 0x59, 0xf0, 0xbc, 0xff, 0xab, 0xcf, 0x4e, 0x69, 0x01,
+]);
 
 /**
  * True when a channel's key is public: no encryption (empty or 0x00), the
@@ -33,7 +36,7 @@ export function isPublicChannelPsk(rawPsk: Uint8Array | undefined): boolean {
   if (!rawPsk || rawPsk.length <= 1) {
     return true;
   }
-  if (DEFAULT_KEY && rawPsk.length === DEFAULT_KEY.length) {
+  if (rawPsk.length === DEFAULT_KEY.length) {
     return rawPsk.every((byte, i) => byte === DEFAULT_KEY[i]);
   }
   return false;
