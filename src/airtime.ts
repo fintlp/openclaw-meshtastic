@@ -144,12 +144,7 @@ export function clearAirtimeState(): void {
   radios.clear();
 }
 
-let fileBaseName = "meshtastic-airtime";
-
-/** Set once per plugin so the state file name says whose it is. */
-export function setAirtimeFileBaseName(name: string): void {
-  fileBaseName = name;
-}
+const fileBaseName = "meshtastic-airtime";
 
 function statePath(accountId: string): string {
   const dir = persistDirOverride ?? pluginStateDir();
