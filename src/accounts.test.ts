@@ -8,7 +8,7 @@ describe("resolveMeshtasticAccount transport", () => {
       cfg: {
         channels: {
           meshtastic: {
-            host: "192.168.1.5",
+            host: "192.0.2.5",
           },
         },
       } as CoreConfig,
@@ -24,7 +24,7 @@ describe("resolveMeshtasticAccount transport", () => {
         channels: {
           meshtastic: {
             transport: "tcp",
-            host: "10.0.0.2",
+            host: "198.51.100.2",
           },
         },
       } as CoreConfig,
