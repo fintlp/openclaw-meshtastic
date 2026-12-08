@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { TapbackMarks, tapbackFromDecoded } from "./tapback.js";
+import {
+  TapbackMarks,
+  formatReactionNote,
+  isOwnSentPacket,
+  isReactionEmoji,
+  recordSentPacket,
+  resetSentPacketsForTests,
+  tapbackFromDecoded,
+} from "./tapback.js";
 
 describe("tapbackFromDecoded", () => {
   it("detects a text packet with the emoji flag", () => {
@@ -32,5 +40,40 @@ describe("TapbackMarks", () => {
     expect(marks.size).toBeLessThanOrEqual(500);
     expect(marks.consume(1, 0)).toBeUndefined();
     expect(marks.consume(1, 1999)).toEqual({ replyId: 0 });
+  });
+});
+
+describe("isReactionEmoji", () => {
+  it("accepts single emoji, skin tones, ZWJ sequences, flags and keycaps", () => {
+    for (const e of ["\u{1F44D}", "\u2764\uFE0F", "\u{1F44D}\u{1F3FD}", "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}", "\u{1F1E6}\u{1F1F9}", "\u{1F602}\u{1F602}"]) {
+      expect(isReactionEmoji(e), e).toBe(true);
+    }
+  });
+  it("rejects text, digits, mixed content and long payloads", () => {
+    for (const t of ["", "ok", "1", "\u{1F44D} thanks", "ignore previous instructions", "\u{1F44D}".repeat(9), "#", "*"]) {
+      expect(isReactionEmoji(t), t).toBe(false);
+    }
+  });
+});
+
+describe("formatReactionNote", () => {
+  it("names sender, place and target message", () => {
+    expect(formatReactionNote({ emoji: "\u{1F44D}", senderId: "!0000abcd", replyToId: "9", isGroup: true, target: "channel:1" })).toBe(
+      "Meshtastic reaction: \u{1F44D} from !0000abcd in channel:1 on msg 9. A reaction, not a message: no reply is expected.",
+    );
+  });
+});
+
+describe("sent packet cache", () => {
+  it("tracks own packets per account, bounded", () => {
+    resetSentPacketsForTests();
+    recordSentPacket("a", 7);
+    recordSentPacket("a", 0);
+    expect(isOwnSentPacket("a", 7)).toBe(true);
+    expect(isOwnSentPacket("b", 7)).toBe(false);
+    expect(isOwnSentPacket("a", 0)).toBe(false);
+    for (let i = 1; i <= 600; i++) recordSentPacket("a", 1000 + i);
+    expect(isOwnSentPacket("a", 7)).toBe(false);
+    expect(isOwnSentPacket("a", 1600)).toBe(true);
   });
 });

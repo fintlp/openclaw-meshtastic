@@ -2,6 +2,7 @@ import {
   createMessageReceiptFromOutboundResults,
   type MessageReceipt,
 } from "openclaw/plugin-sdk/channel-outbound";
+import { recordSentPacket } from "./tapback.js";
 import { resolveMeshtasticAccount } from "./accounts.js";
 import {
   connectMeshtasticDevice,
@@ -363,11 +364,13 @@ export async function sendTextWithoutBlockingForAck(params: {
     params.channel,
     params.replyId,
   );
-  return await waitForMeshtasticSend({
+  const packetId = await waitForMeshtasticSend({
     send,
     device: params.handle.device as MeshtasticSendDevice,
     timeoutMs: params.ackWaitMs,
   });
+  recordSentPacket(params.handle.accountId, packetId);
+  return packetId;
 }
 
 /** Single source of truth for final outbound packet accounting and the radio send path. */

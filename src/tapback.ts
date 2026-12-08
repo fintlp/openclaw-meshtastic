@@ -84,3 +84,69 @@ export class TapbackMarks {
     return this.marks.size;
   }
 }
+
+/**
+ * A tapback payload is attacker-controlled text that will be shown to the
+ * agent as a host system event, so only a short pure-emoji payload qualifies.
+ * Anything else (letters, digits, long strings) is not treated as a reaction.
+ */
+const EMOJI_PARTS =
+  /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}‍︎️⃣]/gu;
+const MAX_REACTION_BYTES = 32;
+
+export function isReactionEmoji(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed || Buffer.byteLength(trimmed, "utf8") > MAX_REACTION_BYTES) {
+    return false;
+  }
+  if (!/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(trimmed)) {
+    return false;
+  }
+  return trimmed.replace(EMOJI_PARTS, "") === "";
+}
+
+/** Text of the system event the agent sees on its next turn. Metadata only, plus the validated emoji. */
+export function formatReactionNote(params: {
+  emoji: string;
+  senderId: string;
+  replyToId?: string;
+  isGroup: boolean;
+  target: string;
+}): string {
+  const on = params.replyToId ? ` on msg ${params.replyToId}` : "";
+  const where = params.isGroup ? ` in ${params.target}` : "";
+  return `Meshtastic reaction: ${params.emoji.trim()} from ${params.senderId}${where}${on}. A reaction, not a message: no reply is expected.`;
+}
+
+// Packet ids this process sent, per account: a group reaction is passed on
+// only when it points at one of the agent's own messages ("own" mode, the
+// host's default for Telegram reactions). Bounded; lost on restart.
+const SENT_MAX = 500;
+const sentPackets = new Map<string, Set<number>>();
+
+export function recordSentPacket(accountId: string, packetId: number): void {
+  if (!Number.isInteger(packetId) || packetId <= 0) {
+    return;
+  }
+  let set = sentPackets.get(accountId);
+  if (!set) {
+    set = new Set();
+    sentPackets.set(accountId, set);
+  }
+  set.delete(packetId);
+  set.add(packetId);
+  if (set.size > SENT_MAX) {
+    const oldest = set.values().next().value;
+    if (oldest !== undefined) {
+      set.delete(oldest);
+    }
+  }
+}
+
+export function isOwnSentPacket(accountId: string, packetId: number): boolean {
+  return sentPackets.get(accountId)?.has(packetId) ?? false;
+}
+
+export function resetSentPacketsForTests(): void {
+  sentPackets.clear();
+}

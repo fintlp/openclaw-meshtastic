@@ -38,7 +38,7 @@ import { installUnknownVariantGuard } from "./unknown-variant-guard.js";
 import { formatMeshtasticEndpoint } from "./transport.js";
 import type { RuntimeEnv } from "./runtime-api.js";
 import { getMeshtasticRuntime } from "./runtime.js";
-import { TapbackMarks, tapbackFromDecoded } from "./tapback.js";
+import { TapbackMarks, isReactionEmoji, tapbackFromDecoded } from "./tapback.js";
 import type { CoreConfig, MeshtasticInboundMessage, MeshtasticSenderIdentity } from "./types.js";
 
 type MeshtasticMonitorOptions = {
@@ -659,14 +659,12 @@ export function monitorMeshtasticProvider(
           lastTransportActivityAt: Date.now(),
         });
         const tapback = tapbackMarks.consume(packet.from, packet.id);
-        if (tapback) {
-          // Consume the provenance entry too, so it cannot grade a later
-          // packet that recycles the same (from, id).
+        if (tapback && !isReactionEmoji(packet.data ?? "")) {
+          // A tapback flag on a payload that is not a short pure emoji is
+          // malformed or hostile: no turn, no system event.
           senderIdentityFor(packet.from, packet.id);
           logger.info?.(
-            `[${account.accountId}] tapback from ${formatMeshtasticNodeId(packet.from)}` +
-              (tapback.replyId ? ` on packet ${tapback.replyId}` : "") +
-              ` (${packet.type}, no agent turn)`,
+            `[${account.accountId}] drop malformed tapback from ${formatMeshtasticNodeId(packet.from)} (${packet.type}, payload is not an emoji)`,
           );
           return;
         }
@@ -679,6 +677,15 @@ export function monitorMeshtasticProvider(
             });
             if (!message) {
               return;
+            }
+            if (tapback) {
+              // Reaction note, not a turn: handleMeshtasticInbound runs the
+              // same identity gate and access checks, then queues a system
+              // event for the session instead of dispatching.
+              message.reaction = {
+                emoji: message.text,
+                ...(tapback.replyId ? { replyId: tapback.replyId } : {}),
+              };
             }
             await dispatchNormalized(message);
           } catch (err) {
