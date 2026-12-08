@@ -18,6 +18,12 @@ import {
   meshtasticDedupeKey,
   type DurabilityStore,
 } from "./durability.js";
+import {
+  checkDmReplay,
+  logDmReplayDrop,
+  parseDmPacketId,
+  recordDmAdmitted,
+} from "./dm-replay.js";
 import type { OpenClawConfig } from "openclaw/plugin-sdk/config-contracts";
 import {
   deliverFormattedTextWithAttachments,
@@ -612,6 +618,49 @@ export async function handleMeshtasticInbound(params: {
       params.durability?.deadLetter(account.accountId, params.replayOf, "group-scope-main");
     }
     return;
+  }
+
+  // DM replay history (#93): the durability dedupe above covers 24 h. A
+  // recorded DM re-sent on air later would otherwise pass again with the
+  // original sender's identity, so admitted DMs are remembered by
+  // (from, packet id) for 30 days and a repeat is dropped. Exempt: a replay
+  // from the plugin's own durability store (replayOf) and a redelivery of a
+  // pending durability row (redeliverEventId); both are the same frame
+  // finishing its first delivery, not a new one. Check and record run
+  // synchronously together, so two concurrent copies cannot both pass.
+  // Channel messages keep the 24 h durability window only.
+  if (!message.isGroup) {
+    const dmPacketId = parseDmPacketId(message.messageId);
+    if (dmPacketId !== undefined) {
+      const historyLog = (line: string) => runtime.log?.(line);
+      if (params.replayOf === undefined && redeliverEventId === undefined) {
+        const seen = checkDmReplay({
+          accountId: account.accountId,
+          from: message.senderNodeNum,
+          packetId: dmPacketId,
+          log: historyLog,
+        });
+        if (seen.replay) {
+          logDmReplayDrop({
+            accountId: account.accountId,
+            senderId: message.senderId,
+            packetId: dmPacketId,
+            firstAdmittedAt: seen.firstAdmittedAt,
+            log: historyLog,
+          });
+          return;
+        }
+      }
+      recordDmAdmitted({
+        accountId: account.accountId,
+        from: message.senderNodeNum,
+        packetId: dmPacketId,
+        verified:
+          message.senderIdentity?.grade === "pki-verified" &&
+          message.senderIdentity.firstContact !== true,
+        log: historyLog,
+      });
+    }
   }
 
   // Durability intake + claim (#8): session-bound frames are logged as
