@@ -75,14 +75,14 @@ Enable plaintext excerpts only when you need short-lived debugging and trust log
 | `transport` | Package | Typical use |
 | ----------- | ------- | ----------- |
 | `tcp` (default) | `@meshtastic/transport-node` | Native protobuf TCP on port **4403** (firmware Wi‑Fi, or [go-meshtastic-serial2tcp](https://github.com/skrashevich/go-meshtastic-serial2tcp)) |
-| `http` | `@meshtastic/transport-http` | Node firmware HTTP API on port **4433** |
+| `http` | `@meshtastic/transport-http` | Node firmware web server API on port **80** (HTTPS 443, self-signed) |
 | `serial` | `@meshtastic/transport-node-serial` | USB serial on the Gateway host (`/dev/ttyUSB0`, etc.) |
 
 All modes use `@meshtastic/core` `MeshDevice` with the shared Meshtastic protobuf definitions.
 
 ### HTTP (`transport: "http"`)
 
-Enable the HTTP API on your Meshtastic node (default port **4433**). Packets arrive pre-decrypted.
+ESP32 nodes with WiFi serve the API on port **80** (and HTTPS on 443 with a self-signed certificate the gateway does not trust). The firmware does not start the web server when the display mode is COLOR or the build excludes it. Linux `meshtasticd` serves HTTPS on 9443 by default. Packets arrive decrypted by the node.
 
 ```json5
 {
@@ -91,7 +91,7 @@ Enable the HTTP API on your Meshtastic node (default port **4433**). Packets arr
       enabled: true,
       transport: "http",
       host: "192.168.1.10",
-      port: 4433,
+      port: 80,
       tls: false,
     },
   },
@@ -482,7 +482,7 @@ receive a channel, add it on the node (same name and PSK as the other nodes use)
 
 ### HTTP vs TCP
 
-- **HTTP** (`4433`): request/response API wrapping protobuf (`/api/v1/fromradio`, `/api/v1/toradio`). The node decrypts.
+- **HTTP** (`80`): request/response API wrapping protobuf (`/api/v1/fromradio`, `/api/v1/toradio`). The node decrypts.
 - **TCP** (`4403`): continuous protobuf stream — same as Meshtastic Python `TCPInterface`. The node decrypts, as with HTTP.
 
 This plugin supports both via official transports; you are not limited to a single HTTP wrapper.
@@ -493,7 +493,7 @@ This plugin supports both via official transports; you are not limited to a sing
 | ---------------- | -------- | ------------- | -------------------------------------- |
 | `transport`      | string   | `"tcp"`       | `http`, `tcp`, or `serial`             |
 | `host`           | string   | required*     | Host for http/tcp                      |
-| `port`           | number   | transport dep.| 4433 (http) or 4403 (tcp)              |
+| `port`           | number   | transport dep.| 4403 (tcp), 80 (http), 443 (http with tls)              |
 | `tls`            | boolean  | `false`       | HTTPS for `transport=http` only        |
 | `serialPath`     | string   | required*     | Device path for `transport=serial`     |
 | `baudRate`       | number   | `115200`      | Serial baud rate (9600–921600)         |

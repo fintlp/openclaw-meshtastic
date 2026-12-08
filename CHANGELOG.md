@@ -33,6 +33,7 @@ Changed
 
 Fixed
 
+- The HTTP transport now defaults to port 80, or 443 with `tls`, where the firmware web server listens. It defaulted to 4433, which no firmware serves by default, so an HTTP config without an explicit port never connected. Configs with an explicit port are unchanged. The wizard now asks about HTTPS before the port, and its hints no longer say the HTTP API is off by default: ESP32 nodes with WiFi start it automatically. The HTTPS certificate is self-signed, which the gateway does not trust; the TLS hint says so (#92).
 - A failed connect handshake no longer leaves a half-open connection behind. If configure() fails, the plugin now closes the device and drops its listeners before the channel restarts. Before, the dead handle could hold the node's single API client slot, and the next send could pick it up.
 - The disconnect timeout timer is cleared once the device closes, so it no longer runs for 5 seconds after every reconnect.
 
