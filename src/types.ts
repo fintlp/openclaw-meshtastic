@@ -204,6 +204,12 @@ export type MeshtasticInboundMessage = {
   isGroup: boolean;
   meshChannel: number;
   replyToId?: string;
+  /** Set for a tapback (emoji reaction): delivered to the session as a system event, never as an agent turn. */
+  reaction?: {
+    emoji: string;
+    /** Packet id of the message the reaction points at. */
+    replyId?: number;
+  };
 };
 
 export type MeshtasticProbe = BaseProbeResult<string> & {

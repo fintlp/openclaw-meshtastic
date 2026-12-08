@@ -29,6 +29,7 @@ Security
 Changed
 
 - The plugin now splits long replies itself instead of letting the OpenClaw host cut them first. The split is the same byte-accurate, grapheme-safe one the plugin already used, so it now covers the whole reply. This is needed for part numbering, since only the plugin knows the final part count.
+- Tapbacks (emoji reactions) no longer start an agent turn (#95). The library drops the emoji flag before its text event, so a thumbs-up on a reply used to reach the agent as plain text and could trigger a reply that costs airtime. The plugin now reads the flag from the raw packet and hands an admitted reaction to the session as a system event ("Meshtastic reaction: ... no reply is expected"), which the agent sees on its next turn. Same identity and access checks as a message, no pairing challenge. Groups only pass on reactions to the agent's own messages. Payloads that are not a short emoji are dropped. See docs/meshtastic.md, Tapbacks.
 - The plugin now builds and typechecks against OpenClaw 2026.12.3, which bundles the same zod. The minimum OpenClaw version stays 2026.10.5, and CI also runs the full test suite on 2026.10.5.
 
 Fixed

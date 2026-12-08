@@ -40,6 +40,7 @@ import { installUnknownVariantGuard } from "./unknown-variant-guard.js";
 import { formatMeshtasticEndpoint } from "./transport.js";
 import type { RuntimeEnv } from "./runtime-api.js";
 import { getMeshtasticRuntime } from "./runtime.js";
+import { TapbackMarks, isReactionEmoji, tapbackFromDecoded } from "./tapback.js";
 import type { CoreConfig, MeshtasticInboundMessage, MeshtasticSenderIdentity } from "./types.js";
 
 type MeshtasticMonitorOptions = {
@@ -571,6 +572,32 @@ export function monitorMeshtasticProvider(
       });
     };
 
+    // Tapbacks: mark emoji reactions from the raw packet (the typed text
+    // event loses Data.emoji/replyId) so they never start an agent turn.
+    // All transports; the raw event fires synchronously before the typed one.
+    const tapbackMarks = new TapbackMarks();
+    unsubscribers.push(
+      handle.device.events.onMeshPacket.subscribe(
+        (meshPacket: {
+          id: number;
+          from: number;
+          payloadVariant: { case: string; value: unknown };
+        }) => {
+          try {
+            if (meshPacket.payloadVariant?.case !== "decoded") {
+              return;
+            }
+            const mark = tapbackFromDecoded(meshPacket.payloadVariant.value);
+            if (mark) {
+              tapbackMarks.mark(meshPacket.from, meshPacket.id, mark);
+            }
+          } catch {
+            // Never let a malformed packet reach the library dispatcher.
+          }
+        },
+      ),
+    );
+
     let encryptedDropCount = 0;
     if (account.transport !== "http") {
       unsubscribers.push(
@@ -651,6 +678,16 @@ export function monitorMeshtasticProvider(
           lastEventAt: Date.now(),
           lastTransportActivityAt: Date.now(),
         });
+        const tapback = tapbackMarks.consume(packet.from, packet.id);
+        if (tapback && !isReactionEmoji(packet.data ?? "")) {
+          // A tapback flag on a payload that is not a short pure emoji is
+          // malformed or hostile: no turn, no system event.
+          senderIdentityFor(packet.from, packet.id);
+          logger.info?.(
+            `[${account.accountId}] drop malformed tapback from ${formatMeshtasticNodeId(packet.from)} (${packet.type}, payload is not an emoji)`,
+          );
+          return;
+        }
         void (async () => {
           try {
             const message = buildInboundMessage({
@@ -660,6 +697,15 @@ export function monitorMeshtasticProvider(
             });
             if (!message) {
               return;
+            }
+            if (tapback) {
+              // Reaction note, not a turn: handleMeshtasticInbound runs the
+              // same identity gate and access checks, then queues a system
+              // event for the session instead of dispatching.
+              message.reaction = {
+                emoji: message.text,
+                ...(tapback.replyId ? { replyId: tapback.replyId } : {}),
+              };
             }
             await dispatchNormalized(message);
           } catch (err) {

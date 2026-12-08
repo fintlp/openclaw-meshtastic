@@ -170,9 +170,10 @@ describe("monitorMeshtasticProvider logging routes (fork#1)", () => {
   it("drops encrypted packets; the first drop per connection reaches console.log (#89)", async () => {
     const { consoleLogSpy, subs, abortController, monitorPromise } = await startMonitor();
 
-    // Two subscribers since #15: the node book and the raw-packet path.
+    // Three subscribers: the node book (#15), the tapback marker and the
+    // raw-packet path.
     // Dispatch to all of them, as the real event dispatcher does.
-    expect(subs.onMeshPacket).toHaveLength(2);
+    expect(subs.onMeshPacket).toHaveLength(3);
     for (const id of [9, 10]) {
       for (const onMeshPacket of subs.onMeshPacket) {
         onMeshPacket({

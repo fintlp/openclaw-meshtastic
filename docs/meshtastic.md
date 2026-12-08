@@ -304,6 +304,26 @@ With the default `commandIdentity: "verified"`, command-shaped group text cannot
 Inbound mesh text messages expose `packet.id`. Outbound replies can pass `replyId` to
 `sendText` so clients show threaded replies when supported.
 
+## Tapbacks (emoji reactions)
+
+A tapback is a text packet with the emoji flag set and a reply id that names the message it reacts to. @meshtastic/core drops the flag before its typed text event, so the plugin reads it from the raw packet. A tapback never starts an agent turn and never sends anything.
+
+Instead, the agent sees it as a note on its next turn, through the host's system events (the same mechanism Telegram reactions use):
+
+```
+Meshtastic reaction: 👍 from !1234abcd on msg 3141592653. A reaction, not a message: no reply is expected.
+```
+
+Rules:
+
+- Same identity gate and access checks as a message. A reaction from a sender who is not admitted (unpaired, not on the allowlist, dropped by group policy) is dropped. It never triggers a pairing challenge.
+- DMs: every admitted reaction is passed on.
+- Groups: only reactions to the agent's own messages are passed on (the host's "own" mode). The plugin remembers the last 500 packet ids it sent per account; that cache is lost on restart.
+- Only a short, pure-emoji payload counts (at most 32 bytes). A packet with the emoji flag but text in the payload is dropped as malformed, and its content is not logged.
+- One gateway log line per reaction, metadata only, for example `meshtastic: reaction from !1234abcd on packet 3141592653 queued for the session (no agent turn)`.
+
+The agent does not send tapbacks yet.
+
 ## Outbound chunking
 
 Mesh text frames are byte-limited on the radio: the Data payload is at most 233 bytes

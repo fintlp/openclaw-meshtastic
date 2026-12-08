@@ -20,6 +20,7 @@ import {
   type OutboundReplyPayload,
 } from "openclaw/plugin-sdk/reply-payload";
 import { resolveAgentRoute } from "openclaw/plugin-sdk/routing";
+import { enqueueSystemEvent } from "openclaw/plugin-sdk/system-event-runtime";
 import type { RuntimeEnv } from "openclaw/plugin-sdk/runtime";
 import {
   GROUP_POLICY_BLOCKED_LABEL,
@@ -46,6 +47,7 @@ import {
 } from "./identity-gate.js";
 import { getMeshtasticRuntime } from "./runtime.js";
 import { sendMessageMeshtastic } from "./send.js";
+import { formatReactionNote, isOwnSentPacket } from "./tapback.js";
 import type { CoreConfig, MeshtasticInboundMessage } from "./types.js";
 
 const CHANNEL_ID = "meshtastic" as const;
@@ -327,6 +329,55 @@ export async function handleMeshtasticInbound(params: {
     );
     runtime.log?.(
       `meshtastic: replay event ${params.replayOf} no longer admitted (${access.ingress.admission}) — claim released`,
+    );
+    return;
+  }
+
+  // Tapback (#95): a reaction becomes a system event on the routed session,
+  // read by the agent on its next turn. No turn, no reply, no pairing
+  // challenge, no durability row. Same identity gate and access checks as a
+  // message; an unadmitted sender's reaction is dropped.
+  if (message.reaction) {
+    if (access.ingress.admission !== "dispatch") {
+      runtime.log?.(
+        `meshtastic: drop reaction from ${message.senderId} (admission=${access.ingress.admission})`,
+      );
+      return;
+    }
+    const replyId = message.reaction.replyId;
+    if (
+      message.isGroup &&
+      (replyId === undefined || !isOwnSentPacket(account.accountId, replyId))
+    ) {
+      // Group reactions only count when they point at the agent's own
+      // message ("own" mode); others' tapbacks are channel noise.
+      return;
+    }
+    const reactionRoute = resolveAgentRoute({
+      cfg: config as OpenClawConfig,
+      channel: CHANNEL_ID,
+      accountId: account.accountId,
+      peer: {
+        kind: message.isGroup ? "group" : "direct",
+        id: message.isGroup ? message.target : message.senderId,
+      },
+    });
+    const queued = enqueueSystemEvent(
+      formatReactionNote({
+        emoji: message.reaction.emoji,
+        senderId: message.senderId,
+        replyToId: replyId !== undefined ? String(replyId) : undefined,
+        isGroup: message.isGroup,
+        target: message.target,
+      }),
+      {
+        sessionKey: reactionRoute.sessionKey,
+        contextKey: `meshtastic:reaction:${account.accountId}:${message.senderNodeNum}:${message.messageId}`,
+        replace: true,
+      },
+    );
+    runtime.log?.(
+      `meshtastic: reaction from ${message.senderId}${replyId !== undefined ? ` on packet ${replyId}` : ""} ${queued ? "queued for the session" : "not queued"} (no agent turn)`,
     );
     return;
   }
