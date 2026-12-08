@@ -231,6 +231,25 @@ is phase 2, tracked as issue #7.
   `groupTransmit: false` (default), and receive-only channel defaults bound what a
   forged message can achieve.
 
+
+### Held weak-encryption DMs
+
+With `weakDmHold: "hold"` (the default) a DM that did not arrive PKI-encrypted is held instead of reaching the agent, and the owner is told in the main session with the node id and a code. The message text and node name never go into that notice.
+
+- `/meshtastic_approve <code>` releases that one message. It then passes the identity gate, the access policy and the turn budget again.
+- `/meshtastic_deny <code>` discards it.
+- Either command without a code lists what is held.
+
+The commands accept only an owner on a non-mesh channel, taken from `commands.ownerAllowFrom` (`channel:id` entries such as `whatsapp:+436641234567`). If you are not listed yet, the command reply names the entry to add. Check the list before you change it, because `config set` replaces it:
+
+```bash
+openclaw config get commands.ownerAllowFrom
+openclaw config set commands.ownerAllowFrom '["whatsapp:+436641234567"]'
+openclaw gateway restart
+```
+
+Held DMs live in `~/.openclaw/state/meshtastic-held-dms.json` (mode 0600) for at most 36 hours, or `groupLog.retentionHours` if that is shorter. The file contains untrusted mesh text. It survives restarts, an entry leaves it when approved, denied or expired, and the file is deleted when empty. Limits: 3 held DMs per sender, 10 per account.
+
 ## Environment variables (default account)
 
 | Variable | Description |
@@ -562,6 +581,7 @@ This plugin supports both via official transports; you are not limited to a sing
 | `dmIdentity`     | string   | `"known-keys"` | Identity gate for DMs: `"known-keys"` requires PKI from keybook-anchored numbers, `"strict"` from every DM, `"off"` restores 2026.10.35 |
 | `commandIdentity`  | string   | `"verified"`   | Command authority: `"verified"` only from a PKI-verified DM with continuity, `"policy"` restores 2026.10.35 |
 | `pairingIdentity`  | string   | `"verified"`   | Pairing challenges: `"verified"` only from a PKI-verified DM (forged senders get no reply/request); `"any"` legacy — replies still capped at 3 per 10 minutes per account |
+| `weakDmHold`       | string   | `"hold"`       | DMs that did not arrive PKI-encrypted: `"hold"` keeps them from the agent, tells the owner in the main session without the text, and releases one message only on `/meshtastic_approve <code>` from an owner on a non-mesh channel; `"off"` admits them as before |
 | `pkiMismatch`    | string   | `"drop"` | Key-mismatch admission: `"drop"` refuses, `"unverified"` admits marked (legacy; an anchored mismatch is dropped under `known-keys`/`strict` anyway) |
 | `pkiRepin`       | array    | `[]`          | Node ids whose stored key pins are cleared at channel start (rotation remediation; remove after re-pin) |
 | `pkiManuallyVerified` | array | `[]`        | `!id`: trusts the first pinned key (TOFU) + requires PKI continuity and the verified mark; `!id=<base64 32-byte key>`: the only true out-of-band binding — use it for high-value contacts; never evicted |

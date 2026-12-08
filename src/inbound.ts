@@ -55,6 +55,14 @@ import {
   evaluateIdentityGate,
   logIdentityGateDrop,
 } from "./identity-gate.js";
+import {
+  formatWeakDmAlert,
+  holdWeakDm,
+  isWeakDmGrade,
+  resolveWeakDmHoldMode,
+  resolveWeakDmHoldTtlMs,
+} from "./weak-dm-hold.js";
+import { notifyOwnerInMainSession } from "./weak-dm-notify.js";
 import { getMeshtasticRuntime } from "./runtime.js";
 import { sendMessageMeshtastic } from "./send.js";
 import { resolveChunkLimitBytes } from "./chunk-limit.js";
@@ -121,6 +129,47 @@ function routeDescriptorsForMeshtasticGroup(params: {
       senderAllowFrom: params.routeGroupAllowFrom,
     },
   );
+}
+
+async function holdAndNotify(params: {
+  message: MeshtasticInboundMessage;
+  account: ResolvedMeshtasticAccount;
+  runtime: RuntimeEnv;
+  grade: string;
+  core: { system?: unknown };
+}): Promise<void> {
+  const { message, account, runtime } = params;
+  try {
+    const result = holdWeakDm({
+      accountId: account.accountId,
+      message,
+      grade: params.grade,
+      ttlMs: resolveWeakDmHoldTtlMs(account.config.groupLog?.retentionHours),
+    });
+    if (result.status === "duplicate") {
+      runtime.log?.(
+        `meshtastic: weak-encryption DM from ${message.senderId} already held (packet ${message.messageId})`,
+      );
+      return;
+    }
+    if (result.status !== "held") {
+      runtime.log?.(
+        `meshtastic: drop weak-encryption DM from ${message.senderId} (hold ${result.status}, grade=${params.grade})`,
+      );
+      return;
+    }
+    const outcome = await notifyOwnerInMainSession({
+      system: params.core.system,
+      text: formatWeakDmAlert(result.entry, result.pendingForSender),
+      contextKey: `meshtastic:weak-dm:${account.accountId}:${message.senderNodeNum}`,
+      log: (line) => runtime.log?.(line),
+    });
+    runtime.log?.(
+      `meshtastic: held weak-encryption DM from ${message.senderId} (grade=${params.grade} code=${result.entry.code} owner notice=${outcome})`,
+    );
+  } catch (err) {
+    runtime.error?.(`meshtastic: weak-encryption DM hold failed, message dropped: ${String(err)}`);
+  }
 }
 
 async function deliverMeshtasticReply(params: {
@@ -211,6 +260,12 @@ export async function handleMeshtasticInbound(params: {
    * session. When set, the message never wakes a session.
    */
   onAdmittedGroup?: (message: MeshtasticInboundMessage) => void | Promise<void>;
+  /**
+   * Set only when the owner approved this held weak-encryption DM with
+   * /meshtastic_approve. Skips the hold for this one message; every other
+   * gate (identity, access, budgets) runs again with the current config.
+   */
+  weakDmApproved?: boolean;
 }): Promise<void> {
   const { message, account, config, runtime } = params;
   const core = getMeshtasticRuntime();
@@ -563,6 +618,22 @@ export async function handleMeshtasticInbound(params: {
   // account ran in session mode) is recorded and marked dispatched.
   if (message.isGroup && params.onAdmittedGroup) {
     await params.onAdmittedGroup(message);
+    if (store && params.replayOf !== undefined) {
+      store.markDispatched(account.accountId, params.replayOf);
+    }
+    return;
+  }
+
+  // Weak-encryption DM hold: a DM that did not arrive PKI-encrypted is not
+  // given to the agent. It is held in memory, the owner is told in the main
+  // session (without the text), and only an owner approval releases it.
+  if (
+    !message.isGroup &&
+    !params.weakDmApproved &&
+    resolveWeakDmHoldMode(account.config.weakDmHold) === "hold" &&
+    isWeakDmGrade(gate.grade)
+  ) {
+    await holdAndNotify({ message, account, runtime, grade: gate.grade, core });
     if (store && params.replayOf !== undefined) {
       store.markDispatched(account.accountId, params.replayOf);
     }

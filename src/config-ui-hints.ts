@@ -93,6 +93,10 @@ export const meshtasticChannelConfigUiHints = {
     label: "DM Sender Identity",
     help: "Who may DM the agent (2026.11.1 identity gate): known-keys (default) requires a PKI-verified DM from every number the keybook anchors; strict requires PKI verification from every DM; off restores 2026.10.35 behaviour (forged senders admitted — not recommended).",
   },
+  weakDmHold: {
+    label: "Weak-Encryption DM Hold",
+    help: "hold (default): a DM that did not arrive PKI-encrypted is not given to the agent. It is held for up to 36 h (kept in ~/.openclaw/state/meshtastic-held-dms.json, mode 0600), the owner is told in the main session without the text, and only /meshtastic_approve <code> from the owner on a non-mesh channel releases that one message (/meshtastic_deny discards it). The owner must be listed in commands.ownerAllowFrom (for example whatsapp:+43...). off: such DMs go to the agent as before.",
+  },
   pairingIdentity: {
     label: "Pairing Identity",
     help: "Who may request a pairing code: verified (default) only from a PKI-verified DM — forged senders get no reply, no airtime, no request. any restores 2026.10.35 behaviour (pairing replies still capped at 3 per 10 minutes per account). Pre-2.5 firmware nodes cannot pair under verified.",

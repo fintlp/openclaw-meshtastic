@@ -92,6 +92,9 @@ function account(overrides?: Record<string, unknown>): ResolvedMeshtasticAccount
     port: 4403,
     tls: false,
     config: {
+      // These DMs carry no PKI grade; turn the weak-DM hold off so the test
+      // exercises the replay history, not the hold.
+      weakDmHold: "off",
       dmPolicy: "allowlist",
       allowFrom: ["!00000002"],
       groupPolicy: "disabled",

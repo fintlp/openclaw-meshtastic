@@ -2,6 +2,9 @@
 
 Skills in this folder are published to ClawHub separately from the plugin, with their own semantic versions. They are not part of the plugin package. The publish flow is in docs/PUBLISHING.md, section "Publishing the skills". Keep each section plain: its text is the `--changelog` for the ClawHub release.
 
+## meshtastic-connect Unreleased
+
+- New: setup of `commands.ownerAllowFrom` for the weak-encryption DM hold (`/meshtastic_approve`), with the warning that `config set` replaces the list. Ships with the next skill release; the hold itself is in the plugin.
 ## meshtastic-connect 1.1.2 - unreleased
 
 - Task-first description: "Send and receive Meshtastic LoRa messages from your OpenClaw agent".
