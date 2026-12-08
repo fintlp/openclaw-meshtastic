@@ -179,7 +179,7 @@ const MeshtasticAccountSchemaBase = z
     dmIdentity: z.enum(["known-keys", "strict", "off"]).optional().default("known-keys"),
     commandIdentity: z.enum(["verified", "policy"]).optional().default("verified"),
     pairingIdentity: z.enum(["verified", "any"]).optional().default("verified"),
-    weakDmHold: z.enum(["hold", "off"]).optional().default("hold"),
+    weakDmHold: z.enum(["hold", "off"]).optional(),
     pkiMismatch: z.enum(["unverified", "drop"]).optional().default("drop"),
     pkiRepin: MeshtasticNodeIdListSchema.optional(),
     pkiManuallyVerified: MeshtasticManualVerificationListSchema.optional(),

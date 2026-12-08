@@ -498,7 +498,6 @@
             ]
           },
           "weakDmHold": {
-            "default": "hold",
             "type": "string",
             "enum": [
               "hold",
@@ -1032,7 +1031,6 @@
                   ]
                 },
                 "weakDmHold": {
-                  "default": "hold",
                   "type": "string",
                   "enum": [
                     "hold",
@@ -1112,7 +1110,6 @@
                 "dmIdentity",
                 "commandIdentity",
                 "pairingIdentity",
-                "weakDmHold",
                 "pkiMismatch"
               ],
               "additionalProperties": false
@@ -1133,7 +1130,6 @@
           "dmIdentity",
           "commandIdentity",
           "pairingIdentity",
-          "weakDmHold",
           "pkiMismatch"
         ],
         "additionalProperties": false
