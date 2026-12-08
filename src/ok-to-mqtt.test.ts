@@ -35,9 +35,11 @@ describe("isPublicChannelPsk", () => {
 });
 
 describe("mayLogGroupText", () => {
-  const on = resolveOkToMqttPolicy(undefined);
-  it("defaults to respecting the flag", () => {
-    expect(on.respect).toBe(true);
+  const on = resolveOkToMqttPolicy({ respectOkToMqtt: true });
+  it("defaults to ignoring the flag: everything admitted is logged", () => {
+    const policy = resolveOkToMqttPolicy(undefined);
+    expect(policy.respect).toBe(false);
+    expect(mayLogGroupText({ policy, senderNodeNum: 2, channelIsPublic: true, bitfield: 0 })).toBe(true);
   });
   it("skips a public-channel text without OK to MQTT and logs one with it", () => {
     expect(mayLogGroupText({ policy: on, senderNodeNum: 2, channelIsPublic: true, bitfield: 0 })).toBe(false);
@@ -51,7 +53,7 @@ describe("mayLogGroupText", () => {
     expect(mayLogGroupText({ policy: on, senderNodeNum: 2, channelIsPublic: false, bitfield: undefined })).toBe(true);
   });
   it("always logs nodes on the ownNodes list, in any id form", () => {
-    const policy = resolveOkToMqttPolicy({ ownNodes: ["!0000ABCD", 2] });
+    const policy = resolveOkToMqttPolicy({ respectOkToMqtt: true, ownNodes: ["!0000ABCD", 2] });
     expect(mayLogGroupText({ policy, senderNodeNum: 0xabcd, channelIsPublic: true, bitfield: 0 })).toBe(true);
     expect(mayLogGroupText({ policy, senderNodeNum: 2, channelIsPublic: true, bitfield: undefined })).toBe(true);
     expect(mayLogGroupText({ policy, senderNodeNum: 3, channelIsPublic: true, bitfield: 0 })).toBe(false);

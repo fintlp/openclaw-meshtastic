@@ -152,7 +152,7 @@ What is stored where (paths under `~/.openclaw`):
 |---|---|---|---|
 | Direct messages the agent handled | OpenClaw session store, `agents/<agentId>/agent/openclaw-agent.sqlite`, archives in `agents/<agentId>/sessions/` | Yes, full text and the agent's replies | Host policy `session.maintenance`: DM sessions are archived after 30 days idle by default and archives are kept until disk-budget cleanup. Not controlled by this plugin. |
 | Pending inbound messages | `state/meshtastic-durability-<accountId>.sqlite` (plus `-wal`/`-shm`) | Only until the turn completes, then blanked | Metadata 30 days / 50 000 events. File mode is not set by the plugin (your umask). |
-| Group log (digest mode, opt-in) | `state/meshtastic-group-log.jsonl` | Yes, full channel text | `groupLog.retentionHours` (72) and `groupLog.maxBytes` (5 MiB). Mode 0600. Default-key channels: only senders who set OK to MQTT (`groupLog.respectOkToMqtt`). See [docs/GROUP-LOG.md](docs/GROUP-LOG.md). |
+| Group log (digest mode, opt-in) | `state/meshtastic-group-log.jsonl` | Yes, full channel text | `groupLog.retentionHours` (72) and `groupLog.maxBytes` (5 MiB). Mode 0600. Optional: on default-key channels only senders who set OK to MQTT (`groupLog.respectOkToMqtt`, default off). See [docs/GROUP-LOG.md](docs/GROUP-LOG.md). |
 | Gateway log | OpenClaw log files | No by default; up to 80 characters per message with `logInboundMessageContent: true` | Host log rotation |
 | Pairing requests and approved senders | `state/openclaw.sqlite` (host) | No | Until removed |
 | Node book and key book | `state/meshtastic-nodes*.json`, `state/meshtastic-keys*.json` (mode 0600) | No | Capped, see README |

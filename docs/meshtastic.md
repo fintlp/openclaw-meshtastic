@@ -265,7 +265,7 @@ Allowlist entries accept `!hex` node ids or decimal `node:` / numeric forms.
 
 Admitted channel messages are then handled by `groupMonitorMode`:
 
-- **digest** (default): appended to `~/.openclaw/state/meshtastic-group-log.jsonl`, no agent session is woken. Retention 72 hours and at most 5 MiB by default (`groupLog.retentionHours`, `groupLog.maxBytes`). On default-key channels only senders who set OK to MQTT are logged (`groupLog.respectOkToMqtt`, `groupLog.ownNodes`). See [GROUP-LOG.md](GROUP-LOG.md).
+- **digest** (default): appended to `~/.openclaw/state/meshtastic-group-log.jsonl`, no agent session is woken. Retention 72 hours and at most 5 MiB by default (`groupLog.retentionHours`, `groupLog.maxBytes`). Optionally, only senders who set OK to MQTT are logged on default-key channels (`groupLog.respectOkToMqtt`, default off; `groupLog.ownNodes`). See [GROUP-LOG.md](GROUP-LOG.md).
 - **session**: each admitted message is routed to an agent session. The per-group `tools`, `toolsBySender`, `systemPrompt`, `skills` and `groupScope` rules below apply to session mode.
 
 Example group config:
@@ -512,7 +512,7 @@ This plugin supports both via official transports; you are not limited to a sing
 | `pkiManuallyVerified` | array | `[]`        | `!id`: trusts the first pinned key (TOFU) + requires PKI continuity and the verified mark; `!id=<base64 32-byte key>`: the only true out-of-band binding — use it for high-value contacts; never evicted |
 | `groupPolicy`    | string   | `"disabled"`  | Broadcast access policy                |
 | `groupMonitorMode` | string | `"digest"` | `digest` writes admitted channel messages to the group log; `session` routes them to agent sessions |
-| `groupLog` | object | `{ retentionHours: 72, maxBytes: 5242880, respectOkToMqtt: true, ownNodes: [] }` | Group log settings: `retentionHours` 1 to 8760, `maxBytes` 65536 to 104857600, `respectOkToMqtt` skips default-key channel texts whose sender did not set OK to MQTT, `ownNodes` are always logged |
+| `groupLog` | object | `{ retentionHours: 72, maxBytes: 5242880, respectOkToMqtt: false, ownNodes: [] }` | Group log settings: `retentionHours` 1 to 8760, `maxBytes` 65536 to 104857600, `respectOkToMqtt: true` skips default-key channel texts whose sender did not set OK to MQTT, `ownNodes` are always logged |
 | `groupAllowFrom` | array    | `[]`          | Allowed broadcast senders (empty + allowlist = nobody admitted, fail-closed) |
 | `groups`         | object   | `{}`          | Per-channel policy (`channel:0`, etc.) |
 | `groups.<id>.tools` | object | —             | Group-wide tool baseline (`allow`, `alsoAllow`, `deny`) |

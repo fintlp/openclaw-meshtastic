@@ -161,8 +161,8 @@ describe("Meshtastic digest mode (groupMonitorMode)", () => {
     );
   });
 
-  it("OK to MQTT off on the default key: the text is not logged", async () => {
-    resolveAccountMock.mockReturnValue(account());
+  it("respectOkToMqtt on, OK to MQTT off on the default key: the text is not logged", async () => {
+    resolveAccountMock.mockReturnValue(account({ groupLog: { respectOkToMqtt: true } }));
     const params = await runOnce(
       { id: 81, type: "broadcast", data: "please keep me off the internet" },
       { bitfield: 0, psk: new Uint8Array([1]) },
@@ -171,15 +171,15 @@ describe("Meshtastic digest mode (groupMonitorMode)", () => {
     expect(readGroupLogEntries()).toHaveLength(0);
   });
 
-  it("no bitfield (firmware before 2.5) counts as not OK", async () => {
-    resolveAccountMock.mockReturnValue(account());
+  it("respectOkToMqtt on: no bitfield (firmware before 2.5) counts as not OK", async () => {
+    resolveAccountMock.mockReturnValue(account({ groupLog: { respectOkToMqtt: true } }));
     const params = await runOnce({ id: 82, type: "broadcast", data: "old firmware" }, { bitfield: null });
     await params.onAdmittedGroup!(params.message);
     expect(readGroupLogEntries()).toHaveLength(0);
   });
 
-  it("a channel with a custom key is logged without the flag", async () => {
-    resolveAccountMock.mockReturnValue(account());
+  it("respectOkToMqtt on: a channel with a custom key is logged without the flag", async () => {
+    resolveAccountMock.mockReturnValue(account({ groupLog: { respectOkToMqtt: true } }));
     const params = await runOnce(
       { id: 83, type: "broadcast", data: "private channel" },
       { bitfield: 0, psk: new Uint8Array(16).fill(7) },
@@ -188,16 +188,19 @@ describe("Meshtastic digest mode (groupMonitorMode)", () => {
     expect(readGroupLogEntries().map((e) => e.text)).toEqual(["private channel"]);
   });
 
-  it("ownNodes are logged without the flag", async () => {
-    resolveAccountMock.mockReturnValue(account({ groupLog: { ownNodes: ["!00000002"] } }));
+  it("respectOkToMqtt on: ownNodes are logged without the flag", async () => {
+    resolveAccountMock.mockReturnValue(account({ groupLog: { respectOkToMqtt: true, ownNodes: ["!00000002"] } }));
     const params = await runOnce({ id: 84, type: "broadcast", data: "from my T-Deck" }, { bitfield: 0 });
     await params.onAdmittedGroup!(params.message);
     expect(readGroupLogEntries().map((e) => e.text)).toEqual(["from my T-Deck"]);
   });
 
-  it("respectOkToMqtt false logs everything", async () => {
-    resolveAccountMock.mockReturnValue(account({ groupLog: { respectOkToMqtt: false } }));
-    const params = await runOnce({ id: 85, type: "broadcast", data: "flag ignored" }, { bitfield: 0 });
+  it("default (respectOkToMqtt off) logs a default-key text without the flag", async () => {
+    resolveAccountMock.mockReturnValue(account());
+    const params = await runOnce(
+      { id: 85, type: "broadcast", data: "flag ignored" },
+      { bitfield: 0, psk: new Uint8Array([1]) },
+    );
     await params.onAdmittedGroup!(params.message);
     expect(readGroupLogEntries().map((e) => e.text)).toEqual(["flag ignored"]);
   });

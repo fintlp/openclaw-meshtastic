@@ -51,7 +51,7 @@ export const meshtasticChannelConfigUiHints = {
   },
   groupLog: {
     label: "Meshtastic Group Log Limits",
-    help: "Digest log limits. retentionHours (default 72) drops older entries; maxBytes (default 5242880, 5 MiB) drops the oldest entries when the file grows past it. The log keeps full message text on disk, readable by the gateway user only. respectOkToMqtt (default true) logs a text on a default-key channel only when its sender set OK to MQTT; channels with your own key are always logged. ownNodes lists node ids that are always logged, e.g. your own handhelds.",
+    help: "Digest log limits. retentionHours (default 72) drops older entries; maxBytes (default 5242880, 5 MiB) drops the oldest entries when the file grows past it. The log keeps full message text on disk, readable by the gateway user only. respectOkToMqtt (default false) set to true logs a text on a default-key channel only when its sender set OK to MQTT; channels with your own key are always logged. ownNodes lists node ids that are then always logged, e.g. your own handhelds.",
   },
   textChunkLimit: {
     label: "Meshtastic Text Chunk Limit",

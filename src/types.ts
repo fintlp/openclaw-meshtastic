@@ -87,9 +87,9 @@ export type MeshtasticAccountConfig = {
     retentionHours?: number;
     /** Keep the file at most this many bytes by dropping the oldest entries (default 5242880). */
     maxBytes?: number;
-    /** On public-key channels, log a text only when its sender set OK to MQTT (default true). */
+    /** On public-key channels, log a text only when its sender set OK to MQTT (default false). */
     respectOkToMqtt?: boolean;
-    /** Node ids that are always logged regardless of OK to MQTT, e.g. your own handhelds. */
+    /** With respectOkToMqtt on: node ids that are always logged, e.g. your own handhelds. */
     ownNodes?: Array<string | number>;
   };
   groups?: Record<string, MeshtasticGroupConfig>;

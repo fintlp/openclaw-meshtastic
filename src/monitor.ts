@@ -466,9 +466,9 @@ export function monitorMeshtasticProvider(
     const groupDigestHook = (admitted: MeshtasticInboundMessage) => {
       try {
         const packetId = Number(admitted.messageId);
-        // Sender consent (groupLog.respectOkToMqtt, default on): on public-key
-        // channels, a text is logged only when its sender set OK to MQTT,
-        // because the agent that reads the log sends it to a model provider.
+        // Sender consent (groupLog.respectOkToMqtt, default off): when on, a text
+        // on a public-key channel is logged only when its sender set OK to
+        // MQTT, because the agent that reads the log sends it to a model provider.
         if (
           !mayLogGroupText({
             policy: okToMqttPolicy,

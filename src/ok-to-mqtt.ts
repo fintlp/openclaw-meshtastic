@@ -11,7 +11,8 @@ import { normalizeMeshtasticAllowlist, formatMeshtasticNodeId } from "./normaliz
  * (meshtastic/firmware src/mqtt/MQTT.cpp, MQTT::onSend).
  *
  * The group log is read by the owner's agent, and that sends the text to a
- * model provider, so the digest honours the same signal by default.
+ * model provider. Operators who want the digest to honour the same signal
+ * turn on groupLog.respectOkToMqtt (default off: every admitted text is logged).
  */
 export const BITFIELD_OK_TO_MQTT_MASK = 0x01;
 
@@ -39,7 +40,7 @@ export function isPublicChannelPsk(rawPsk: Uint8Array | undefined): boolean {
 }
 
 export type OkToMqttPolicy = {
-  /** Honour the sender's OK-to-MQTT bit on public-key channels (default true). */
+  /** Honour the sender's OK-to-MQTT bit on public-key channels (default false). */
   respect: boolean;
   /** Node ids (canonical "!xxxxxxxx") that are always logged, e.g. the owner's own handhelds. */
   ownNodes: Set<string>;
@@ -50,7 +51,7 @@ export function resolveOkToMqttPolicy(config?: {
   ownNodes?: Array<string | number>;
 }): OkToMqttPolicy {
   return {
-    respect: config?.respectOkToMqtt ?? true,
+    respect: config?.respectOkToMqtt ?? false,
     ownNodes: new Set(normalizeMeshtasticAllowlist(config?.ownNodes)),
   };
 }
