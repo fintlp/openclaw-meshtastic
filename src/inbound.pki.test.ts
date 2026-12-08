@@ -243,6 +243,38 @@ describe("inbound PKI sender identity (issue #7)", () => {
     expect(identityEntries(capture)[0]?.payload).toEqual({ grade: "psk-grade" });
   });
 
+  it("#90: a signed annotation rides structured context as signed on the live path", async () => {
+    const capture: { ctxPayload?: Record<string, unknown> } = {};
+    const inboundRun = installDispatchRuntime(capture);
+    await handleMeshtasticInbound({
+      message: createMessage({ grade: "signed", keyFp: "001122334455", keySha256: "ab".repeat(32) }),
+      account: createAccount(),
+      config: { channels: { meshtastic: { host: "192.0.2.10" } } } as CoreConfig,
+      runtime: createRuntimeEnv(),
+      sendReply: vi.fn(async () => undefined),
+    });
+    expect(inboundRun).toHaveBeenCalled();
+    // keySha256 is replay evidence, never shown to the agent.
+    expect(identityEntries(capture)[0]?.payload).toEqual({ grade: "signed", keyFp: "001122334455" });
+  });
+
+  it("#90: a replayed signed annotation whose key is no longer pinned is shown as psk-grade", async () => {
+    const capture: { ctxPayload?: Record<string, unknown> } = {};
+    const inboundRun = installDispatchRuntime(capture);
+    await handleMeshtasticInbound({
+      message: createMessage({ grade: "signed", keyFp: "001122334455", keySha256: "ab".repeat(32) }),
+      account: createAccount(),
+      config: { channels: { meshtastic: { host: "192.0.2.10" } } } as CoreConfig,
+      runtime: createRuntimeEnv(),
+      sendReply: vi.fn(async () => undefined),
+      replayOf: 7,
+    });
+    expect(inboundRun).toHaveBeenCalled();
+    const payload = identityEntries(capture)[0]?.payload;
+    expect(payload?.grade).toBe("psk-grade");
+    expect(payload?.detail).toContain("no longer matches");
+  });
+
   it("a message without identity annotation gets no structured entry (legacy callers)", async () => {
     const capture: { ctxPayload?: Record<string, unknown> } = {};
     const inboundRun = installDispatchRuntime(capture);

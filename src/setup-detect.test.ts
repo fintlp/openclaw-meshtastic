@@ -56,10 +56,10 @@ describe("diagnoseProbeFailure", () => {
     const diagnosis = diagnoseProbeFailure({
       transport: "http",
       host: "node.local",
-      port: 4433,
-      error: "connect ECONNREFUSED node.local:4433",
+      port: 80,
+      error: "connect ECONNREFUSED node.local:80",
     });
-    expect(diagnosis.hints.join(" ")).toMatch(/HTTP API \(port 4433\) is OFF by default/i);
+    expect(diagnosis.hints.join(" ")).toMatch(/HTTP API runs on port 80 \(443 for HTTPS\)/i);
   });
 
   it("maps timeouts to network path problems", () => {
@@ -105,7 +105,8 @@ describe("diagnoseProbeFailure", () => {
       error: "wrong version number (SSL routines)",
     });
     expect(diagnosis.summary).toMatch(/TLS handshake failed/);
-    expect(diagnosis.suggestPort).toBe(4433);
+    expect(diagnosis.suggestPort).toBe(80);
+    expect(diagnosis.hints.join(" ")).toMatch(/self-signed/);
   });
 
   it("falls back to generic guidance for unknown errors", () => {
