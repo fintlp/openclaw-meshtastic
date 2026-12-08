@@ -7,6 +7,7 @@ import {
   SessionSendRateLimitExceededError,
 } from "./session-rate-limit.js";
 import type { CoreConfig } from "./types.js";
+import { rawSendVia } from "./test-fixtures/raw-dm.js";
 
 const { connectMock, getMock } = vi.hoisted(() => ({ connectMock: vi.fn(), getMock: vi.fn() }));
 vi.mock("./device-client.js", async (importOriginal) => {
@@ -30,7 +31,7 @@ describe("meshtasticPlugin attachedResults sendText", () => {
 
   it("forwards the producing session key to the low-level guard", async () => {
     const sendText = vi.fn(async () => 42);
-    getMock.mockReturnValue({ accountId: "default", myNodeNum: 123, device: { sendText } });
+    getMock.mockReturnValue({ accountId: "default", myNodeNum: 123, device: { sendText, sendRaw: rawSendVia(sendText) } });
     const cfg = {
       channels: {
         meshtastic: {
