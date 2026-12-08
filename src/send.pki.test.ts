@@ -2,7 +2,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { airtimeUsedMs, clearAirtimeState, resolveAirtimeBudget } from "./airtime.js";
+import { resolveAccountAirtime } from "./airtime-limits.js";
 import { clearOutboundEchoCache } from "./echo-dedupe.js";
+import { meshtasticPacketMs } from "./lora-radio.js";
 import {
   meshtasticKeyFingerprint,
   observeNodeKey,
@@ -78,6 +81,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
   clearOutboundEchoCache();
   clearSendRateLimitState();
+  clearAirtimeState();
   vi.clearAllMocks();
   vi.restoreAllMocks();
 });
@@ -406,6 +410,50 @@ describe("sendMessageMeshtastic DM path (issue #91)", () => {
       sendMessageMeshtastic("!00000002", "hello", { cfg: createConfig() }),
     ).rejects.toThrow(/Routing_Error\.RATE_LIMIT_EXCEEDED/);
     expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe("airtime accounting on the PKI DM path", () => {
+  it("charges the airtime budget per DM part exactly as computed from the chunks", async () => {
+    clearAirtimeState();
+    const { sendRaw } = fakeHandle(async (_b, id) => id!);
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const cfg = createConfig();
+    const text = "word ".repeat(60).trim(); // 2 parts at the 200-byte default
+    await sendMessageMeshtastic("!00000002", text, { cfg });
+    expect(sendRaw).toHaveBeenCalledTimes(2);
+
+    const { radio } = resolveAccountAirtime(ACCT, undefined);
+    const expected = sendRaw.mock.calls
+      .map((call) => decodeToRadioDm(call[0]).text)
+      .reduce((sum, part) => sum + meshtasticPacketMs(Buffer.byteLength(part, "utf8"), radio), 0);
+    expect(airtimeUsedMs(ACCT, resolveAirtimeBudget(undefined))).toBeCloseTo(expected, 0); // the store rounds each charge to 0.1 ms
+  });
+
+  it("refuses a DM whole when the airtime budget is spent, before sendRaw", async () => {
+    clearAirtimeState();
+    const { sendRaw } = fakeHandle(async (_b, id) => id!);
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const cfg = createConfig({
+      airtimeBudget: { dutyCyclePercent: 0.1, windowMs: 600_000 },
+      sendRateLimit: { maxSends: 100 },
+    });
+    await sendMessageMeshtastic("!00000002", "hi", { cfg });
+    await expect(sendMessageMeshtastic("!00000002", "again", { cfg })).rejects.toThrow(
+      /airtime budget reached/,
+    );
+    expect(sendRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it("charges no airtime for a DM refused locally for old firmware", async () => {
+    clearAirtimeState();
+    fakeHandle(async (_b, id) => id!, { firmwareVersion: "2.4.3" });
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await expect(
+      sendMessageMeshtastic("!00000002", "hello", { cfg: createConfig() }),
+    ).rejects.toThrow(/needs 2\.5 or newer/);
+    expect(airtimeUsedMs(ACCT, resolveAirtimeBudget(undefined))).toBe(0);
   });
 });
 

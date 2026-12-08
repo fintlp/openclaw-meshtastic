@@ -89,7 +89,9 @@ describe("Meshtastic low-level per-session flood guard (#5)", () => {
     expect(on).not.toHaveBeenCalled();
     expect(registerHook).not.toHaveBeenCalled();
     expect(telegram).toEqual({ allowProviderPreview: true });
-  });
+    // entry.register loads the host SDK and builds the channel config schema
+    // synchronously: about 2.3 s alone (main too), over 5 s under parallel CI load.
+  }, 20_000);
 
   it("refuses a real same-session Promise.all burst before device I/O with typed errors and safe logs", async () => {
     const cfg = config();

@@ -75,14 +75,14 @@ Enable plaintext excerpts only when you need short-lived debugging and trust log
 | `transport` | Package | Typical use |
 | ----------- | ------- | ----------- |
 | `tcp` (default) | `@meshtastic/transport-node` | Native protobuf TCP on port **4403** (firmware Wi‑Fi, or [go-meshtastic-serial2tcp](https://github.com/skrashevich/go-meshtastic-serial2tcp)) |
-| `http` | `@meshtastic/transport-http` | Node firmware HTTP API on port **4433** |
+| `http` | `@meshtastic/transport-http` | Node firmware web server on port **80** (443 with `tls: true`). Not yet tested on a live node |
 | `serial` | `@meshtastic/transport-node-serial` | USB serial on the Gateway host (`/dev/ttyUSB0`, etc.) |
 
 All modes use `@meshtastic/core` `MeshDevice` with the shared Meshtastic protobuf definitions.
 
 ### HTTP (`transport: "http"`)
 
-Enable the HTTP API on your Meshtastic node (default port **4433**). Packets arrive pre-decrypted.
+The firmware starts its web server on ESP32 boards once WiFi is connected (port **80**, and **443** for HTTPS with `tls: true`). There is no separate setting to enable it. The plugin's built-in default HTTP port is 4433, which stock firmware does not listen on, so set `port` explicitly. The node decrypts packets before they reach the plugin, as on TCP. The web server has no login, so the network advice in the README section "Network exposure" applies to it too.
 
 ```json5
 {
@@ -91,7 +91,7 @@ Enable the HTTP API on your Meshtastic node (default port **4433**). Packets arr
       enabled: true,
       transport: "http",
       host: "192.168.1.10",
-      port: 4433,
+      port: 80,
       tls: false,
     },
   },
@@ -524,7 +524,7 @@ receive a channel, add it on the node (same name and PSK as the other nodes use)
 
 ### HTTP vs TCP
 
-- **HTTP** (`4433`): request/response API wrapping protobuf (`/api/v1/fromradio`, `/api/v1/toradio`). The node decrypts.
+- **HTTP** (port 80, or 443 with `tls`): request/response API wrapping protobuf (`/api/v1/fromradio`, `/api/v1/toradio`). The node decrypts.
 - **TCP** (`4403`): continuous protobuf stream — same as Meshtastic Python `TCPInterface`. The node decrypts, as with HTTP.
 
 This plugin supports both via official transports; you are not limited to a single HTTP wrapper.
@@ -535,7 +535,7 @@ This plugin supports both via official transports; you are not limited to a sing
 | ---------------- | -------- | ------------- | -------------------------------------- |
 | `transport`      | string   | `"tcp"`       | `http`, `tcp`, or `serial`             |
 | `host`           | string   | required*     | Host for http/tcp                      |
-| `port`           | number   | transport dep.| 4433 (http) or 4403 (tcp)              |
+| `port`           | number   | transport dep.| 4403 (tcp). For http the built-in default is 4433; stock firmware serves 80, or 443 with `tls`, so set it |
 | `tls`            | boolean  | `false`       | HTTPS for `transport=http` only        |
 | `serialPath`     | string   | required*     | Device path for `transport=serial`     |
 | `baudRate`       | number   | `115200`      | Serial baud rate (9600–921600)         |
@@ -553,6 +553,7 @@ This plugin supports both via official transports; you are not limited to a sing
 | `groupPolicy`    | string   | `"disabled"`  | Broadcast access policy                |
 | `groupMonitorMode` | string | `"digest"` | `digest` writes admitted channel messages to the group log; `session` routes them to agent sessions |
 | `groupLog` | object | `{ retentionHours: 72, maxBytes: 5242880, respectOkToMqtt: false, ownNodes: [] }` | Group log settings: `retentionHours` 1 to 8760, `maxBytes` 65536 to 104857600, `respectOkToMqtt: true` skips default-key channel texts whose sender did not set OK to MQTT, `ownNodes` are always logged |
+| `inboundTurnBudget` | object | on, follows the send limits: 10 per sender, 26 per account / 10 min on LongFast | Caps admitted agent turns. Default derived from `sessionSendRateLimit` (per sender) and the effective `sendRateLimit` (per account, follows `airtimeBudget`); `perSender`, `perAccount` and `windowMs` can only tighten it. Excess is dropped before routing with one log line per sender and window. Replays are not charged. |
 | `groupAllowFrom` | array    | `[]`          | Allowed broadcast senders (empty + allowlist = nobody admitted, fail-closed) |
 | `groups`         | object   | `{}`          | Per-channel policy (`channel:0`, etc.) |
 | `groups.<id>.tools` | object | —             | Group-wide tool baseline (`allow`, `alsoAllow`, `deny`) |
@@ -562,6 +563,8 @@ This plugin supports both via official transports; you are not limited to a sing
 | `historyLimit`   | integer  | —             | Group history limit                    |
 | `dmHistoryLimit` | integer  | —             | DM history limit                       |
 | `contextVisibility` | string | `"all"`      | `all`, `allowlist`, or `allowlist_quote` |
+| `airtimeBudget` | object | on, 9% of 1 h | Caps the bot's LoRa time on air: `enabled`, `dutyCyclePercent` (default 9, EU868 allows 10% for all node traffic), `windowMs` (default 3600000, min 60000). Time on air from the node's reported preset (LongFast until reported). Persisted across restarts. A message over budget is refused whole with a retry hint. Measured guards from the node's own telemetry (under 5 min old): `nodeCeilingPercent` (default 10, node's TX share of the last hour incl. this message) and `busyChannelPercent` (default 25, 0 = off) |
+| `sendRateLimit` | object | DM: derived from `airtimeBudget` (26 / 10 min on LongFast, 20 with it off); group: 3 / 10 min | Account packet guard: `enabled`, `maxSends` (explicit value replaces the derived one), `groupMaxSends`, `windowMs` |
 | `textChunkLimit` | number   | `200`         | Outbound chunk size in UTF-8 **bytes** (capped at 221, the radio payload limit) |
 | `chunkNumbering` | boolean  | `false`       | Prefix each part of a multi-part reply with `[n/N] `. Costs 6+ bytes per part, counted against `textChunkLimit` |
 | `blockStreaming` | boolean  | —             | Enable streaming block output          |

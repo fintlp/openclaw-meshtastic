@@ -347,6 +347,94 @@ describe("meshtastic inbound behavior", () => {
     expect(inboundRun).toHaveBeenCalled();
   });
 
+  it("inbound turn budget: drops turns past perSender with one log line, before dispatch", async () => {
+    const inboundRun = vi.fn(async () => ({ dispatched: true }));
+    installDispatchRuntime(inboundRun);
+    const runtime = createRuntimeEnv();
+    const sendReply = vi.fn(async () => undefined);
+    const account = createAccount({
+      config: {
+        dmPolicy: "pairing",
+        groupPolicy: "allowlist",
+        channels: [0],
+        groupAllowFrom: ["!00000002"],
+        groups: { "channel:0": { requireMention: false } },
+        inboundTurnBudget: { perSender: 2, perAccount: 10 },
+      },
+    });
+    for (let i = 0; i < 4; i++) {
+      await handleMeshtasticInbound({
+        message: createMessage({ isGroup: true, target: "channel:0", text: "hello mesh", messageId: String(100 + i) }),
+        account,
+        config: { channels: { meshtastic: { host: "192.168.1.10" } } } as CoreConfig,
+        runtime,
+        sendReply,
+      });
+    }
+    expect(inboundRun).toHaveBeenCalledTimes(2);
+    expect(sendReply).not.toHaveBeenCalled();
+    const budgetLines = (runtime.log as ReturnType<typeof vi.fn>).mock.calls
+      .map((c) => String(c[0]))
+      .filter((line) => line.includes("drop inbound turn (sender budget)"));
+    expect(budgetLines).toHaveLength(1);
+  });
+
+  it("inbound turn budget: by default follows the session send limit (10 turns per sender)", async () => {
+    const inboundRun = vi.fn(async () => ({ dispatched: true }));
+    installDispatchRuntime(inboundRun);
+    const runtime = createRuntimeEnv();
+    const sendReply = vi.fn(async () => undefined);
+    const account = createAccount({
+      config: {
+        dmPolicy: "pairing",
+        groupPolicy: "allowlist",
+        channels: [0],
+        groupAllowFrom: ["!00000002"],
+        groups: { "channel:0": { requireMention: false } }
+      },
+    });
+    for (let i = 0; i < 12; i++) {
+      await handleMeshtasticInbound({
+        message: createMessage({ isGroup: true, target: "channel:0", text: "hello mesh", messageId: String(300 + i) }),
+        account,
+        config: { channels: { meshtastic: { host: "192.168.1.10" } } } as CoreConfig,
+        runtime,
+        sendReply,
+      });
+    }
+    expect(inboundRun).toHaveBeenCalledTimes(10);
+    expect(sendReply).not.toHaveBeenCalled();
+    const budgetLines = (runtime.log as ReturnType<typeof vi.fn>).mock.calls
+      .map((c) => String(c[0]))
+      .filter((line) => line.includes("drop inbound turn (sender budget)"));
+    expect(budgetLines).toHaveLength(1);
+  });
+
+  it("inbound turn budget: enabled false lets every admitted turn through", async () => {
+    const inboundRun = vi.fn(async () => ({ dispatched: true }));
+    installDispatchRuntime(inboundRun);
+    const account = createAccount({
+      config: {
+        dmPolicy: "pairing",
+        groupPolicy: "allowlist",
+        channels: [0],
+        groupAllowFrom: ["!00000002"],
+        groups: { "channel:0": { requireMention: false } },
+        inboundTurnBudget: { enabled: false, perSender: 1 },
+      },
+    });
+    for (let i = 0; i < 3; i++) {
+      await handleMeshtasticInbound({
+        message: createMessage({ isGroup: true, target: "channel:0", text: "hello mesh", messageId: String(200 + i) }),
+        account,
+        config: { channels: { meshtastic: { host: "192.168.1.10" } } } as CoreConfig,
+        runtime: createRuntimeEnv(),
+        sendReply: vi.fn(async () => undefined),
+      });
+    }
+    expect(inboundRun).toHaveBeenCalledTimes(3);
+  });
+
   it("digest hook: an admitted channel message goes to the hook and never to a session", async () => {
     const inboundRun = vi.fn(async () => ({ dispatched: true }));
     installDispatchRuntime(inboundRun);
