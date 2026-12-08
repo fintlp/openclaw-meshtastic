@@ -148,15 +148,19 @@ airtime rationale.
 
 A DM that did not arrive PKI-encrypted was protected only by a channel key
 that every channel member shares, and its sender number is not proven. With
-`weakDmHold: "hold"` (the default) such a DM is held in gateway memory for 24
-hours instead of reaching the agent. The owner is told in the main session
+`weakDmHold: "hold"` (the default) such a DM is held for at most 36 hours
+(less when `groupLog.retentionHours` is shorter) instead of reaching the
+agent. Held DMs are stored in `~/.openclaw/state/meshtastic-held-dms.json`
+(mode 0600, atomic writes) so they survive a restart. That file contains
+untrusted mesh text: an entry is removed when it is approved, denied or
+expires, the file is deleted when empty, and entries that do not parse or
+whose sender does not match are ignored on load. The owner is told in the main session
 with the node id, the identity grade and a short code, never the message text
 or the node name (both are sender-controlled). Only an owner listed in
 `commands.ownerAllowFrom`, on a non-mesh channel, can release that one message
 (`/meshtastic_approve <code>`) or discard it (`/meshtastic_deny <code>`). A
 released message passes the identity gate, the access policy and the budgets
-again. Holds are capped at 3 per sender and 10 per account, and a restart
-drops them (fail closed).
+again. Holds are capped at 3 per sender and 10 per account.
 
 ### Data at rest
 

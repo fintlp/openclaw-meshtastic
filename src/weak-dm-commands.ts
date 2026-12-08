@@ -80,8 +80,21 @@ export function isWeakDmApprover(ctx: CommandContext): boolean {
   return false;
 }
 
-const REFUSED =
-  "Only the owner can do this, from a non-mesh channel listed in commands.ownerAllowFrom.";
+/**
+ * The refusal tells an authorized sender on a non-mesh channel which id to
+ * add to commands.ownerAllowFrom, so the owner can finish the setup. A mesh
+ * sender gets no hint.
+ */
+export function weakDmRefusal(ctx: CommandContext): string {
+  const base = "Only the owner can do this, from a non-mesh channel listed in commands.ownerAllowFrom.";
+  const channel = norm(ctx.channelId ?? ctx.channel ?? "");
+  const id = typeof ctx.senderId === "string" ? norm(ctx.senderId) : "";
+  if (!ctx.isAuthorizedSender || !channel || MESH_CHANNELS.has(channel) || MESH_CHANNELS.has(norm(ctx.channel ?? "")) || !id) {
+    return base;
+  }
+  const entry = id.startsWith(`${channel}:`) ? id : `${channel}:${id}`;
+  return `${base} If you are the owner, add "${entry}" to commands.ownerAllowFrom (see the plugin README, "Owner id for held DMs").`;
+}
 
 function listText(): string {
   const items = listHeldWeakDms();
@@ -97,7 +110,7 @@ function listText(): string {
 
 export async function handleWeakDmApprove(ctx: CommandContext): Promise<CommandResult> {
   if (!isWeakDmApprover(ctx)) {
-    return { text: REFUSED };
+    return { text: weakDmRefusal(ctx) };
   }
   const code = normalizeWeakDmCode(ctx.args);
   if (!code) {
@@ -124,7 +137,7 @@ export async function handleWeakDmApprove(ctx: CommandContext): Promise<CommandR
 
 export async function handleWeakDmDeny(ctx: CommandContext): Promise<CommandResult> {
   if (!isWeakDmApprover(ctx)) {
-    return { text: REFUSED };
+    return { text: weakDmRefusal(ctx) };
   }
   const code = normalizeWeakDmCode(ctx.args);
   if (!code) {

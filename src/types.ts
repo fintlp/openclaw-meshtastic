@@ -153,7 +153,8 @@ export type MeshtasticAccountConfig = {
   dmIdentity?: "known-keys" | "strict" | "off";
   /**
    * Weak-encryption DM hold. "hold" (default): a DM that did not arrive
-   * PKI-encrypted is not given to the agent. It is held in memory for 24 h,
+   * PKI-encrypted is not given to the agent. It is held for up to 36 h
+   * (persisted, mode 0600),
    * the owner is told in the main session without the message text, and only
    * the owner's /meshtastic_approve <code> (from a non-mesh channel) releases
    * that one message. "off": such DMs go to the agent as before.

@@ -194,6 +194,25 @@ is phase 2, tracked as issue #7.
   `groupTransmit: false` (default), and receive-only channel defaults bound what a
   forged message can achieve.
 
+
+### Held weak-encryption DMs
+
+With `weakDmHold: "hold"` (the default) a DM that did not arrive PKI-encrypted is held instead of reaching the agent, and the owner is told in the main session with the node id and a code. The message text and node name never go into that notice.
+
+- `/meshtastic_approve <code>` releases that one message. It then passes the identity gate, the access policy and the turn budget again.
+- `/meshtastic_deny <code>` discards it.
+- Either command without a code lists what is held.
+
+The commands accept only an owner on a non-mesh channel, taken from `commands.ownerAllowFrom` (`channel:id` entries such as `whatsapp:+436641234567`). If you are not listed yet, the command reply names the entry to add. Check the list before you change it, because `config set` replaces it:
+
+```bash
+openclaw config get commands.ownerAllowFrom
+openclaw config set commands.ownerAllowFrom '["whatsapp:+436641234567"]'
+openclaw gateway restart
+```
+
+Held DMs live in `~/.openclaw/state/meshtastic-held-dms.json` (mode 0600) for at most 36 hours, or `groupLog.retentionHours` if that is shorter. The file contains untrusted mesh text. It survives restarts, an entry leaves it when approved, denied or expired, and the file is deleted when empty. Limits: 3 held DMs per sender, 10 per account.
+
 ## Environment variables (default account)
 
 | Variable | Description |

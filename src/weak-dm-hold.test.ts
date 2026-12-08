@@ -1,3 +1,6 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResolvedMeshtasticAccount } from "./accounts.js";
 import { handleMeshtasticInbound } from "./inbound.js";
@@ -6,10 +9,14 @@ import { clearMeshtasticRuntime, setMeshtasticRuntime } from "./runtime.js";
 import type { CoreConfig, MeshtasticInboundMessage, MeshtasticSenderIdentity } from "./types.js";
 import {
   formatWeakDmAlert,
+  getWeakDmHoldPath,
   holdWeakDm,
   listHeldWeakDms,
   registerWeakDmReleaser,
   resetWeakDmHoldForTests,
+  resolveWeakDmHoldTtlMs,
+  setWeakDmHoldPersistDirForTests,
+  takeHeldWeakDm,
   WEAK_DM_HOLD_MAX_PER_ACCOUNT,
   WEAK_DM_HOLD_MAX_PER_SENDER,
   WEAK_DM_HOLD_TTL_MS,
@@ -332,6 +339,13 @@ describe("owner approve and deny", () => {
     expect(isWeakDmApprover(ownerCtx({ channel: "meshtastic", senderIsOwner: true }))).toBe(false);
   });
 
+  it("tells an authorized non-owner which id to add, and a mesh sender nothing", async () => {
+    const other = await handleWeakDmApprove(ownerCtx({ senderId: "+4300000000" }));
+    expect(other.text).toContain('add "whatsapp:+4300000000" to commands.ownerAllowFrom');
+    const mesh = await handleWeakDmApprove(ownerCtx({ channel: "meshtastic", senderId: "!00000005" }));
+    expect(mesh.text).not.toContain("add ");
+  });
+
   it("approve releases exactly that one message once", async () => {
     const code = holdOne();
     const release = vi.fn(async () => undefined);
@@ -377,5 +391,93 @@ describe("owner approve and deny", () => {
     const res = await handleWeakDmApprove(ownerCtx({ args: code }));
     expect(res.text).toContain("not running");
     expect(listHeldWeakDms()).toHaveLength(0);
+  });
+});
+
+describe("hold file", () => {
+  const msg: MeshtasticInboundMessage = {
+    messageId: "9",
+    target: "!00000002",
+    senderNodeNum: 2,
+    senderId: "!00000002",
+    text: SECRET_TEXT,
+    timestamp: 0,
+    isGroup: false,
+    meshChannel: 0,
+    senderIdentity: { grade: "psk-grade" },
+  };
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "mt-held-"));
+    setWeakDmHoldPersistDirForTests(dir);
+  });
+
+  afterEach(() => {
+    setWeakDmHoldPersistDirForTests(undefined);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("survives a restart, with mode 0600", () => {
+    const r = holdWeakDm({ accountId: "default", message: msg, grade: "psk-grade" });
+    expect(r.status).toBe("held");
+    const path = getWeakDmHoldPath();
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    // Simulate a restart: memory gone, file stays.
+    resetWeakDmHoldForTests();
+    setWeakDmHoldPersistDirForTests(dir);
+    const after = listHeldWeakDms();
+    expect(after).toHaveLength(1);
+    expect(after[0]!.message.text).toBe(SECRET_TEXT);
+    expect(after[0]!.message.senderIdentity).toEqual({ grade: "psk-grade" });
+  });
+
+  it("removes the entry from the file when approved or denied, and the file when empty", () => {
+    const r = holdWeakDm({ accountId: "default", message: msg, grade: "psk-grade" });
+    if (r.status !== "held") throw new Error("not held");
+    expect(takeHeldWeakDm(r.entry.code)).toBeDefined();
+    expect(existsSync(getWeakDmHoldPath())).toBe(false);
+  });
+
+  it("purges expired entries on load and never keeps more than 36 hours", () => {
+    holdWeakDm({ accountId: "default", message: msg, grade: "psk-grade", now: 0, ttlMs: 10 * WEAK_DM_HOLD_TTL_MS });
+    const raw = JSON.parse(readFileSync(getWeakDmHoldPath(), "utf8")) as { entries: Array<{ expiresAt: number }> };
+    expect(raw.entries[0]!.expiresAt).toBe(WEAK_DM_HOLD_TTL_MS);
+    resetWeakDmHoldForTests();
+    setWeakDmHoldPersistDirForTests(dir);
+    expect(listHeldWeakDms(WEAK_DM_HOLD_TTL_MS)).toHaveLength(0);
+    expect(existsSync(getWeakDmHoldPath())).toBe(false);
+  });
+
+  it("ignores malformed or tampered entries", () => {
+    writeFileSync(
+      getWeakDmHoldPath(),
+      JSON.stringify({
+        version: 1,
+        entries: [
+          { code: "x" },
+          {
+            code: "ABCDEF", accountId: "default", senderId: "!00000002", senderNodeNum: 2, messageId: "1",
+            grade: "psk-grade", heldAt: Date.now(), expiresAt: Date.now() + 1000,
+            message: { ...msg, isGroup: true },
+          },
+          {
+            code: "ABCDEG", accountId: "default", senderId: "!00000002", senderNodeNum: 2, messageId: "1",
+            grade: "psk-grade", heldAt: Date.now(), expiresAt: Date.now() + 1000,
+            message: { ...msg, senderNodeNum: 3 },
+          },
+        ],
+      }),
+    );
+    resetWeakDmHoldForTests();
+    setWeakDmHoldPersistDirForTests(dir);
+    expect(listHeldWeakDms()).toHaveLength(0);
+  });
+
+  it("the hold window follows a shorter group log retention", () => {
+    expect(resolveWeakDmHoldTtlMs(undefined)).toBe(WEAK_DM_HOLD_TTL_MS);
+    expect(resolveWeakDmHoldTtlMs(72)).toBe(WEAK_DM_HOLD_TTL_MS);
+    expect(resolveWeakDmHoldTtlMs(12)).toBe(12 * 3_600_000);
+    expect(resolveWeakDmHoldTtlMs(0)).toBe(3_600_000);
   });
 });

@@ -91,7 +91,7 @@ export const meshtasticChannelConfigUiHints = {
   },
   weakDmHold: {
     label: "Weak-Encryption DM Hold",
-    help: "hold (default): a DM that did not arrive PKI-encrypted is not given to the agent. It is held for 24 h, the owner is told in the main session without the text, and only /meshtastic_approve <code> from the owner on a non-mesh channel releases that one message (/meshtastic_deny discards it). Held DMs are lost on a gateway restart. off: such DMs go to the agent as before.",
+    help: "hold (default): a DM that did not arrive PKI-encrypted is not given to the agent. It is held for up to 36 h (kept in ~/.openclaw/state/meshtastic-held-dms.json, mode 0600), the owner is told in the main session without the text, and only /meshtastic_approve <code> from the owner on a non-mesh channel releases that one message (/meshtastic_deny discards it). The owner must be listed in commands.ownerAllowFrom (for example whatsapp:+43...). off: such DMs go to the agent as before.",
   },
   pairingIdentity: {
     label: "Pairing Identity",

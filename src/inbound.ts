@@ -54,6 +54,7 @@ import {
   holdWeakDm,
   isWeakDmGrade,
   resolveWeakDmHoldMode,
+  resolveWeakDmHoldTtlMs,
 } from "./weak-dm-hold.js";
 import { notifyOwnerInMainSession } from "./weak-dm-notify.js";
 import { getMeshtasticRuntime } from "./runtime.js";
@@ -131,7 +132,12 @@ async function holdAndNotify(params: {
 }): Promise<void> {
   const { message, account, runtime } = params;
   try {
-    const result = holdWeakDm({ accountId: account.accountId, message, grade: params.grade });
+    const result = holdWeakDm({
+      accountId: account.accountId,
+      message,
+      grade: params.grade,
+      ttlMs: resolveWeakDmHoldTtlMs(account.config.groupLog?.retentionHours),
+    });
     if (result.status === "duplicate") {
       runtime.log?.(
         `meshtastic: weak-encryption DM from ${message.senderId} already held (packet ${message.messageId})`,
