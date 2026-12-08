@@ -75,14 +75,14 @@ Enable plaintext excerpts only when you need short-lived debugging and trust log
 | `transport` | Package | Typical use |
 | ----------- | ------- | ----------- |
 | `tcp` (default) | `@meshtastic/transport-node` | Native protobuf TCP on port **4403** (firmware Wi‑Fi, or [go-meshtastic-serial2tcp](https://github.com/skrashevich/go-meshtastic-serial2tcp)) |
-| `http` | `@meshtastic/transport-http` | Node firmware web server API on port **80** (HTTPS 443, self-signed) |
+| `http` | `@meshtastic/transport-http` | Node firmware web server API on port **80** (HTTPS 443, self-signed). Not yet tested on a live node |
 | `serial` | `@meshtastic/transport-node-serial` | USB serial on the Gateway host (`/dev/ttyUSB0`, etc.) |
 
 All modes use `@meshtastic/core` `MeshDevice` with the shared Meshtastic protobuf definitions.
 
 ### HTTP (`transport: "http"`)
 
-ESP32 nodes with WiFi serve the API on port **80** (and HTTPS on 443 with a self-signed certificate the gateway does not trust). The firmware does not start the web server when the display mode is COLOR or the build excludes it. Linux `meshtasticd` serves HTTPS on 9443 by default. Packets arrive decrypted by the node.
+ESP32 nodes with WiFi serve the API on port **80** (and HTTPS on 443 with a self-signed certificate the gateway does not trust). The firmware does not start the web server when the display mode is COLOR or the build excludes it. Linux `meshtasticd` serves HTTPS on 9443 by default. Packets arrive decrypted by the node. The web server has no login, so the network advice in the README section "Network exposure" applies to it too.
 
 ```json5
 {
@@ -304,6 +304,26 @@ With the default `commandIdentity: "verified"`, command-shaped group text cannot
 Inbound mesh text messages expose `packet.id`. Outbound replies can pass `replyId` to
 `sendText` so clients show threaded replies when supported.
 
+## Tapbacks (emoji reactions)
+
+A tapback is a text packet with the emoji flag set and a reply id that names the message it reacts to. @meshtastic/core drops the flag before its typed text event, so the plugin reads it from the raw packet. A tapback never starts an agent turn and never sends anything.
+
+Instead, the agent sees it as a note on its next turn, through the host's system events (the same mechanism Telegram reactions use):
+
+```
+Meshtastic reaction: 👍 from !1234abcd on msg 3141592653. A reaction, not a message: no reply is expected.
+```
+
+Rules:
+
+- Same identity gate and access checks as a message. A reaction from a sender who is not admitted (unpaired, not on the allowlist, dropped by group policy) is dropped. It never triggers a pairing challenge.
+- DMs: every admitted reaction is passed on.
+- Groups: only reactions to the agent's own messages are passed on (the host's "own" mode). The plugin remembers the last 500 packet ids it sent per account; that cache is lost on restart.
+- Only a short, pure-emoji payload counts (at most 32 bytes). A packet with the emoji flag but text in the payload is dropped as malformed, and its content is not logged.
+- One gateway log line per reaction, metadata only, for example `meshtastic: reaction from !1234abcd on packet 3141592653 queued for the session (no agent turn)`.
+
+The agent does not send tapbacks yet.
+
 ## Outbound chunking
 
 Mesh text frames are byte-limited on the radio: the Data payload is at most 233 bytes
@@ -511,6 +531,7 @@ This plugin supports both via official transports; you are not limited to a sing
 | `groupPolicy`    | string   | `"disabled"`  | Broadcast access policy                |
 | `groupMonitorMode` | string | `"digest"` | `digest` writes admitted channel messages to the group log; `session` routes them to agent sessions |
 | `groupLog` | object | `{ retentionHours: 72, maxBytes: 5242880, respectOkToMqtt: false, ownNodes: [] }` | Group log settings: `retentionHours` 1 to 8760, `maxBytes` 65536 to 104857600, `respectOkToMqtt: true` skips default-key channel texts whose sender did not set OK to MQTT, `ownNodes` are always logged |
+| `inboundTurnBudget` | object | on, follows the send limits: 10 per sender, 26 per account / 10 min on LongFast | Caps admitted agent turns. Default derived from `sessionSendRateLimit` (per sender) and the effective `sendRateLimit` (per account, follows `airtimeBudget`); `perSender`, `perAccount` and `windowMs` can only tighten it. Excess is dropped before routing with one log line per sender and window. Replays are not charged. |
 | `groupAllowFrom` | array    | `[]`          | Allowed broadcast senders (empty + allowlist = nobody admitted, fail-closed) |
 | `groups`         | object   | `{}`          | Per-channel policy (`channel:0`, etc.) |
 | `groups.<id>.tools` | object | —             | Group-wide tool baseline (`allow`, `alsoAllow`, `deny`) |
@@ -520,6 +541,8 @@ This plugin supports both via official transports; you are not limited to a sing
 | `historyLimit`   | integer  | —             | Group history limit                    |
 | `dmHistoryLimit` | integer  | —             | DM history limit                       |
 | `contextVisibility` | string | `"all"`      | `all`, `allowlist`, or `allowlist_quote` |
+| `airtimeBudget` | object | on, 9% of 1 h | Caps the bot's LoRa time on air: `enabled`, `dutyCyclePercent` (default 9, EU868 allows 10% for all node traffic), `windowMs` (default 3600000, min 60000). Time on air from the node's reported preset (LongFast until reported). Persisted across restarts. A message over budget is refused whole with a retry hint. Measured guards from the node's own telemetry (under 5 min old): `nodeCeilingPercent` (default 10, node's TX share of the last hour incl. this message) and `busyChannelPercent` (default 25, 0 = off) |
+| `sendRateLimit` | object | DM: derived from `airtimeBudget` (26 / 10 min on LongFast, 20 with it off); group: 3 / 10 min | Account packet guard: `enabled`, `maxSends` (explicit value replaces the derived one), `groupMaxSends`, `windowMs` |
 | `textChunkLimit` | number   | `200`         | Outbound chunk size in UTF-8 **bytes** (capped at 221, the radio payload limit) |
 | `chunkNumbering` | boolean  | `false`       | Prefix each part of a multi-part reply with `[n/N] `. Costs 6+ bytes per part, counted against `textChunkLimit` |
 | `blockStreaming` | boolean  | —             | Enable streaming block output          |

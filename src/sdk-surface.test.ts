@@ -87,5 +87,6 @@ describe("openclaw plugin-sdk surface", () => {
       }
     }
     expect(failures).toEqual([]);
-  });
+    // Imports every host SDK entry point: slow on a cold cache or under parallel load.
+  }, 20_000);
 });

@@ -1,3 +1,7 @@
+import { packetsThatFit } from "./airtime.js";
+import { effectiveSendRateLimitConfig, fullPacketMs, resolveAccountAirtime } from "./airtime-limits.js";
+import { resolveSessionSendRateLimitConfig } from "./session-rate-limit.js";
+import { chargeInboundTurn, resolveTurnBudget, type AirtimeTurnLimits } from "./turn-budget.js";
 import {
   createChannelInboundEnvelopeBuilderAsync,
   logInboundDrop,
@@ -20,6 +24,7 @@ import {
   type OutboundReplyPayload,
 } from "openclaw/plugin-sdk/reply-payload";
 import { resolveAgentRoute } from "openclaw/plugin-sdk/routing";
+import { enqueueSystemEvent } from "openclaw/plugin-sdk/system-event-runtime";
 import type { RuntimeEnv } from "openclaw/plugin-sdk/runtime";
 import {
   GROUP_POLICY_BLOCKED_LABEL,
@@ -46,6 +51,8 @@ import {
 } from "./identity-gate.js";
 import { getMeshtasticRuntime } from "./runtime.js";
 import { sendMessageMeshtastic } from "./send.js";
+import { resolveChunkLimitBytes } from "./chunk-limit.js";
+import { formatReactionNote, isOwnSentPacket } from "./tapback.js";
 import type { CoreConfig, MeshtasticInboundMessage } from "./types.js";
 
 const CHANNEL_ID = "meshtastic" as const;
@@ -137,6 +144,43 @@ async function deliverMeshtasticReply(params: {
       params.statusSink?.({ lastOutboundAt: Date.now() });
     },
   });
+}
+
+/**
+ * The airtime budget the inbound turn budget derives from: every answered
+ * turn costs at least one packet, so the per-session send limit caps turns
+ * per sender and the effective account send limit (which follows the airtime
+ * budget) caps turns per account. With the packet limit off and the airtime
+ * budget on, the account cap is the full-size packets that fit the budget.
+ */
+function airtimeTurnLimits(
+  accountId: string,
+  cfg: {
+    sendRateLimit?: unknown;
+    sessionSendRateLimit?: unknown;
+    airtimeBudget?: unknown;
+    textChunkLimit?: number;
+  },
+): AirtimeTurnLimits {
+  const airtime = resolveAccountAirtime(accountId, cfg.airtimeBudget);
+  const chunkLimitBytes = resolveChunkLimitBytes(cfg.textChunkLimit);
+  const account = effectiveSendRateLimitConfig({ sendRateLimit: cfg.sendRateLimit, airtime, chunkLimitBytes });
+  const session = resolveSessionSendRateLimitConfig(
+    cfg.sessionSendRateLimit as Record<string, unknown> | undefined,
+  );
+  let accountLimit: AirtimeTurnLimits["account"];
+  if (account.enabled) {
+    accountLimit = { max: account.maxSends, windowMs: account.windowMs };
+  } else if (airtime.budget.enabled) {
+    accountLimit = {
+      max: packetsThatFit(airtime.budget, airtime.budget.windowMs, fullPacketMs(airtime.radio, chunkLimitBytes)),
+      windowMs: airtime.budget.windowMs,
+    };
+  }
+  return {
+    sender: session.enabled ? { max: session.maxSends, windowMs: session.windowMs } : undefined,
+    account: accountLimit,
+  };
 }
 
 export async function handleMeshtasticInbound(params: {
@@ -331,6 +375,55 @@ export async function handleMeshtasticInbound(params: {
     return;
   }
 
+  // Tapback (#95): a reaction becomes a system event on the routed session,
+  // read by the agent on its next turn. No turn, no reply, no pairing
+  // challenge, no durability row. Same identity gate and access checks as a
+  // message; an unadmitted sender's reaction is dropped.
+  if (message.reaction) {
+    if (access.ingress.admission !== "dispatch") {
+      runtime.log?.(
+        `meshtastic: drop reaction from ${message.senderId} (admission=${access.ingress.admission})`,
+      );
+      return;
+    }
+    const replyId = message.reaction.replyId;
+    if (
+      message.isGroup &&
+      (replyId === undefined || !isOwnSentPacket(account.accountId, replyId))
+    ) {
+      // Group reactions only count when they point at the agent's own
+      // message ("own" mode); others' tapbacks are channel noise.
+      return;
+    }
+    const reactionRoute = resolveAgentRoute({
+      cfg: config as OpenClawConfig,
+      channel: CHANNEL_ID,
+      accountId: account.accountId,
+      peer: {
+        kind: message.isGroup ? "group" : "direct",
+        id: message.isGroup ? message.target : message.senderId,
+      },
+    });
+    const queued = enqueueSystemEvent(
+      formatReactionNote({
+        emoji: message.reaction.emoji,
+        senderId: message.senderId,
+        replyToId: replyId !== undefined ? String(replyId) : undefined,
+        isGroup: message.isGroup,
+        target: message.target,
+      }),
+      {
+        sessionKey: reactionRoute.sessionKey,
+        contextKey: `meshtastic:reaction:${account.accountId}:${message.senderNodeNum}:${message.messageId}`,
+        replace: true,
+      },
+    );
+    runtime.log?.(
+      `meshtastic: reaction from ${message.senderId}${replyId !== undefined ? ` on packet ${replyId}` : ""} ${queued ? "queued for the session" : "not queued"} (no agent turn)`,
+    );
+    return;
+  }
+
   // Durability duplicate probe (#8): persistent dedupe collapses firmware
   // retransmissions and reconnect re-deliveries BEFORE any dispatch work.
   const store = params.durability ?? null;
@@ -466,6 +559,26 @@ export async function handleMeshtasticInbound(params: {
       store.markDispatched(account.accountId, params.replayOf);
     }
     return;
+  }
+
+  // Inbound turn budget (backlog row 9, port of openclaw-meshcore): cap
+  // admitted agent turns per sender and per account. Live traffic only; a
+  // replay was charged when it arrived. Over budget the message is dropped
+  // before routing and durability intake: no turn, no reply, no airtime.
+  if (params.replayOf === undefined) {
+    const budgetDecision = chargeInboundTurn({
+      accountId: account.accountId,
+      senderKey: message.senderId,
+      budget: resolveTurnBudget(account.config.inboundTurnBudget, airtimeTurnLimits(account.accountId, account.config)),
+    });
+    if (!budgetDecision.allowed) {
+      if (budgetDecision.log) {
+        runtime.log?.(
+          `meshtastic: drop inbound turn (${budgetDecision.scope} budget) account=${account.accountId} sender ${message.senderId} retryAfterMs=${budgetDecision.retryAfterMs} (further drops for this sender are not logged in this window)`,
+        );
+      }
+      return;
+    }
   }
 
   const peerId = message.isGroup ? message.target : message.senderId;
