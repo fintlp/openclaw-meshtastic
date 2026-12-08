@@ -4,7 +4,7 @@
 
 This plugin uses date-based versioning (`2026.M.P`), and security fixes ship
 on the latest release line. Only the newest release (the `latest` tag on
-ClawHub) receives fixes — older releases are not patched individually. Please
+ClawHub) receives fixes: older releases are not patched individually. Please
 upgrade before reporting issues against old versions.
 
 | Version | Supported |
@@ -26,7 +26,7 @@ Helpful details to include:
 
 - The plugin version you tested, and the OpenClaw host version.
 - Steps to reproduce, or a proof of concept.
-- The impact you see — in particular, what an attacker could make the agent
+- The impact you see: in particular, what an attacker could make the agent
   or the node *do*.
 - Whether triggering the issue requires radio access (being in LoRa range) or
   can be done remotely through the host.
@@ -40,7 +40,7 @@ What to expect:
   otherwise).
 
 If private reporting is unavailable for some reason, open a public issue that
-says only that you would like a private contact — no technical details.
+says only that you would like a private contact, no technical details.
 
 ## Scope
 
@@ -54,8 +54,8 @@ In scope:
 
 Out of scope:
 
-- **OpenClaw core / the Gateway host** — please report to the OpenClaw project.
-- **Radio firmware and the Meshtastic protocol itself** — for protocol issues,
+- **OpenClaw core / the Gateway host**: please report to the OpenClaw project.
+- **Radio firmware and the Meshtastic protocol itself**: for protocol issues,
   the [Meshtastic project](https://github.com/meshtastic) is the right place.
   This includes the node's client API: on ESP32 boards TCP port 4403 has no
   authentication, so anyone on the same network can read decrypted traffic and
@@ -63,13 +63,13 @@ Out of scope:
   mode (`security.is_managed` with an `admin_key`), which stops local API
   clients from changing the node's config. See the README section "Network
   exposure".
-- **Third-party dependencies** (for example `@meshtastic/core`) — please
+- **Third-party dependencies** (for example `@meshtastic/core`): please
   report those upstream. We still want to hear about them when they affect
   this plugin.
 
 ## Security design
 
-This plugin can, in principle, transmit — so the guardrails are structural
+This plugin can, in principle, transmit, so the guardrails are structural
 rather than instructional:
 
 - **Group transmission is default-deny, in code.** On `main` (and in releases
@@ -77,20 +77,20 @@ rather than instructional:
   broadcast-addressed message unless you explicitly set
   `channels.meshtastic.groupTransmit: true`. Automated tests pin both the
   refusal and the opt-in. On v2026.10.21 and earlier, channel transmission is
-  possible whenever group policy allows it — upgrade, or keep
+  possible whenever group policy allows it: upgrade, or keep
   `groupPolicy: "allowlist"` with an empty allowlist.
 - **Inbound group traffic is default-deny** (releases after 2026.10.25):
-  `groupPolicy: "disabled"` by default — channel messages never trigger an agent
+  `groupPolicy: "disabled"` by default: channel messages never trigger an agent
   session until you opt in. Opting in is explicit and two-part: `"allowlist"`
   with the channels you list (`channels` / `groups` keys), **plus**
   `groupAllowFrom` (or a per-group `allowFrom`) to name the senders and
   `requireMention: true` to require a mention. Both gates are enforced:
   a listed channel with no sender list admits **nobody** (fail-closed since
-  2026.10.27). Releases up to 2026.10.25 were permissive here — a listed
+  2026.10.27). Releases up to 2026.10.25 were permissive here: a listed
   channel with no sender list anywhere admitted every sender on it (the
   `channelAllowlistedWithoutSenderFilter` → `open` fallback); that fallback
   is gone, pinned by tests.
-  `groupTransmit: false` governs the OUTBOUND direction only — it does not stop
+  `groupTransmit: false` governs the OUTBOUND direction only: it does not stop
   inbound channel messages from triggering the agent.
 - **Group tool restrictions remain additive (2026.11.2, MCP05 / #40):**
   `groups.<id>.toolsBySender` accepts deny-only rules and adds them to the
@@ -112,7 +112,7 @@ rather than instructional:
   2026.10.24): the send path refuses the reserved broadcast node number in
   every accepted form (`4294967295`, `node:4294967295`, `!ffffffff` any
   case, with or without the `meshtastic:` prefix) and the `^all` broadcast
-  alias — regardless of `groupTransmit`. These reach every node in range
+  alias: regardless of `groupTransmit`. These reach every node in range
   with no channel scoping, so no config flag lifts the refusal; automated
   tests pin every form under both flag states.
 - **Sender identity is enforced at intake, not merely graded** (releases after
@@ -127,22 +127,58 @@ rather than instructional:
   mesh entries in `commands.ownerAllowFrom` always require PKI continuity and
   never apply to group traffic; key-bound `pkiManuallyVerified` entries
   (`!id=<base64 32-byte key>`) are enforced in every mode. A refusal sends
-  nothing — no reply, no pairing code, no airtime. Residual risk: a
+  nothing, no reply, no pairing code, no airtime. Residual risk: a
   never-anchored number can still be impersonated under `known-keys` (but
-  with no commands and no known-contact session) — `dmIdentity: "strict"`
+  with no commands and no known-contact session): `dmIdentity: "strict"`
   closes that gap, and the grade itself still trusts the attached radio and
   first-seen pinning unless a contact is key-bound.
+- **Firmware 2.8 packet signatures are shown, never trusted for rights**
+  (#90): a broadcast the attached radio reports as XEdDSA-signed, whose key
+  is the keybook pin, is annotated `signed`, without a key fingerprint (the
+  radio does not report which key it verified with). The identity gate treats it
+  exactly like `psk-grade`, and a signature whose key conflicts with the pin
+  is not shown as signed. The bundled protobufs do not know the field yet, so
+  it is read from the raw packet's unknown fields; malformed data reads as
+  unsigned.
 - **Cautious access defaults:** `dmPolicy: "pairing"` (every new contact needs
   your approval) and `groupPolicy: "disabled"` (channel traffic never triggers
   the agent until you opt in).
 - **Per-producing-session outbound flood containment:** `sessionSendRateLimit` runs inside the low-level send path after final production chunking and trimmed UTF-8 byte measurement, before device I/O and before the unchanged account/class guard. Defaults are 10 DM packets plus 2210 bytes per resolved account + producing session per 10 minutes, and 3 group packets plus 2210 bytes (two-packet group replies remain possible). Named accounts inherit the root object, while partial account overrides deep-merge field-by-field; only explicit `enabled: true` reverses a root opt-out. Group classification uses the normalized target. Synchronous admission charging is not refunded after later delivery failure; excess throws a typed `retryAfterMs` error with exactly one metadata-only plugin warning (the host `onError` may additionally log it) and is never queued. Fanout from one key shares one budget, so `dmScope: "main"` can be a tighter shared DM cap. Oversized single sends must be split or tuned because waiting alone will not admit them. Missing, empty, and whitespace-only keys are account-only. On 2026.10.5, host-driven adapter sends without a producing key are account-only, but plugin auto-replies still carry the route key and remain session-limited. Disabling this layer never affects account DM/group budgets or `groupTransmit`/reserved-broadcast refusals. State resets on restart. No global message hooks are registered, so Telegram preview gates and legacy auto-reply cancellation cannot be changed by this feature.
 - **Airtime budget:** `airtimeBudget` (default on, 9% of a rolling hour) charges every sent packet its LoRa time on air, computed from the node's reported radio settings with the Semtech formula and a conservative 40-byte overhead, and refuses a message whole, before any frame airs, when the bot would exceed the budget. EU868 allows 10% for all node traffic; the remaining 1% stays free for the node's own traffic. Charges persist in `~/.openclaw/state/meshtastic-airtime-<account>.json` (mode 0600, timestamps and milliseconds only, no message data), so restarts do not reset it; a failed write is logged and the in-memory budget still applies. With it on, the default DM `sendRateLimit.maxSends` is derived from it (full-size packets that fit its share of the window). Two measured guards use the node's own telemetry while it is under 5 minutes old: `nodeCeilingPercent` (default 10) refuses when the node's measured TX share of the last hour would pass it, and `busyChannelPercent` (default 25, 0 = off) refuses while channel utilization is at or above it. Only telemetry from the node's own number counts, so another node cannot open or close these guards. All three values may be raised up to 100 (other regions, licensed operation); that is an operator decision and a security change, because it lets a misbehaving session use far more airtime.
 - **Inbound turn budget:** `inboundTurnBudget` (default on, derived from the airtime budget: per sender the `sessionSendRateLimit` packet count, per account the effective `sendRateLimit` packet count, each over its window; explicit values can only tighten it) caps how many agent turns mesh traffic can start. It runs after admission and before routing and durability intake, on live traffic only, and drops excess messages silently on the air with one log line per sender and window. It bounds model cost and agent load from a flooding paired node or a spoofed node number; it is not an identity control.
+- **DM replay history (issue #93):** every admitted DM is remembered by
+  (sender, packet id) for 30 days, and a repeat is dropped with a distinct,
+  throttled log line, so a recorded PKI DM re-sent on air after the 24 h
+  durability dedupe window no longer passes with the original sender's
+  identity. Replays from the plugin's own durability store are exempt.
+  Channel messages keep the 24 h window. Bounded at 10 000 DMs per account and
+  1 000 per sender; DMs that are not `pki-verified` with key continuity are
+  evicted first, so DMs forged under another node's number cannot evict
+  verified entries. Under `dmPolicy: "open"` a flood from many new nodes,
+  each with its own key, can still age out older entries early.
 - **Metadata-only logging by default:** inbound message bodies are not logged
   unless `logInboundMessageContent: true` is set deliberately.
 
 See the README's "Safety by default" section for the full story and the
 airtime rationale.
+
+### Weak-encryption DMs
+
+A DM that did not arrive PKI-encrypted was protected only by a channel key
+that every channel member shares, and its sender number is not proven. With
+`weakDmHold: "hold"` (the default) such a DM is held for at most 36 hours
+(less when `groupLog.retentionHours` is shorter) instead of reaching the
+agent. Held DMs are stored in `~/.openclaw/state/meshtastic-held-dms.json`
+(mode 0600, atomic writes) so they survive a restart. That file contains
+untrusted mesh text: an entry is removed when it is approved, denied or
+expires, the file is deleted when empty, and entries that do not parse or
+whose sender does not match are ignored on load. The owner is told in the main session
+with the node id, the identity grade and a short code, never the message text
+or the node name (both are sender-controlled). Only an owner listed in
+`commands.ownerAllowFrom`, on a non-mesh channel, can release that one message
+(`/meshtastic_approve <code>`) or discard it (`/meshtastic_deny <code>`). A
+released message passes the identity gate, the access policy and the budgets
+again. Holds are capped at 3 per sender and 10 per account.
 
 ### Data at rest
 
@@ -163,6 +199,7 @@ What is stored where (paths under `~/.openclaw`):
 | Group log (digest mode, opt-in) | `state/meshtastic-group-log.jsonl` | Yes, full channel text | `groupLog.retentionHours` (72) and `groupLog.maxBytes` (5 MiB). Mode 0600. Optional: on default-key channels only senders who set OK to MQTT (`groupLog.respectOkToMqtt`, default off). See [docs/GROUP-LOG.md](docs/GROUP-LOG.md). |
 | Gateway log | OpenClaw log files | No by default; up to 80 characters per message with `logInboundMessageContent: true` | Host log rotation |
 | Pairing requests and approved senders | `state/openclaw.sqlite` (host) | No | Until removed |
+| DM replay history | `state/meshtastic-dm-replay.json`, named accounts `state/meshtastic-dm-replay.<accountId>.json` (mode 0600) | No: sender id, packet id and time of each admitted DM | 30 days, at most 10 000 entries per account |
 | Node book and key book | `state/meshtastic-nodes*.json`, `state/meshtastic-keys*.json` (mode 0600) | No | Capped, see README |
 
 The model provider also receives every message the agent handles, under its own retention terms. An agent with file or memory tools can copy content elsewhere; that is outside the plugin's control.
@@ -173,6 +210,6 @@ Hardening pointers:
   for the agent to speak on a channel.
 - Keep `dmPolicy: "pairing"` (or an explicit `allowFrom` list).
 - Give your agent a standing instruction to never speak on mesh channels
-  unprompted — belt and suspenders on top of the code guard.
+  unprompted: belt and suspenders on top of the code guard.
 - Advertise only a GPS position you are comfortable sharing with every node in
   range.

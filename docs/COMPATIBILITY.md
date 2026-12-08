@@ -2,7 +2,7 @@
 
 Verified combinations, with the date and evidence class. "Verified" = exercised live against real hardware; "expected" = follows from the protocol but untested by us.
 
-The maintenance policy behind this matrix — tracked SDK surface, deprecation response, stable-tracking releases, host-floor bumps — lives in the [README](../README.md#compatibility--maintenance-policy).
+The maintenance policy behind this matrix (tracked SDK surface, deprecation response, stable-tracking releases, host-floor bumps) lives in the [README](../README.md#compatibility--maintenance-policy).
 
 ## Plugin ↔ OpenClaw
 
@@ -24,20 +24,22 @@ Floor: OpenClaw ≥ 2026.10.5 (`peerDependencies`, `compat.pluginApi`, `install.
 | Transport | Status | Notes |
 |---|---|---|
 | TCP (port 4403) | ✅ verified daily | Production path. The node decrypts; packets for channels it does not carry are dropped. |
-| HTTP (node web server, port 80 or 443) | 🟡 expected | **Broken before v2026.10.19**: `normalizeMeshtasticTransport` silently rewrote `http` → `tcp`, so no HTTP config ever reached the HTTP path. Fixed in 2026.10.19; the probe and fallback logic are test-covered, but we have not run a production HTTP node yet. Stock ESP32 firmware serves it on port 80 (443 with `tls`) once WiFi is up; the plugin default of 4433 does not match, so set `port`. |
+| HTTP (port 80, node web server API) | 🟡 expected | **Broken before v2026.10.19**: `normalizeMeshtasticTransport` silently rewrote `http` → `tcp`, so no HTTP config ever reached the HTTP path. Fixed in 2026.10.19; the probe and fallback logic are test-covered, but we have not run a production HTTP node yet. The default port was 4433 up to 2026.12.3, which the firmware does not listen on by default; it is now 80 (443 with tls). |
 | USB serial | 🟡 expected | Code path shared with TCP after connect; untested by us. serial2tcp bridges benefit from the v2026.10.19 probe fallback (OPTIONS → GET on 404/405). |
 
 ## Node firmware
 
 | Device | Firmware | Status | Notes |
 |---|---|---|---|
-| ESP32-class node (WiFi) | Meshtastic firmware, current stable line | ✅ verified as the gateway's node | Daily production over TCP 4403: DM two-way, channel traffic. Exact board/firmware version not pinned here — see gateway logs. |
+| ESP32-class node (WiFi) | Meshtastic firmware, current stable line | ✅ verified as the gateway's node | Daily production over TCP 4403: DM two-way, channel traffic. Exact board/firmware version not pinned here: see gateway logs. |
 | Remote handhelds/other nodes | Meshtastic firmware | ✅ verified as peers | Inbound channel + DM traffic observed in production. |
+| Gateway node on firmware 2.8 | 2.8.x | 🟡 expected | Packet signatures (`xeddsa_signed`, MeshPacket field 22) and AES-CCM channels (`use_aead`, ChannelSettings field 8) are read from unknown protobuf fields (#90). Tested with hand-built packets decoded by @meshtastic/core 2.6.7, not on a real 2.8 node. |
 
 ## Known interop quirks
 
 - **Mid-session TCP drop (before 2026.10.18):** the monitor never rejected its lifecycle promise, so the gateway health-monitor stayed blind and the channel went dark indefinitely. Fixed and lifecycle-test-pinned in 2026.10.18.
-- **HTTP transport selection (before 2026.10.19):** silently became TCP — see Transports above.
-- **Port confusion:** TCP is the protobuf stream on 4403, HTTP is the node web server on 80 (443 with `tls`). The plugin default for HTTP is 4433, which stock firmware does not use. The plugin cannot detect a swapped port; symptoms look like anything except a wrong port.
+- **HTTP transport selection (before 2026.10.19):** silently became TCP, see Transports above.
+- **Port confusion 4403 vs 80:** TCP is the protobuf stream on 4403, HTTP is the node web server API on 80 (443 for HTTPS). The plugin cannot detect a swapped port; symptoms look like anything except a wrong port.
 - **Encrypted packets on TCP:** the node delivers its own channels decoded. Encrypted packets seen by a raw client belong to channels the node does not carry; the plugin drops them (#89).
-- **Outbound `target` shape:** v2026.10.18 mapped the send result `target` to the structured SDK shape (`{ kind, id }`) — required for clean operation against the OpenClaw 2026.10.1 SDK types.
+- **DMs need PKI on both ends (unreleased, #91):** outbound DMs request PKI and bind the recipient key, so the radio refuses instead of using the channel key. DMs to nodes on firmware before 2.5, or to nodes whose key the gateway radio has not learned, fail with `Routing_Error.PKI_FAILED` (2.5 to 2.7) or `PKI_SEND_FAIL_PUBLIC_KEY` (2.8). A gateway radio before 2.5 cannot send DMs at all. Checked against the firmware source (v2.5.0, v2.7.15, v2.8.3), not yet on live radios.
+- **Outbound `target` shape:** v2026.10.18 mapped the send result `target` to the structured SDK shape (`{ kind, id }`), required for clean operation against the OpenClaw 2026.10.1 SDK types.

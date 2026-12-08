@@ -2,6 +2,18 @@
 
 Skills in this folder are published to ClawHub separately from the plugin, with their own semantic versions. They are not part of the plugin package. The publish flow is in docs/PUBLISHING.md, section "Publishing the skills". Keep each section plain: its text is the `--changelog` for the ClawHub release.
 
+## meshtastic-connect 1.1.2 - unreleased
+
+- Task-first description: "Send and receive Meshtastic LoRa messages from your OpenClaw agent".
+- Warns against the unscoped ClawHub listing `openclaw-meshtastic`, the dormant upstream build without the send limits, the identity gate or inbound durability.
+- HTTP port corrected: the node's web server runs on port 80 (443 with TLS), which plugin releases after 2026.12.3 use by default. The old text said 4433 and that HTTP must be enabled on the node.
+- New: setup of `commands.ownerAllowFrom` for the weak-encryption DM hold (`/meshtastic_approve`, plugin releases after 2026.12.3), with the warning that `config set` replaces the list.
+- Flood guards rewritten for the airtime budget in plugin releases after 2026.12.3: 9% of a rolling hour on air, a DM packet limit derived from it (26 per 10 minutes on LongFast), and agent turns that follow the same limits. Loosening any of it is called a security change.
+- Access defaults mention the channel digest log (`groupMonitorMode: "digest"`) for admitted channel messages.
+- Trap corrected: the node decrypts every transport's packets, not the plugin. The old text said the plugin decrypts client-side.
+- New "Changing settings later" section: explain, show the current value, back up, confirm risky changes, apply one change, verify, undo. Points at `/meshtastic-operate` for the full settings table.
+- Publish with the display name "Meshtastic Connect" set in the ClawHub web upload dialog, because the CLI ignores `--name` on updates.
+
 ## meshtastic-connect 1.1.1 - 2026-12-07
 
 - New compatibility note: use plugin 2026.12.3 or newer before running `openclaw channels status --probe` on a live gateway; older versions can knock the running channel off the node.

@@ -4,12 +4,12 @@ import { diagnoseProbeFailure, splitHostPort } from "./setup-detect.js";
 describe("splitHostPort", () => {
   it("returns plain hosts untouched", () => {
     expect(splitHostPort("node.local")).toEqual({ host: "node.local" });
-    expect(splitHostPort("192.168.1.225")).toEqual({ host: "192.168.1.225" });
+    expect(splitHostPort("192.0.2.10")).toEqual({ host: "192.0.2.10" });
   });
 
   it("splits host:port on the last colon when the suffix is numeric", () => {
     expect(splitHostPort("node.local:4403")).toEqual({ host: "node.local", port: 4403 });
-    expect(splitHostPort(" 192.168.1.225:4433 ")).toEqual({ host: "192.168.1.225", port: 4433 });
+    expect(splitHostPort(" 192.0.2.10:4433 ")).toEqual({ host: "192.0.2.10", port: 4433 });
   });
 
   it("treats non-numeric suffixes as part of the host", () => {
@@ -32,7 +32,7 @@ describe("diagnoseProbeFailure", () => {
   it("maps the HTTP 404/405 probe result to the 4403≠4433 trap with a TCP suggestion", () => {
     const diagnosis = diagnoseProbeFailure({
       transport: "http",
-      host: "192.168.1.225",
+      host: "192.0.2.10",
       port: 4403,
       error: "All HTTP probe endpoints returned 404/405",
     });
@@ -44,9 +44,9 @@ describe("diagnoseProbeFailure", () => {
   it("explains ECONNREFUSED as nothing-listening", () => {
     const diagnosis = diagnoseProbeFailure({
       transport: "tcp",
-      host: "192.168.1.99",
+      host: "192.0.2.99",
       port: 4403,
-      error: "connect ECONNREFUSED 192.168.1.99:4403",
+      error: "connect ECONNREFUSED 192.0.2.99:4403",
     });
     expect(diagnosis.summary).toMatch(/Nothing is listening/);
     expect(diagnosis.hints.join(" ")).toMatch(/4403/);
@@ -56,10 +56,10 @@ describe("diagnoseProbeFailure", () => {
     const diagnosis = diagnoseProbeFailure({
       transport: "http",
       host: "node.local",
-      port: 4433,
-      error: "connect ECONNREFUSED node.local:4433",
+      port: 80,
+      error: "connect ECONNREFUSED node.local:80",
     });
-    expect(diagnosis.hints.join(" ")).toMatch(/HTTP API \(port 4433\) is OFF by default/i);
+    expect(diagnosis.hints.join(" ")).toMatch(/HTTP API runs on port 80 \(443 for HTTPS\)/i);
   });
 
   it("maps timeouts to network path problems", () => {
@@ -105,7 +105,8 @@ describe("diagnoseProbeFailure", () => {
       error: "wrong version number (SSL routines)",
     });
     expect(diagnosis.summary).toMatch(/TLS handshake failed/);
-    expect(diagnosis.suggestPort).toBe(4433);
+    expect(diagnosis.suggestPort).toBe(80);
+    expect(diagnosis.hints.join(" ")).toMatch(/self-signed/);
   });
 
   it("falls back to generic guidance for unknown errors", () => {

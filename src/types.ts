@@ -21,6 +21,7 @@ export type MeshtasticGroupConfig = {
 };
 
 import type { MeshtasticTransport } from "./transport.js";
+import type { MeshtasticChannelInfo } from "./channel-info.js";
 
 export type { MeshtasticTransport };
 
@@ -34,13 +35,20 @@ export type { MeshtasticTransport };
  *   claim, not proof (anyone holding the channel PSK can forge it).
  * - "mismatch": PKI-marked provenance that conflicts with the pinned key (or
  *   carries no key material at all) — never treated as verified.
+ * - "signed": a broadcast the attached radio (firmware 2.8+) reports as
+ *   XEdDSA-signed (MeshPacket.xeddsa_signed), and the key the radio holds for
+ *   the sender is the keybook pin (#90). Annotation only: the identity gate
+ *   treats it exactly like psk-grade, and group traffic never carries command
+ *   authority. A signature whose key conflicts with the pin stays psk-grade.
+ *   It carries no keyFp and no firstContact: the radio does not report which
+ *   key it verified with, so the label does not claim key continuity.
  *
  * Trust root: the grade certifies the ATTACHED RADIO'S claim about the
  * packet, not physical reality. A compromised gateway-side radio can assert
  * any of it. Key fingerprints, never full keys, appear in logs.
  */
 export type MeshtasticSenderIdentity = {
-  grade: "pki-verified" | "psk-grade" | "mismatch";
+  grade: "pki-verified" | "signed" | "psk-grade" | "mismatch";
   /** SHA-256 fingerprint prefix (12 hex chars) of the observed key, when known. */
   keyFp?: string;
   /**
@@ -99,6 +107,14 @@ export type MeshtasticAccountConfig = {
     /** With respectOkToMqtt on: node ids that are always logged, e.g. your own handhelds. */
     ownNodes?: Array<string | number>;
   };
+  /** Detection-sensor alerts (default off): DETECTION_SENSOR_APP packets from listed nodes become a note in the main agent session. */
+  sensorAlerts?: {
+    enabled?: boolean;
+    /** Node ids whose sensor packets are passed on. Required; there is no wildcard. */
+    allowFrom?: Array<string | number>;
+    /** At most one note per node in this window (default 300000, 5 minutes). */
+    minIntervalMs?: number;
+  };
   groups?: Record<string, MeshtasticGroupConfig>;
   /** Mesh channel indices (0-7) to listen for broadcast messages. */
   channels?: number[];
@@ -152,6 +168,15 @@ export type MeshtasticAccountConfig = {
    */
   dmIdentity?: "known-keys" | "strict" | "off";
   /**
+   * Weak-encryption DM hold. "hold" (default): a DM that did not arrive
+   * PKI-encrypted is not given to the agent. It is held for up to 36 h
+   * (persisted, mode 0600),
+   * the owner is told in the main session without the message text, and only
+   * the owner's /meshtastic_approve <code> (from a non-mesh channel) releases
+   * that one message. "off": such DMs go to the agent as before.
+   */
+  weakDmHold?: "hold" | "off";
+  /**
    * Pairing challenge gate (issue #33, B1). "verified" (default): pairing
    * challenges are issued only to pki-verified DMs — forged channel-PSK
    * senders get no reply, no airtime and no pairing request, so a spray can
@@ -189,9 +214,11 @@ export type MeshtasticAccountConfig = {
   pkiManuallyVerified?: string[];
   /** When true, inbound info logs include up to 80 characters of message text (default: metadata only). */
   logInboundMessageContent?: boolean;
-  chunkMode?: "length" | "newline";
-  blockStreaming?: boolean;
-  blockStreamingCoalesce?: BlockStreamingCoalesceConfig;
+  /** Host delivery settings (the channel schema's `streaming` object). */
+  streaming?: {
+    chunkMode?: "length" | "newline";
+    block?: { enabled?: boolean; coalesce?: BlockStreamingCoalesceConfig };
+  };
   responsePrefix?: string;
 };
 
@@ -218,6 +245,8 @@ export type MeshtasticInboundMessage = {
   timestamp: number;
   isGroup: boolean;
   meshChannel: number;
+  /** Group messages only: whether the channel key is publicly known (#83). Absent when the node has not reported the channel yet. */
+  channelKey?: "public" | "private";
   replyToId?: string;
   /** Set for a tapback (emoji reaction): delivered to the session as a system event, never as an agent turn. */
   reaction?: {
@@ -234,6 +263,12 @@ export type MeshtasticProbe = BaseProbeResult<string> & {
   tls: boolean;
   serialPath?: string;
   latencyMs?: number;
+  /**
+   * Channels the live node reported, with their encryption mode (#90:
+   * "aes-ccm" when ChannelSettings.use_aead is set). Only on a probe answered
+   * from the running channel's connection.
+   */
+  meshChannels?: MeshtasticChannelInfo[];
 };
 
 export type { MeshtasticConfig };

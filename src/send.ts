@@ -3,6 +3,15 @@ import {
   type MessageReceipt,
 } from "openclaw/plugin-sdk/channel-outbound";
 import { recordSentPacket } from "./tapback.js";
+import { meshtasticKeyFingerprint } from "./node-book.js";
+import {
+  encodePkiDmToRadio,
+  generatePkiDmPacketId,
+  isFirmwareWithoutPki,
+  parseFirmwareMajorMinor,
+  resolveDmRecipientKey,
+  type DmRecipientKey,
+} from "./pki-dm.js";
 import { resolveMeshtasticAccount } from "./accounts.js";
 import {
   connectMeshtasticDevice,
@@ -251,8 +260,9 @@ function parseReplyPacketId(replyTo?: string): number | undefined {
 // @meshtastic/core rejects a queued packet with a plain {id, error} object —
 // never an Error — so a routing refusal (e.g. Routing_Error.TOO_LARGE for an
 // oversized part) would escape upstream as an opaque object. Convert it into
-// a named, visible failure instead (issue #17).
-const ROUTING_ERROR_NAMES: Record<number, string> = {
+// a named, visible failure instead (issue #17). Codes from meshtastic/protobufs
+// meshtastic/mesh.proto Routing.Error, checked at tag v2.8.3 (issue #91).
+export const ROUTING_ERROR_NAMES: Record<number, string> = {
   0: "NONE",
   1: "NO_ROUTE",
   2: "GOT_NAK",
@@ -269,13 +279,73 @@ const ROUTING_ERROR_NAMES: Record<number, string> = {
   35: "PKI_UNKNOWN_PUBKEY",
   36: "ADMIN_BAD_SESSION_KEY",
   37: "ADMIN_PUBLIC_KEY_UNAUTHORIZED",
+  38: "RATE_LIMIT_EXCEEDED",
+  39: "PKI_SEND_FAIL_PUBLIC_KEY",
 };
 
-function describeRoutingError(error: unknown): Error {
+/** Routing errors that mean "this DM could not be PKI-encrypted" (#91). */
+const PKI_REFUSAL_CODES = new Set([34, 35, 39]);
+
+type DmSendContext = {
+  accountId: string;
+  nodeNum: number;
+  recipientKey: DmRecipientKey;
+};
+
+function describeRecipientKey(key: DmRecipientKey): string {
+  if (!key.publicKey) {
+    return "no key known to the plugin";
+  }
+  return `${key.source} key fp=${meshtasticKeyFingerprint(key.publicKey)}`;
+}
+
+/**
+ * Log line for a DM the radio refused to PKI-encrypt. Target and key
+ * fingerprint only, never the body or the full key.
+ */
+export function formatPkiRefusalLogLine(params: {
+  accountId: string;
+  target: string;
+  errorName: string;
+  recipientKey: DmRecipientKey;
+}): string {
+  return (
+    `[${params.accountId}] meshtastic DM to ${params.target} refused by the radio: ` +
+    `Routing_Error.${params.errorName} (${describeRecipientKey(params.recipientKey)}); ` +
+    "nothing was sent under the channel key"
+  );
+}
+
+function describeRoutingError(error: unknown, dm?: DmSendContext): Error {
   if (error && typeof error === "object" && "error" in error) {
     const routing = error as { id?: unknown; error?: unknown };
     const code = typeof routing.error === "number" ? routing.error : -1;
     const name = ROUTING_ERROR_NAMES[code] ?? "code " + String(code);
+    if (dm && PKI_REFUSAL_CODES.has(code)) {
+      const target = formatMeshtasticNodeId(dm.nodeNum);
+      console.warn(
+        formatPkiRefusalLogLine({
+          accountId: dm.accountId,
+          target,
+          errorName: name,
+          recipientKey: dm.recipientKey,
+        }),
+      );
+      const reason = dm.recipientKey.publicKey
+        ? `the radio has no key for ${target} or its key differs from the bound ${dm.recipientKey.source} key`
+        : `the radio has no public key for ${target}`;
+      return new Error(
+        "Meshtastic DM not sent: the radio refused to encrypt it end to end (Routing_Error." +
+          name +
+          ", packet " +
+          String(routing.id ?? "?") +
+          "): " +
+          reason +
+          ". DMs are never sent under the shared channel key. The node must be on firmware 2.5 or newer " +
+          "and its NodeInfo must have reached the gateway radio; after a confirmed key change, re-pin it " +
+          "(channels.meshtastic.pkiRepin).",
+      );
+    }
     return new Error(
       "Meshtastic send refused by the radio: Routing_Error." +
         name +
@@ -291,18 +361,23 @@ async function waitForMeshtasticSend(params: {
   send: Promise<number>;
   device: MeshtasticSendDevice;
   timeoutMs?: number;
+  dm?: DmSendContext;
+  /** Known id of this packet (DM path): returned on ACK timeout instead of the newest queued id. */
+  packetId?: number;
 }): Promise<number> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const queuedPacketId = resolveLatestQueuedPacketId(params.device);
+  const queuedPacketId = params.packetId ?? resolveLatestQueuedPacketId(params.device);
 
   try {
     return await Promise.race([
       params.send.catch((error: unknown) => {
-        throw describeRoutingError(error);
+        throw describeRoutingError(error, params.dm);
       }),
       new Promise<number>((resolve) => {
         timer = setTimeout(() => {
-          resolve(resolveLatestQueuedPacketId(params.device) ?? queuedPacketId ?? 0);
+          resolve(
+            params.packetId ?? resolveLatestQueuedPacketId(params.device) ?? queuedPacketId ?? 0,
+          );
         }, params.timeoutMs ?? DEFAULT_SEND_ACK_WAIT_MS);
       }),
     ]);
@@ -322,6 +397,11 @@ export async function sendTextWithoutBlockingForAck(params: {
   channel?: ReturnType<typeof resolveChannelNumber>;
   replyId?: number;
   ackWaitMs?: number;
+  /**
+   * Key binding for a DM (issue #91). Resolved once per message by
+   * sendMessageMeshtastic; when absent, the keybook is read here.
+   */
+  recipientKey?: DmRecipientKey;
 }): Promise<number> {
   // Last-exit guard: a numeric destination must be a valid node number.
   // @meshtastic/core writes the destination verbatim into the 32-bit
@@ -332,6 +412,9 @@ export async function sendTextWithoutBlockingForAck(params: {
     throw new Error(
       `Meshtastic send refused at the device exit: destination ${params.destination} is not a valid node number (1-4294967294).`,
     );
+  }
+  if (typeof params.destination === "number") {
+    return await sendPkiDmPart({ ...params, destination: params.destination });
   }
   rememberOutboundEcho(params.text);
   const send = params.handle.device.sendText(
@@ -347,6 +430,84 @@ export async function sendTextWithoutBlockingForAck(params: {
     timeoutMs: params.ackWaitMs,
   });
   recordSentPacket(params.handle.accountId, packetId);
+  return packetId;
+}
+
+const unknownFirmwareLogged = new WeakSet<object>();
+
+/**
+ * Radios before 2.5 drop the unknown pki_encrypted field and would encrypt
+ * with the channel key: refuse rather than send. An unknown version is not
+ * refused (DeviceMetadata may never arrive on some transports); it is logged
+ * once per connection.
+ */
+export function assertGatewayFirmwareSendsPkiDms(
+  handle: Pick<MeshtasticDeviceHandle, "accountId" | "firmwareVersion">,
+  nodeNum: number,
+): void {
+  const version = handle.firmwareVersion;
+  if (isFirmwareWithoutPki(version)) {
+    console.warn(
+      `[${handle.accountId}] meshtastic DM to ${formatMeshtasticNodeId(nodeNum)} refused: ` +
+        `gateway radio firmware ${String(version)} has no PKI (2.5 or newer needed); ` +
+        "nothing was sent under the channel key",
+    );
+    throw new Error(
+      `Meshtastic DM not sent: the gateway radio runs firmware ${String(version)}, which cannot encrypt DMs end to end (needs 2.5 or newer). ` +
+        "DMs are never sent under the shared channel key. Update the radio firmware.",
+    );
+  }
+  if (parseFirmwareMajorMinor(version) === null && !unknownFirmwareLogged.has(handle)) {
+    unknownFirmwareLogged.add(handle);
+    // console.log: gateway-visible info line, like the outbound line.
+    console.log(
+      `[${handle.accountId}] meshtastic: gateway radio firmware version unknown` +
+        (version ? ` ("${version}")` : "") +
+        "; DMs are sent with PKI requested, which radios before 2.5 ignore",
+    );
+  }
+}
+
+/**
+ * Every DM part goes out as a hand-built MeshPacket with pki_encrypted set
+ * and, when one is known, the recipient key bound (issue #91). The radio
+ * then refuses (PKI_FAILED / PKI_SEND_FAIL_PUBLIC_KEY) instead of falling
+ * back to the channel key, and refuses when its key differs from the bound
+ * one. There is no sendText fallback for DMs.
+ */
+async function sendPkiDmPart(params: {
+  handle: MeshtasticDeviceHandle;
+  text: string;
+  destination: number;
+  replyId?: number;
+  ackWaitMs?: number;
+  recipientKey?: DmRecipientKey;
+}): Promise<number> {
+  const { handle } = params;
+  // Last-exit copy of the gate; sendMessageMeshtastic already ran it before
+  // charging any budget when a handle existed.
+  assertGatewayFirmwareSendsPkiDms(handle, params.destination);
+  const recipientKey =
+    params.recipientKey ?? resolveDmRecipientKey(handle.accountId, params.destination);
+  const id = generatePkiDmPacketId();
+  const toRadio = encodePkiDmToRadio({
+    id,
+    to: params.destination,
+    from: handle.myNodeNum,
+    payload: encoder.encode(params.text),
+    replyId: params.replyId,
+    publicKey: recipientKey.publicKey,
+  });
+  rememberOutboundEcho(params.text);
+  const send = handle.device.sendRaw(toRadio, id);
+  const packetId = await waitForMeshtasticSend({
+    send,
+    device: handle.device as MeshtasticSendDevice,
+    timeoutMs: params.ackWaitMs,
+    dm: { accountId: handle.accountId, nodeNum: params.destination, recipientKey },
+    packetId: id,
+  });
+  recordSentPacket(handle.accountId, packetId);
   return packetId;
 }
 
@@ -461,12 +622,28 @@ export async function sendMessageMeshtastic(
   // not consume session/account budget or open the radio (aligned with the
   // meshcore resolve-before-charge order). Group targets carry no node
   // number; the DM-branch check below stays as the final invariant.
+  let recipientKey: DmRecipientKey | undefined;
   if (!isMeshtasticGroupTarget(target)) {
     const nodeNum = parseMeshtasticNodeNum(target);
     if (nodeNum === undefined || !isValidMeshtasticNodeNum(nodeNum)) {
       throw new Error(
         `Invalid Meshtastic node target: ${target} (valid node numbers are 1-4294967294; the reserved broadcast address and out-of-range values are refused — LoRa airtime rule)`,
       );
+    }
+    // Key binding for the PKI DM (issue #91), resolved once per message and
+    // before the flood guards: an unusable key-bound entry refuses here
+    // without charging any budget.
+    recipientKey = resolveDmRecipientKey(
+      account.accountId,
+      nodeNum,
+      account.config.pkiManuallyVerified,
+    );
+    // Firmware gate before the flood guards too, when a connection already
+    // exists: a DM refused locally for old firmware costs no budget. A fresh
+    // connection is checked at the device exit (sendPkiDmPart).
+    const existingHandle = opts.deviceHandle ?? getMeshtasticDevice(account.accountId);
+    if (existingHandle) {
+      assertGatewayFirmwareSendsPkiDms(existingHandle, nodeNum);
     }
   }
   const chunks = chunkMeshtasticOutboundText(text, account.config);
@@ -556,6 +733,7 @@ export async function sendMessageMeshtastic(
           destination: nodeNum,
           replyId: parsedReplyId,
           ackWaitMs: opts.ackWaitMs,
+          recipientKey,
         });
         airedChunks += 1;
       }

@@ -61,6 +61,14 @@ function createRuntimeEnv() {
   } as unknown as RuntimeEnv;
 }
 
+const DEFAULT_TEST_ACCOUNT_CONFIG = {
+  dmPolicy: "pairing",
+  allowFrom: [],
+  groupPolicy: "allowlist",
+  groupAllowFrom: [],
+  channels: [0],
+};
+
 function createAccount(overrides?: Partial<ResolvedMeshtasticAccount>): ResolvedMeshtasticAccount {
   return {
     accountId: "default",
@@ -77,6 +85,9 @@ function createAccount(overrides?: Partial<ResolvedMeshtasticAccount>): Resolved
       channels: [0],
     },
     ...overrides,
+    // These tests cover admission without the weak-encryption DM hold;
+    // weak-dm-hold.test.ts covers the hold.
+    config: { weakDmHold: "off", ...(overrides?.config ?? DEFAULT_TEST_ACCOUNT_CONFIG) },
   } as ResolvedMeshtasticAccount;
 }
 
@@ -908,6 +919,22 @@ describe("issue #43: inbound group lookups use the host-aware group map", () => 
     )[0].adapter.resolveTurn();
     expect(turn.ctxPayload.GroupSystemPrompt).toBe("Root prompt");
     expect(turn.replyOptions.skillFilter).toEqual(["weather"]);
+  });
+
+  it("passes streaming.block.enabled through as disableBlockStreaming", async () => {
+    const config = cfgWith(ROOT, { ops: { host: "192.0.2.11", groups: {} } });
+    (config as any).channels.meshtastic.streaming = { block: { enabled: false } };
+    const r = await run(config, "ops");
+    const turn = (
+      r.inboundRun.mock.calls[0] as unknown as [{ adapter: { resolveTurn: () => any } }]
+    )[0].adapter.resolveTurn();
+    expect(turn.replyOptions.disableBlockStreaming).toBe(true);
+
+    const unset = await run(cfgWith(ROOT, { ops: { host: "192.0.2.11", groups: {} } }), "ops");
+    const unsetTurn = (
+      unset.inboundRun.mock.calls[0] as unknown as [{ adapter: { resolveTurn: () => any } }]
+    )[0].adapter.resolveTurn();
+    expect(unsetTurn.replyOptions.disableBlockStreaming).toBeUndefined();
   });
 
   it("gates an inherited requireMention channel on the mention", async () => {

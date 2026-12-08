@@ -6,6 +6,7 @@ import {
   createScopedDmSecurityResolver,
 } from "openclaw/plugin-sdk/channel-config-helpers";
 import { createChatChannelPlugin } from "openclaw/plugin-sdk/channel-core";
+import type { OpenClawConfig } from "openclaw/plugin-sdk/config-contracts";
 import { createPairingPrefixStripper } from "openclaw/plugin-sdk/channel-pairing";
 import { createAllowlistProviderOpenWarningCollector } from "openclaw/plugin-sdk/channel-policy";
 import {
@@ -28,6 +29,7 @@ import {
   PAIRING_APPROVED_MESSAGE,
   type ChannelPlugin,
 } from "./channel-api.js";
+import { meshtasticAgentPromptAdapter } from "./agent-prompt.js";
 import { MeshtasticChannelConfigSchema } from "./config-schema.js";
 import { startMeshtasticGatewayAccount } from "./gateway.js";
 import { meshtasticMessageAdapter } from "./message-adapter.js";
@@ -45,6 +47,9 @@ import {
   resolveMeshtasticSenderToolDenials,
 } from "./policy.js";
 import { probeMeshtastic } from "./probe.js";
+import { getChannelInfo, listChannelInfo } from "./channel-info.js";
+import { parseMeshtasticChannelIndex } from "./normalize.js";
+import { collectToolExposureFindings } from "./tool-exposure.js";
 import { resolveMeshtasticOutboundSessionRoute } from "./session-route.js";
 import { meshtasticSetupContract, meshtasticSetupWizard } from "./setup-surface.js";
 import type { CoreConfig, MeshtasticGroupConfig, MeshtasticProbe } from "./types.js";
@@ -118,6 +123,36 @@ const listMeshtasticDirectoryGroupsFromConfig =
     },
   });
 
+/**
+ * Directory display for a group entry (#90): when the running channel knows
+ * the node's channel at that index, the name carries the node's channel name
+ * and encryption mode ("aes-ccm" = use_aead), and `raw` carries the details.
+ * Without live data the name stays the id, as before. Display only.
+ */
+export function describeMeshtasticDirectoryGroup(
+  accountId: string,
+  id: string,
+): { name: string; raw?: unknown } {
+  const index = parseMeshtasticChannelIndex(id);
+  const info = index === undefined ? undefined : getChannelInfo(accountId, index);
+  if (!info) {
+    return { name: id };
+  }
+  const label = info.name ? `${info.name}, ${info.encryption}` : info.encryption;
+  return {
+    name: `${id} (${label})`,
+    raw: {
+      meshChannel: {
+        index: info.index,
+        role: info.role,
+        name: info.name,
+        encryption: info.encryption,
+        useAead: info.useAead,
+      },
+    },
+  };
+}
+
 const meshtasticConfigAdapter = createScopedChannelConfigAdapter<
   ResolvedMeshtasticAccount,
   ResolvedMeshtasticAccount
@@ -171,6 +206,7 @@ export const meshtasticPlugin: ChannelPlugin<ResolvedMeshtasticAccount, Meshtast
         blockStreaming: true,
       },
       reload: { configPrefixes: ["channels.meshtastic"] },
+      agentPrompt: meshtasticAgentPromptAdapter,
       configSchema: MeshtasticChannelConfigSchema,
       config: {
         ...meshtasticConfigAdapter,
@@ -274,7 +310,13 @@ export const meshtasticPlugin: ChannelPlugin<ResolvedMeshtasticAccount, Meshtast
         listPeers: async (params) => listMeshtasticDirectoryPeersFromConfig(params),
         listGroups: async (params) => {
           const entries = await listMeshtasticDirectoryGroupsFromConfig(params);
-          return entries.map((entry) => Object.assign({}, entry, { name: entry.id }));
+          const accountId = resolveMeshtasticAccount({
+            cfg: params.cfg as CoreConfig,
+            accountId: params.accountId,
+          }).accountId;
+          return entries.map((entry) =>
+            Object.assign({}, entry, describeMeshtasticDirectoryGroup(accountId, entry.id)),
+          );
         },
       }),
       status: createComputedAccountStatusAdapter<ResolvedMeshtasticAccount, MeshtasticProbe>({
@@ -289,17 +331,23 @@ export const meshtasticPlugin: ChannelPlugin<ResolvedMeshtasticAccount, Meshtast
         }),
         probeAccount: async ({ cfg, account, timeoutMs }) =>
           probeMeshtastic(cfg as CoreConfig, { accountId: account.accountId, timeoutMs }),
-        resolveAccountSnapshot: ({ account }) => ({
-          accountId: account.accountId,
-          name: account.name,
-          enabled: account.enabled,
-          configured: account.configured,
-          extra: {
-            host: account.host,
-            port: account.port,
-            tls: account.tls,
-          },
-        }),
+        resolveAccountSnapshot: ({ account }) => {
+          // #90: the live node's channels and their encryption mode
+          // (aes-ccm = use_aead). Empty until the channel has connected.
+          const meshChannels = listChannelInfo(account.accountId);
+          return {
+            accountId: account.accountId,
+            name: account.name,
+            enabled: account.enabled,
+            configured: account.configured,
+            extra: {
+              host: account.host,
+              port: account.port,
+              tls: account.tls,
+              ...(meshChannels.length > 0 ? { meshChannels } : {}),
+            },
+          };
+        },
       }),
       gateway: {
         startAccount: async (ctx) =>
@@ -331,6 +379,27 @@ export const meshtasticPlugin: ChannelPlugin<ResolvedMeshtasticAccount, Meshtast
     security: {
       resolveDmPolicy: resolveMeshtasticDmPolicy,
       collectWarnings: collectMeshtasticGroupPolicyWarnings,
+      // Mesh-specific: paired senders are mostly psk-grade, so flag exec- or
+      // write-capable agents behind any admitting policy, not just "open" (#81).
+      collectAuditFindings: ({ cfg, account }) => {
+        const config = account.config;
+        const groupPolicy = config.groupPolicy ?? "disabled";
+        const sessionGroups =
+          groupPolicy !== "disabled" && config.groupMonitorMode === "session"
+            ? Object.entries(config.groups ?? { "*": {} }).map(([key, group]) => ({
+                key,
+                tools: group?.tools,
+              }))
+            : [];
+        return collectToolExposureFindings({
+          channel: "meshtastic",
+          cfg: cfg as OpenClawConfig,
+          accountId: account.accountId,
+          dmPolicy: config.dmPolicy ?? "pairing",
+          dmVerified: config.dmIdentity === "strict",
+          sessionGroups,
+        });
+      },
     },
     outbound: {
       base: meshtasticOutboundBaseAdapter,
