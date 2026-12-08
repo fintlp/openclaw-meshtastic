@@ -289,7 +289,7 @@ Both gates are required: a listed channel with no `groupAllowFrom` (and no per-g
 
 **What happens to an admitted channel message** is set by `groupMonitorMode`:
 
-- `"digest"` (default): the message is appended to `~/.openclaw/state/meshtastic-group-log.jsonl` and **no agent session is woken**. Ask your agent "what has the mesh been saying?" when you want a summary. The log keeps 72 hours and at most 5 MiB by default (`groupLog.retentionHours`, `groupLog.maxBytes`), is readable by the gateway user only, and holds the full message text, so treat it as sensitive. Format and agent tips: [docs/GROUP-LOG.md](docs/GROUP-LOG.md).
+- `"digest"` (default): the message is appended to `~/.openclaw/state/meshtastic-group-log.jsonl` and **no agent session is woken**. Ask your agent "what has the mesh been saying?" when you want a summary. The log keeps 72 hours and at most 5 MiB by default (`groupLog.retentionHours`, `groupLog.maxBytes`), is readable by the gateway user only, and holds the full message text, so treat it as sensitive. On default-key channels it logs only senders who set OK to MQTT (`groupLog.respectOkToMqtt`, default on; `groupLog.ownNodes` for your own nodes). Format and agent tips: [docs/GROUP-LOG.md](docs/GROUP-LOG.md).
 - `"session"`: each admitted message goes to an agent session, as in releases before digest mode. Use it only with a tool-restricted agent. The agent can answer on the channel only if `groupTransmit: true` is also set.
 
 **Upgrading?** Digest is the default for every deployment, including existing ones. If you relied on channel messages reaching agent sessions, set `groupMonitorMode: "session"` after upgrading:

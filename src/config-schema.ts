@@ -134,6 +134,8 @@ const MeshtasticAccountSchemaBase = z
       .object({
         retentionHours: z.number().int().min(1).max(8760).optional(),
         maxBytes: z.number().int().min(65_536).max(104_857_600).optional(),
+        respectOkToMqtt: z.boolean().optional(),
+        ownNodes: z.array(z.union([z.string(), z.number()])).optional(),
       })
       .strict()
       .optional(),

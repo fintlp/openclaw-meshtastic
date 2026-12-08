@@ -81,7 +81,14 @@ function account(extra: Record<string, unknown> = {}) {
   };
 }
 
-async function runOnce(packet: Record<string, unknown>) {
+type RunOpts = {
+  /** Sender bitfield for the decoded raw packet; omit to send no raw packet. */
+  bitfield?: number | null;
+  /** Channel 0 key as sent by the device; omit to send no channel packet. */
+  psk?: Uint8Array;
+};
+
+async function runOnce(packet: Record<string, unknown>, opts: RunOpts = { bitfield: 1 }) {
   const device = handle();
   connectMock.mockResolvedValue(device);
   const abort = new AbortController();
@@ -91,8 +98,26 @@ async function runOnce(packet: Record<string, unknown>) {
     abortSignal: abort.signal,
   });
   await vi.waitFor(() => expect(device.configure).toHaveBeenCalled());
+  if (opts.psk) {
+    const onChannel = device.device.events.onChannelPacket.subscribe.mock.calls[0]![0] as Subscriber;
+    onChannel({ index: 0, settings: { psk: opts.psk } });
+  }
+  const full = { rxTime: new Date(), from: 2, to: 0xffffffff, channel: 0, ...packet };
+  if (opts.bitfield !== undefined) {
+    const raw = {
+      id: full.id, from: full.from, to: full.to, channel: 0, rxTime: 0,
+      payloadVariant: {
+        case: "decoded",
+        value: opts.bitfield === null ? {} : { bitfield: opts.bitfield },
+      },
+    };
+    // Every onMeshPacket subscriber (the node book hooks it too).
+    for (const call of device.device.events.onMeshPacket.subscribe.mock.calls) {
+      (call[0] as Subscriber)(raw);
+    }
+  }
   const onMessage = device.device.events.onMessagePacket.subscribe.mock.calls[0]![0] as Subscriber;
-  onMessage({ rxTime: new Date(), from: 2, to: 0xffffffff, channel: 0, ...packet });
+  onMessage(full);
   await vi.waitFor(() => expect(inboundMock).toHaveBeenCalled());
   abort.abort();
   await monitor;
@@ -134,6 +159,47 @@ describe("Meshtastic digest mode (groupMonitorMode)", () => {
         text: "hello channel",
       }),
     );
+  });
+
+  it("OK to MQTT off on the default key: the text is not logged", async () => {
+    resolveAccountMock.mockReturnValue(account());
+    const params = await runOnce(
+      { id: 81, type: "broadcast", data: "please keep me off the internet" },
+      { bitfield: 0, psk: new Uint8Array([1]) },
+    );
+    await params.onAdmittedGroup!(params.message);
+    expect(readGroupLogEntries()).toHaveLength(0);
+  });
+
+  it("no bitfield (firmware before 2.5) counts as not OK", async () => {
+    resolveAccountMock.mockReturnValue(account());
+    const params = await runOnce({ id: 82, type: "broadcast", data: "old firmware" }, { bitfield: null });
+    await params.onAdmittedGroup!(params.message);
+    expect(readGroupLogEntries()).toHaveLength(0);
+  });
+
+  it("a channel with a custom key is logged without the flag", async () => {
+    resolveAccountMock.mockReturnValue(account());
+    const params = await runOnce(
+      { id: 83, type: "broadcast", data: "private channel" },
+      { bitfield: 0, psk: new Uint8Array(16).fill(7) },
+    );
+    await params.onAdmittedGroup!(params.message);
+    expect(readGroupLogEntries().map((e) => e.text)).toEqual(["private channel"]);
+  });
+
+  it("ownNodes are logged without the flag", async () => {
+    resolveAccountMock.mockReturnValue(account({ groupLog: { ownNodes: ["!00000002"] } }));
+    const params = await runOnce({ id: 84, type: "broadcast", data: "from my T-Deck" }, { bitfield: 0 });
+    await params.onAdmittedGroup!(params.message);
+    expect(readGroupLogEntries().map((e) => e.text)).toEqual(["from my T-Deck"]);
+  });
+
+  it("respectOkToMqtt false logs everything", async () => {
+    resolveAccountMock.mockReturnValue(account({ groupLog: { respectOkToMqtt: false } }));
+    const params = await runOnce({ id: 85, type: "broadcast", data: "flag ignored" }, { bitfield: 0 });
+    await params.onAdmittedGroup!(params.message);
+    expect(readGroupLogEntries().map((e) => e.text)).toEqual(["flag ignored"]);
   });
 
   it("session mode passes no hook, so channel messages route to sessions as before", async () => {

@@ -11,6 +11,7 @@ import { decryptChannelPacket, expandPsk } from "./crypto.js";
 import { isOutboundEcho, rememberOutboundEcho } from "./echo-dedupe.js";
 import { appendGroupLogEntryOnce, pruneGroupLog, resolveGroupLogLimits } from "./group-log.js";
 import { handleMeshtasticInbound } from "./inbound.js";
+import { isPublicChannelPsk, mayLogGroupText, resolveOkToMqttPolicy } from "./ok-to-mqtt.js";
 import { DEFAULT_DURABILITY_CONFIG, type DurabilityStore } from "./durability.js";
 import { formatMeshtasticChannelTarget, formatMeshtasticNodeId } from "./normalize.js";
 import {
@@ -384,6 +385,25 @@ export function monitorMeshtasticProvider(
     };
 
     const channelPsks = new Map<number, Uint8Array>();
+    // Group log OK-to-MQTT policy: which channel indices use a public key
+    // (default/none). A channel missing here counts as public (fail closed).
+    const channelIsPublic = new Map<number, boolean>();
+    // Sender bitfield per decoded packet, keyed by (from, id) like the
+    // provenance map. Bounded; read (not consumed) by the digest hook, which
+    // dedupes on its own.
+    const BITFIELD_MAX_ENTRIES = 2000;
+    const packetBitfields = new Map<string, number | undefined>();
+    const recordBitfield = (from: number, id: number, bitfield: number | undefined) => {
+      const key = `${from}:${id}`;
+      packetBitfields.delete(key);
+      packetBitfields.set(key, bitfield);
+      if (packetBitfields.size > BITFIELD_MAX_ENTRIES) {
+        const oldest = packetBitfields.keys().next().value;
+        if (oldest !== undefined) {
+          packetBitfields.delete(oldest);
+        }
+      }
+    };
 
     unsubscribers.push(
       handle.device.events.onChannelPacket.subscribe(
@@ -394,6 +414,7 @@ export function monitorMeshtasticProvider(
           });
           const idx = channel.index ?? 0;
           const rawPsk = channel.settings?.psk;
+          channelIsPublic.set(idx, isPublicChannelPsk(rawPsk));
           if (rawPsk && rawPsk.length > 0) {
             const expanded = expandPsk(rawPsk);
             if (expanded) {
@@ -432,6 +453,7 @@ export function monitorMeshtasticProvider(
     // gateway process.
     const groupMonitorMode = account.config.groupMonitorMode ?? "digest";
     const groupLogLimits = resolveGroupLogLimits(account.config.groupLog);
+    const okToMqttPolicy = resolveOkToMqttPolicy(account.config.groupLog);
     if (groupMonitorMode === "digest") {
       try {
         pruneGroupLog(account.accountId, groupLogLimits);
@@ -444,6 +466,22 @@ export function monitorMeshtasticProvider(
     const groupDigestHook = (admitted: MeshtasticInboundMessage) => {
       try {
         const packetId = Number(admitted.messageId);
+        // Sender consent (groupLog.respectOkToMqtt, default on): on public-key
+        // channels, a text is logged only when its sender set OK to MQTT,
+        // because the agent that reads the log sends it to a model provider.
+        if (
+          !mayLogGroupText({
+            policy: okToMqttPolicy,
+            senderNodeNum: admitted.senderNodeNum,
+            channelIsPublic: channelIsPublic.get(admitted.meshChannel),
+            bitfield: packetBitfields.get(`${admitted.senderNodeNum}:${packetId}`),
+          })
+        ) {
+          logger.debug?.(
+            `[${account.accountId}] group log: skipped packet ${admitted.messageId} on ${admitted.target}, sender did not set OK to MQTT`,
+          );
+          return;
+        }
         const name = getNodeLongName(account.accountId, admitted.senderNodeNum);
         appendGroupLogEntryOnce(
           {
@@ -561,6 +599,9 @@ export function monitorMeshtasticProvider(
               lastTransportActivityAt: Date.now(),
             });
             if (meshPacket.payloadVariant.case === "decoded") {
+              // Group log consent: remember the sender's bitfield (OK to MQTT).
+              const decodedData = meshPacket.payloadVariant.value as { bitfield?: number } | undefined;
+              recordBitfield(meshPacket.from, meshPacket.id, decodedData?.bitfield);
               // Issue #7: record provenance for the typed-event graders. The
               // library strips pki_encrypted/public_key from typed metadata,
               // but this raw event fires synchronously first (verified in
