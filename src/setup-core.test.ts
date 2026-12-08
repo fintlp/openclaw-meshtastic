@@ -34,10 +34,15 @@ describe("parseBaudRate", () => {
 });
 
 describe("meshtasticSetupAdapter.applyAccountConfig", () => {
-  it("keeps the HTTP default port 4433 when no transport is given", () => {
+  it("defaults HTTP to the firmware web server port 80 when no transport is given", () => {
     const section = applyInput({ host: "node.local", port: "" });
     expect(section?.host).toBe("node.local");
-    expect(section?.port).toBe(4433);
+    expect(section?.port).toBe(80);
+  });
+
+  it("defaults HTTPS to port 443", () => {
+    const section = applyInput({ host: "node.local", port: "", tls: true });
+    expect(section?.port).toBe(443);
   });
 
   it("defaults TCP transport to port 4403", () => {

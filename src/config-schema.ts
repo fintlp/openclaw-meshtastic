@@ -117,19 +117,19 @@ const MeshtasticAccountSchemaBase = z
   .object({
     name: z.string().optional(),
     enabled: z.boolean().optional(),
-    transport: MeshtasticTransportSchema.optional().default("tcp"),
+    transport: MeshtasticTransportSchema.optional(),
     host: z.string().optional(),
     port: z.number().int().min(1).max(65535).optional(),
     tls: z.boolean().optional(),
     serialPath: z.string().optional(),
     baudRate: z.number().int().min(9600).max(921600).optional(),
-    dmPolicy: DmPolicySchema.optional().default("pairing"),
+    dmPolicy: DmPolicySchema.optional(),
     allowFrom: z.array(z.union([z.string(), z.number()])).optional(),
     defaultTo: z.string().optional(),
-    groupPolicy: GroupPolicySchema.optional().default("disabled"),
+    groupPolicy: GroupPolicySchema.optional(),
     groupAllowFrom: z.array(z.union([z.string(), z.number()])).optional(),
-    groupTransmit: z.boolean().optional().default(false),
-    groupMonitorMode: z.enum(["digest", "session"]).optional().default("digest"),
+    groupTransmit: z.boolean().optional(),
+    groupMonitorMode: z.enum(["digest", "session"]).optional(),
     groupLog: z
       .object({
         retentionHours: z.number().int().min(1).max(8760).optional(),
@@ -145,7 +145,7 @@ const MeshtasticAccountSchemaBase = z
     markdown: MarkdownConfigSchema,
     ...ReplyRuntimeConfigSchemaShape,
     textChunkLimit: z.number().int().min(40).max(500).optional(),
-    chunkNumbering: z.boolean().optional().default(false),
+    chunkNumbering: z.boolean().optional(),
     sendRateLimit: z
       .object({
         enabled: z.boolean().optional(),
@@ -176,10 +176,10 @@ const MeshtasticAccountSchemaBase = z
       .strict()
       .optional(),
     logInboundMessageContent: z.boolean().optional(),
-    dmIdentity: z.enum(["known-keys", "strict", "off"]).optional().default("known-keys"),
-    commandIdentity: z.enum(["verified", "policy"]).optional().default("verified"),
-    pairingIdentity: z.enum(["verified", "any"]).optional().default("verified"),
-    pkiMismatch: z.enum(["unverified", "drop"]).optional().default("drop"),
+    dmIdentity: z.enum(["known-keys", "strict", "off"]).optional(),
+    commandIdentity: z.enum(["verified", "policy"]).optional(),
+    pairingIdentity: z.enum(["verified", "any"]).optional(),
+    pkiMismatch: z.enum(["unverified", "drop"]).optional(),
     pkiRepin: MeshtasticNodeIdListSchema.optional(),
     pkiManuallyVerified: MeshtasticManualVerificationListSchema.optional(),
     durability: z
@@ -209,7 +209,21 @@ const MeshtasticAccountSchema = MeshtasticAccountSchemaBase.superRefine((value, 
   });
 });
 
+// Defaults live on the root only. The host fills schema defaults into the
+// resolved config, so a default on a named account would replace the root
+// value it is meant to inherit (dmIdentity "strict" on the root would come
+// back as "known-keys" on every named account).
 export const MeshtasticConfigSchema = MeshtasticAccountSchemaBase.extend({
+  transport: MeshtasticTransportSchema.optional().default("tcp"),
+  dmPolicy: DmPolicySchema.optional().default("pairing"),
+  groupPolicy: GroupPolicySchema.optional().default("disabled"),
+  groupTransmit: z.boolean().optional().default(false),
+  groupMonitorMode: z.enum(["digest", "session"]).optional().default("digest"),
+  chunkNumbering: z.boolean().optional().default(false),
+  dmIdentity: z.enum(["known-keys", "strict", "off"]).optional().default("known-keys"),
+  commandIdentity: z.enum(["verified", "policy"]).optional().default("verified"),
+  pairingIdentity: z.enum(["verified", "any"]).optional().default("verified"),
+  pkiMismatch: z.enum(["unverified", "drop"]).optional().default("drop"),
   sessionSendRateLimit: MeshtasticSessionSendRateLimitSchema.optional().default({
     enabled: true,
     maxSends: 10,
