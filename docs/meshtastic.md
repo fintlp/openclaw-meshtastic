@@ -506,7 +506,7 @@ This plugin supports both via official transports; you are not limited to a sing
 | `pkiRepin`       | array    | `[]`          | Node ids whose stored key pins are cleared at channel start (rotation remediation; remove after re-pin) |
 | `pkiManuallyVerified` | array | `[]`        | `!id`: trusts the first pinned key (TOFU) + requires PKI continuity and the verified mark; `!id=<base64 32-byte key>`: the only true out-of-band binding — use it for high-value contacts; never evicted |
 | `groupPolicy`    | string   | `"disabled"`  | Broadcast access policy                |
-| `inboundTurnBudget` | object | on: 10 per sender, 30 per account / 10 min | Caps admitted agent turns (`enabled`, `perSender`, `perAccount`, `windowMs`). Excess is dropped before routing with one log line per sender and window. Replays are not charged |
+| `inboundTurnBudget` | object | on, follows the send limits: 10 per sender, 20 per account / 10 min | Caps admitted agent turns. Default derived from `sessionSendRateLimit` (per sender) and `sendRateLimit` (per account); `perSender`, `perAccount` and `windowMs` can only tighten it. Excess is dropped before routing with one log line per sender and window. Replays are not charged. |
 | `groupAllowFrom` | array    | `[]`          | Allowed broadcast senders (empty + allowlist = nobody admitted, fail-closed) |
 | `groups`         | object   | `{}`          | Per-channel policy (`channel:0`, etc.) |
 | `groups.<id>.tools` | object | —             | Group-wide tool baseline (`allow`, `alsoAllow`, `deny`) |
