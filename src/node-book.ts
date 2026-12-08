@@ -350,6 +350,12 @@ function bookFor(accountId: string): Map<number, NodeState> {
   return book;
 }
 
+/** Long name of a node from the node book, or undefined if unknown. Read-only: never creates an entry. */
+export function getNodeLongName(accountId: string, num: number): string | undefined {
+  const name = books.get(accountId)?.get(num)?.longName;
+  return name ? name : undefined;
+}
+
 /** Evict the least-recently-heard node that is not this account's self node. */
 function evictOldestNonSelf(book: Map<number, NodeState>, accountId: string): boolean {
   let oldestNum: number | null = null;

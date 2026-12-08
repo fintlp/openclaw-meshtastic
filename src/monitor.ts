@@ -7,15 +7,17 @@ import {
   disconnectMeshtasticDevice,
   type MeshtasticDeviceHandle,
 } from "./device-client.js";
-import { decryptChannelPacket, expandPsk } from "./crypto.js";
 import { isOutboundEcho, rememberOutboundEcho } from "./echo-dedupe.js";
+import { appendGroupLogEntryOnce, pruneGroupLog, resolveGroupLogLimits } from "./group-log.js";
 import { handleMeshtasticInbound } from "./inbound.js";
+import { isPublicChannelPsk, mayLogGroupText, resolveOkToMqttPolicy } from "./ok-to-mqtt.js";
 import { DEFAULT_DURABILITY_CONFIG, type DurabilityStore } from "./durability.js";
 import { formatMeshtasticChannelTarget, formatMeshtasticNodeId } from "./normalize.js";
 import {
   clearNodeKeyPin,
   flushNodeBookWrites,
   getNodeKeyPin,
+  getNodeLongName,
   getRepinMarker,
   markNodeKeyManuallyVerified,
   meshtasticKeyBytesToBase64,
@@ -38,6 +40,7 @@ import { installUnknownVariantGuard } from "./unknown-variant-guard.js";
 import { formatMeshtasticEndpoint } from "./transport.js";
 import type { RuntimeEnv } from "./runtime-api.js";
 import { getMeshtasticRuntime } from "./runtime.js";
+import { TapbackMarks, isReactionEmoji, tapbackFromDecoded } from "./tapback.js";
 import type { CoreConfig, MeshtasticInboundMessage, MeshtasticSenderIdentity } from "./types.js";
 
 type MeshtasticMonitorOptions = {
@@ -79,18 +82,16 @@ function statusName(status: unknown): string {
 export function formatInboundLogLine(params: {
   accountId: string;
   message: MeshtasticInboundMessage;
-  decrypted?: boolean;
   logMessageContent: boolean;
 }): string {
   const kind = params.message.isGroup ? "group" : "dm";
-  const prefix = params.decrypted ? "inbound (decrypted)" : "inbound";
   // Sender-identity grade (issue #7) rides the metadata line — fingerprint
   // only, never a full key, and never message content.
   const identity = params.message.senderIdentity;
   const identityTag = identity
     ? ` identity=${identity.grade}${identity.grade !== "psk-grade" && identity.keyFp ? `(${identity.keyFp})` : ""}`
     : "";
-  const meta = `[${params.accountId}] ${prefix} ${kind} from ${params.message.senderId} on ${params.message.target} id=${params.message.messageId}${identityTag}`;
+  const meta = `[${params.accountId}] inbound ${kind} from ${params.message.senderId} on ${params.message.target} id=${params.message.messageId}${identityTag}`;
   if (!params.logMessageContent) {
     return `${meta} (${params.message.text.length} chars)`;
   }
@@ -381,8 +382,29 @@ export function monitorMeshtasticProvider(
       return identity;
     };
 
-    const channelPsks = new Map<number, Uint8Array>();
+    // Group log OK-to-MQTT policy: which channel indices use a public key
+    // (default/none). A channel missing here counts as public (fail closed).
+    const channelIsPublic = new Map<number, boolean>();
+    // Sender bitfield per decoded packet, keyed by (from, id) like the
+    // provenance map. Bounded; read (not consumed) by the digest hook, which
+    // dedupes on its own.
+    const BITFIELD_MAX_ENTRIES = 2000;
+    const packetBitfields = new Map<string, number | undefined>();
+    const recordBitfield = (from: number, id: number, bitfield: number | undefined) => {
+      const key = `${from}:${id}`;
+      packetBitfields.delete(key);
+      packetBitfields.set(key, bitfield);
+      if (packetBitfields.size > BITFIELD_MAX_ENTRIES) {
+        const oldest = packetBitfields.keys().next().value;
+        if (oldest !== undefined) {
+          packetBitfields.delete(oldest);
+        }
+      }
+    };
 
+    // Channel settings refresh liveness and record whether each channel uses a
+    // public key (for the group log OK-to-MQTT policy). The node decrypts its
+    // own channels on every transport, so the plugin keeps no channel keys (#89).
     unsubscribers.push(
       handle.device.events.onChannelPacket.subscribe(
         (channel: { index?: number; settings?: { psk?: Uint8Array } }) => {
@@ -390,14 +412,7 @@ export function monitorMeshtasticProvider(
             lastEventAt: Date.now(),
             lastTransportActivityAt: Date.now(),
           });
-          const idx = channel.index ?? 0;
-          const rawPsk = channel.settings?.psk;
-          if (rawPsk && rawPsk.length > 0) {
-            const expanded = expandPsk(rawPsk);
-            if (expanded) {
-              channelPsks.set(idx, expanded);
-            }
-          }
+          channelIsPublic.set(channel.index ?? 0, isPublicChannelPsk(channel.settings?.psk));
         },
       ),
     );
@@ -424,9 +439,64 @@ export function monitorMeshtasticProvider(
 
     const durCfg = { ...DEFAULT_DURABILITY_CONFIG, ...account.config.durability };
 
+    // Digest mode (default, port of openclaw-meshcore #7): admitted channel
+    // messages go to the group log and never wake an agent session. A write
+    // failure is logged and swallowed so a full disk can never reach the
+    // gateway process.
+    const groupMonitorMode = account.config.groupMonitorMode ?? "digest";
+    const groupLogLimits = resolveGroupLogLimits(account.config.groupLog);
+    const okToMqttPolicy = resolveOkToMqttPolicy(account.config.groupLog);
+    if (groupMonitorMode === "digest") {
+      try {
+        pruneGroupLog(account.accountId, groupLogLimits);
+      } catch (err) {
+        console.error(
+          `[${account.accountId}] meshtastic group digest prune failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+    const groupDigestHook = (admitted: MeshtasticInboundMessage) => {
+      try {
+        const packetId = Number(admitted.messageId);
+        // Sender consent (groupLog.respectOkToMqtt, default off): when on, a text
+        // on a public-key channel is logged only when its sender set OK to
+        // MQTT, because the agent that reads the log sends it to a model provider.
+        if (
+          !mayLogGroupText({
+            policy: okToMqttPolicy,
+            senderNodeNum: admitted.senderNodeNum,
+            channelIsPublic: channelIsPublic.get(admitted.meshChannel),
+            bitfield: packetBitfields.get(`${admitted.senderNodeNum}:${packetId}`),
+          })
+        ) {
+          logger.debug?.(
+            `[${account.accountId}] group log: skipped packet ${admitted.messageId} on ${admitted.target}, sender did not set OK to MQTT`,
+          );
+          return;
+        }
+        const name = getNodeLongName(account.accountId, admitted.senderNodeNum);
+        appendGroupLogEntryOnce(
+          {
+            ts: new Date().toISOString(),
+            channel: admitted.target,
+            from: admitted.senderId,
+            ...(name ? { name } : {}),
+            ...(Number.isFinite(packetId) ? { packetId } : {}),
+            text: admitted.text,
+          },
+          account.accountId,
+          groupLogLimits,
+        );
+      } catch (err) {
+        console.error(
+          `[${account.accountId}] meshtastic group digest write failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    };
+
     const dispatchNormalized = async (
       message: MeshtasticInboundMessage,
-      dispatchOpts?: { replayOf?: number; replayReceivedAt?: number; decrypted?: boolean },
+      dispatchOpts?: { replayOf?: number; replayReceivedAt?: number },
     ): Promise<void> => {
       if (message.isGroup && !allowedChannels.has(message.meshChannel)) {
         if (dispatchOpts?.replayOf !== undefined) {
@@ -448,7 +518,6 @@ export function monitorMeshtasticProvider(
           formatInboundLogLine({
             accountId: account.accountId,
             message,
-            decrypted: dispatchOpts?.decrypted,
             logMessageContent,
           }),
         );
@@ -480,7 +549,9 @@ export function monitorMeshtasticProvider(
           });
           return;
         }
-        if (opts.onMessage) {
+        // Digest mode wins over a custom consumer, as in openclaw-meshcore:
+        // channel traffic goes to the group log only.
+        if (opts.onMessage && !(message.isGroup && groupMonitorMode === "digest")) {
           await opts.onMessage(message, handle);
           return;
         }
@@ -496,9 +567,38 @@ export function monitorMeshtasticProvider(
         durability: opts.durability,
         replayOf: dispatchOpts?.replayOf,
         replayReceivedAt: dispatchOpts?.replayReceivedAt,
+        onAdmittedGroup:
+          message.isGroup && groupMonitorMode === "digest" ? groupDigestHook : undefined,
       });
     };
 
+    // Tapbacks: mark emoji reactions from the raw packet (the typed text
+    // event loses Data.emoji/replyId) so they never start an agent turn.
+    // All transports; the raw event fires synchronously before the typed one.
+    const tapbackMarks = new TapbackMarks();
+    unsubscribers.push(
+      handle.device.events.onMeshPacket.subscribe(
+        (meshPacket: {
+          id: number;
+          from: number;
+          payloadVariant: { case: string; value: unknown };
+        }) => {
+          try {
+            if (meshPacket.payloadVariant?.case !== "decoded") {
+              return;
+            }
+            const mark = tapbackFromDecoded(meshPacket.payloadVariant.value);
+            if (mark) {
+              tapbackMarks.mark(meshPacket.from, meshPacket.id, mark);
+            }
+          } catch {
+            // Never let a malformed packet reach the library dispatcher.
+          }
+        },
+      ),
+    );
+
+    let encryptedDropCount = 0;
     if (account.transport !== "http") {
       unsubscribers.push(
         handle.device.events.onMeshPacket.subscribe(
@@ -517,6 +617,9 @@ export function monitorMeshtasticProvider(
               lastTransportActivityAt: Date.now(),
             });
             if (meshPacket.payloadVariant.case === "decoded") {
+              // Group log consent: remember the sender's bitfield (OK to MQTT).
+              const decodedData = meshPacket.payloadVariant.value as { bitfield?: number } | undefined;
+              recordBitfield(meshPacket.from, meshPacket.id, decodedData?.bitfield);
               // Issue #7: record provenance for the typed-event graders. The
               // library strips pki_encrypted/public_key from typed metadata,
               // but this raw event fires synchronously first (verified in
@@ -547,79 +650,23 @@ export function monitorMeshtasticProvider(
             if (meshPacket.payloadVariant.case !== "encrypted") {
               return;
             }
-            if (meshPacket.pkiEncrypted) {
-              // PKI-encrypted packets (per-node keys, firmware 2.5+) cannot be
-              // decrypted with the channel PSK — and AES-CTR never throws on a
-              // wrong key, so attempting it would "succeed" and garble the
-              // payload into plausible-looking text carrying the real,
-              // cleartext sender header. Fail closed instead: drop with a
-              // distinct log line. Per-node PKI support is issue #7.
-              logger.debug?.(
-                `[${account.accountId}] dropping PKI-encrypted packet ${meshPacket.id}: per-node PKI unsupported on this path (issue #7)`,
-              );
-              return;
+            // #89: the node delivers its own channels and PKI DMs decoded, on
+            // every transport (one PhoneAPI). A packet that is still encrypted
+            // here belongs to a channel the node does not carry (no channel hash
+            // matched), or is a DM the node could not decrypt. The plugin holds
+            // no key the node lacks, so it never decrypts: drop it. The first
+            // drop per connection goes to gateway.log (console.log; child-logger
+            // info lines never reach it), the rest to debug.
+            encryptedDropCount += 1;
+            const line =
+              `[${account.accountId}] dropping encrypted packet ${meshPacket.id} from ${formatMeshtasticNodeId(meshPacket.from)}: ` +
+              `the node could not decode it (a channel it does not carry, or a DM it cannot decrypt); ` +
+              `the plugin never decrypts mesh traffic itself`;
+            if (encryptedDropCount === 1) {
+              console.log(`${line} (further drops are logged at debug level)`);
+            } else {
+              logger.debug?.(line);
             }
-            // #33: the plugin-side channel-key decrypt path never builds DMs.
-            // A channel-PSK packet addressed to one node is the CVE-2025-53627
-            // downgrade shape (fixed in firmware 2.7.15); decrypting it here
-            // would manufacture a psk-grade DM out of forged traffic.
-            // Broadcasts are unchanged.
-            if (meshPacket.to !== 0xffffffff) {
-              logger.debug?.(
-                `[${account.accountId}] dropping channel-key packet ${meshPacket.id}: addressed to a single node — plugin-side decrypt never builds DMs (CVE-2025-53627 class)`,
-              );
-              return;
-            }
-            const encrypted = meshPacket.payloadVariant.value as Uint8Array;
-            const chIdx = channelIndexFromPacket(meshPacket.channel);
-            const psk = channelPsks.get(chIdx);
-            if (!psk) {
-              logger.debug?.(
-                `[${account.accountId}] no PSK for channel ${chIdx}, cannot decrypt packet ${meshPacket.id}`,
-              );
-              return;
-            }
-            const decrypted = decryptChannelPacket(
-              encrypted,
-              psk,
-              meshPacket.from,
-              meshPacket.id,
-              chIdx,
-            );
-            if (!decrypted) {
-              logger.debug?.(
-                `[${account.accountId}] decrypt failed for packet ${meshPacket.id} on channel ${chIdx}`,
-              );
-              return;
-            }
-            const syntheticPacket: MeshtasticPacket = {
-              id: meshPacket.id,
-              rxTime: new Date(meshPacket.rxTime ? meshPacket.rxTime * 1000 : Date.now()),
-              type: "broadcast", // guaranteed by the DM drop above (#33)
-              from: meshPacket.from,
-              to: meshPacket.to,
-              channel: meshPacket.channel,
-              data: new TextDecoder().decode(decrypted),
-            };
-            void (async () => {
-              try {
-                const message = buildInboundMessage({
-                  packet: syntheticPacket,
-                  myNodeNum: handle.myNodeNum,
-                  // Plugin-side channel-PSK decrypt: convenience-grade by
-                  // construction, no matter what flags the packet carried.
-                  senderIdentity: { grade: "psk-grade" },
-                });
-                if (!message) {
-                  return;
-                }
-                await dispatchNormalized(message, { decrypted: true });
-              } catch (err) {
-                const line = `[${account.accountId}] decrypted inbound handler failed: ${String(err)}`;
-                logger.error?.(line);
-                runtime.error?.(line);
-              }
-            })();
           },
         ),
       );
@@ -631,6 +678,16 @@ export function monitorMeshtasticProvider(
           lastEventAt: Date.now(),
           lastTransportActivityAt: Date.now(),
         });
+        const tapback = tapbackMarks.consume(packet.from, packet.id);
+        if (tapback && !isReactionEmoji(packet.data ?? "")) {
+          // A tapback flag on a payload that is not a short pure emoji is
+          // malformed or hostile: no turn, no system event.
+          senderIdentityFor(packet.from, packet.id);
+          logger.info?.(
+            `[${account.accountId}] drop malformed tapback from ${formatMeshtasticNodeId(packet.from)} (${packet.type}, payload is not an emoji)`,
+          );
+          return;
+        }
         void (async () => {
           try {
             const message = buildInboundMessage({
@@ -640,6 +697,15 @@ export function monitorMeshtasticProvider(
             });
             if (!message) {
               return;
+            }
+            if (tapback) {
+              // Reaction note, not a turn: handleMeshtasticInbound runs the
+              // same identity gate and access checks, then queues a system
+              // event for the session instead of dispatching.
+              message.reaction = {
+                emoji: message.text,
+                ...(tapback.replyId ? { replyId: tapback.replyId } : {}),
+              };
             }
             await dispatchNormalized(message);
           } catch (err) {

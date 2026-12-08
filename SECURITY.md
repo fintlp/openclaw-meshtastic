@@ -47,7 +47,7 @@ says only that you would like a private contact — no technical details.
 In scope:
 
 - This plugin's code: the outbound send path (including the group-transmit
-  guard), inbound message handling, client-side decryption, pairing and
+  guard), inbound message handling, pairing and
   allowlist enforcement, group policy, and config validation.
 - The release metadata and publish flow described in
   [docs/PUBLISHING.md](docs/PUBLISHING.md).
@@ -57,6 +57,10 @@ Out of scope:
 - **OpenClaw core / the Gateway host** — please report to the OpenClaw project.
 - **Radio firmware and the Meshtastic protocol itself** — for protocol issues,
   the [Meshtastic project](https://github.com/meshtastic) is the right place.
+  This includes the node's client API: on ESP32 boards TCP port 4403 has no
+  authentication, so anyone on the same network can read decrypted traffic and
+  reconfigure the node. Isolate the node on the network (see the README section
+  "Network exposure").
 - **Third-party dependencies** (for example `@meshtastic/core`) — please
   report those upstream. We still want to hear about them when they affect
   this plugin.
@@ -137,6 +141,29 @@ rather than instructional:
 
 See the README's "Safety by default" section for the full story and the
 airtime rationale.
+
+### Data at rest
+
+The inbound durability log (default on) stores admitted message bodies in
+`state/meshtastic-durability-<accountId>.sqlite` only while work is pending.
+Dispatched and dead-lettered rows are blanked in place (SQLite `secure_delete`
+plus an hourly WAL truncate checkpoint), leaving dedupe keys and metadata on a
+30-day / 50 000-event pruning budget. Set `durability.enabled: false` to opt
+out, and delete the `.sqlite` file and its `-wal`/`-shm` sidecars to remove
+any kept copy.
+
+What is stored where (paths under `~/.openclaw`):
+
+| Data | Where | Holds message text? | How long |
+|---|---|---|---|
+| Direct messages the agent handled | OpenClaw session store, `agents/<agentId>/agent/openclaw-agent.sqlite`, archives in `agents/<agentId>/sessions/` | Yes, full text and the agent's replies | Host policy `session.maintenance`: DM sessions are archived after 30 days idle by default and archives are kept until disk-budget cleanup. Not controlled by this plugin. |
+| Pending inbound messages | `state/meshtastic-durability-<accountId>.sqlite` (plus `-wal`/`-shm`) | Only until the turn completes, then blanked | Metadata 30 days / 50 000 events. File mode is not set by the plugin (your umask). |
+| Group log (digest mode, opt-in) | `state/meshtastic-group-log.jsonl` | Yes, full channel text | `groupLog.retentionHours` (72) and `groupLog.maxBytes` (5 MiB). Mode 0600. Optional: on default-key channels only senders who set OK to MQTT (`groupLog.respectOkToMqtt`, default off). See [docs/GROUP-LOG.md](docs/GROUP-LOG.md). |
+| Gateway log | OpenClaw log files | No by default; up to 80 characters per message with `logInboundMessageContent: true` | Host log rotation |
+| Pairing requests and approved senders | `state/openclaw.sqlite` (host) | No | Until removed |
+| Node book and key book | `state/meshtastic-nodes*.json`, `state/meshtastic-keys*.json` (mode 0600) | No | Capped, see README |
+
+The model provider also receives every message the agent handles, under its own retention terms. An agent with file or memory tools can copy content elsewhere; that is outside the plugin's control.
 
 Hardening pointers:
 

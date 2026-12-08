@@ -435,6 +435,50 @@ describe("meshtastic inbound behavior", () => {
     expect(inboundRun).toHaveBeenCalledTimes(3);
   });
 
+  it("digest hook: an admitted channel message goes to the hook and never to a session", async () => {
+    const inboundRun = vi.fn(async () => ({ dispatched: true }));
+    installDispatchRuntime(inboundRun);
+    const onAdmittedGroup = vi.fn();
+
+    await handleMeshtasticInbound({
+      message: createMessage({ isGroup: true, target: "channel:0", text: "hello mesh" }),
+      account: createAccount({
+        config: {
+          dmPolicy: "pairing",
+          groupPolicy: "allowlist",
+          channels: [0],
+          groupAllowFrom: ["!00000002"],
+          groups: { "channel:0": { requireMention: false } },
+        },
+      }),
+      config: { channels: { meshtastic: { host: "192.168.1.10" } } } as CoreConfig,
+      runtime: createRuntimeEnv(),
+      sendReply: vi.fn(async () => undefined),
+      onAdmittedGroup,
+    });
+
+    expect(onAdmittedGroup).toHaveBeenCalledTimes(1);
+    expect(onAdmittedGroup.mock.calls[0]![0]).toEqual(
+      expect.objectContaining({ target: "channel:0", text: "hello mesh" }),
+    );
+    expect(inboundRun).not.toHaveBeenCalled();
+  });
+
+  it("digest hook: a rejected channel message never reaches the hook", async () => {
+    const onAdmittedGroup = vi.fn();
+    await handleMeshtasticInbound({
+      message: createMessage({ isGroup: true, target: "channel:0" }),
+      account: createAccount({
+        config: { dmPolicy: "pairing", groupPolicy: "disabled", channels: [0] },
+      }),
+      config: { channels: { meshtastic: { host: "192.168.1.10" } } } as CoreConfig,
+      runtime: createRuntimeEnv(),
+      sendReply: vi.fn(async () => undefined),
+      onAdmittedGroup,
+    });
+    expect(onAdmittedGroup).not.toHaveBeenCalled();
+  });
+
   it("drops group messages when groupPolicy is disabled (the default)", async () => {
     const runtime = createRuntimeEnv();
     await handleMeshtasticInbound({

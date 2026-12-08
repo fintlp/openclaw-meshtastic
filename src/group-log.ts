@@ -1,0 +1,222 @@
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
+import { pluginStateDir } from "./state-dir.js";
+
+const GROUP_LOG_BASENAME = "meshtastic-group-log";
+
+/**
+ * JSON-lines digest of admitted group/broadcast messages.
+ *
+ * In "digest" groupMonitorMode, monitored group messages are appended here
+ * instead of being routed to agent sessions (port of openclaw-meshcore #7).
+ * Entries older than groupLog.retentionHours are dropped, and the file is
+ * kept under groupLog.maxBytes by dropping the oldest entries.
+ */
+export type GroupLogEntry = {
+  /** ISO 8601 timestamp when the message was received by the gateway. */
+  ts: string;
+  /** Mesh channel target, e.g. "channel:0". */
+  channel: string;
+  /** Sender node id, e.g. "!a1b2c3d4". */
+  from: string;
+  /** Sender long name, if known from the node book. */
+  name?: string;
+  /** Meshtastic packet id, for deduplication and cross-reference. */
+  packetId?: number;
+  /** Message text. */
+  text: string;
+  /** Account that received the message. Omitted for the default account to keep JSONL compact. */
+  accountId?: string;
+};
+
+/** Defaults for the digest log. Change them here; the config schema and docs follow these values. */
+export const DEFAULT_GROUP_LOG_RETENTION_HOURS = 72;
+export const DEFAULT_GROUP_LOG_MAX_BYTES = 5 * 1024 * 1024;
+/** Minimum interval between routine prune passes. An over-cap file is pruned at once. */
+export const GROUP_LOG_PRUNE_INTERVAL_MS = 10 * 60 * 1000;
+
+export type GroupLogLimits = {
+  /** Drop entries older than this. */
+  retentionHours: number;
+  /** Drop the oldest entries until the file is at most this size. */
+  maxBytes: number;
+};
+
+export function resolveGroupLogLimits(config?: {
+  retentionHours?: number;
+  maxBytes?: number;
+}): GroupLogLimits {
+  return {
+    retentionHours: config?.retentionHours ?? DEFAULT_GROUP_LOG_RETENTION_HOURS,
+    maxBytes: config?.maxBytes ?? DEFAULT_GROUP_LOG_MAX_BYTES,
+  };
+}
+
+let testGroupLogPath: string | undefined;
+const lastPruneAt = new Map<string, number>();
+
+/** @internal Test-only path override; avoids env-var races across parallel test files. */
+export function setGroupLogPathForTests(path: string | undefined): void {
+  testGroupLogPath = path;
+}
+
+export function getGroupLogPath(accountId?: string): string {
+  if (testGroupLogPath) {
+    return testGroupLogPath;
+  }
+  const base = join(pluginStateDir(), GROUP_LOG_BASENAME);
+  return accountId && accountId !== "default"
+    ? `${base}.${accountId}.jsonl`
+    : `${base}.jsonl`;
+}
+
+function readLines(path: string): string[] {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    return [];
+  }
+  return text.split("\n").filter((line) => line.trim().length > 0);
+}
+
+function entryTime(line: string): number | undefined {
+  try {
+    const parsed = JSON.parse(line) as { ts?: unknown };
+    const t = typeof parsed.ts === "string" ? Date.parse(parsed.ts) : Number.NaN;
+    return Number.isFinite(t) ? t : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Rewrite the log without entries older than the retention window, then drop
+ * the oldest entries until it fits maxBytes. Corrupt lines (for example a torn
+ * last line after a power cut) are dropped. Atomic: temp file plus rename.
+ */
+export function pruneGroupLogFile(path: string, limits: GroupLogLimits, now = Date.now()): void {
+  lastPruneAt.set(path, now);
+  if (!existsSync(path)) {
+    return;
+  }
+  const cutoff = now - limits.retentionHours * 3_600_000;
+  const kept: string[] = [];
+  for (const line of readLines(path)) {
+    const t = entryTime(line);
+    if (t !== undefined && t >= cutoff) {
+      kept.push(line);
+    }
+  }
+  let total = kept.reduce((sum, line) => sum + Buffer.byteLength(line, "utf8") + 1, 0);
+  let drop = 0;
+  while (total > limits.maxBytes && drop < kept.length) {
+    total -= Buffer.byteLength(kept[drop]!, "utf8") + 1;
+    drop += 1;
+  }
+  const lines = kept.slice(drop);
+  const tmpPath = `${path}.tmp`;
+  rmSync(tmpPath, { force: true });
+  writeFileSync(tmpPath, lines.length ? `${lines.join("\n")}\n` : "", { mode: 0o600 });
+  renameSync(tmpPath, path);
+}
+
+/** Prune one account's log now (called at channel start). */
+export function pruneGroupLog(accountId: string | undefined, limits: GroupLogLimits, now = Date.now()): void {
+  pruneGroupLogFile(getGroupLogPath(accountId), limits, now);
+}
+
+/**
+ * Append a group message to the digest log. The line is appended, never the
+ * whole file rewritten. A prune pass runs on the first write, at most every
+ * GROUP_LOG_PRUNE_INTERVAL_MS after that, and at once when the file is over
+ * maxBytes. Throws on I/O errors; callers must catch (never into the gateway).
+ */
+export function appendGroupLogEntry(
+  entry: GroupLogEntry,
+  accountId?: string,
+  limits: GroupLogLimits = resolveGroupLogLimits(),
+  now = Date.now(),
+): void {
+  const path = getGroupLogPath(accountId);
+  const payload: GroupLogEntry = { ...entry };
+  if (accountId && accountId !== "default") {
+    payload.accountId = accountId;
+  }
+  mkdirSync(dirname(path), { recursive: true });
+  appendFileSync(path, `${JSON.stringify(payload)}\n`, { mode: 0o600 });
+  const last = lastPruneAt.get(path);
+  if (
+    last === undefined ||
+    now - last >= GROUP_LOG_PRUNE_INTERVAL_MS ||
+    statSync(path).size > limits.maxBytes
+  ) {
+    pruneGroupLogFile(path, limits, now);
+  }
+}
+
+/** @internal Read all entries for tests/debugging. */
+export function readGroupLogEntries(accountId?: string): GroupLogEntry[] {
+  const entries: GroupLogEntry[] = [];
+  for (const line of readLines(getGroupLogPath(accountId))) {
+    try {
+      entries.push(JSON.parse(line) as GroupLogEntry);
+    } catch {
+      // Drop corrupt lines rather than failing the whole read.
+    }
+  }
+  return entries;
+}
+
+const RECENT_KEYS_MAX = 256;
+const recentKeys = new Map<string, Set<string>>();
+
+/**
+ * Record an admitted group message once. A packet the node hands over twice
+ * (for example after a reconnect replays its queue) is logged only once,
+ * keyed on sender and packet id. Returns false for a duplicate.
+ */
+export function appendGroupLogEntryOnce(
+  entry: GroupLogEntry,
+  accountId?: string,
+  limits?: GroupLogLimits,
+  now = Date.now(),
+): boolean {
+  if (entry.packetId !== undefined) {
+    const scope = accountId ?? "default";
+    let keys = recentKeys.get(scope);
+    if (!keys) {
+      keys = new Set();
+      recentKeys.set(scope, keys);
+    }
+    const key = `${entry.from}:${entry.packetId}`;
+    if (keys.has(key)) {
+      return false;
+    }
+    keys.add(key);
+    if (keys.size > RECENT_KEYS_MAX) {
+      const oldest = keys.values().next().value;
+      if (oldest !== undefined) {
+        keys.delete(oldest);
+      }
+    }
+  }
+  appendGroupLogEntry(entry, accountId, limits, now);
+  return true;
+}
+
+/** @internal Reset the test path and in-memory state; does not delete the persisted file. */
+export function resetGroupLogStateForTests(): void {
+  testGroupLogPath = undefined;
+  lastPruneAt.clear();
+  recentKeys.clear();
+}
