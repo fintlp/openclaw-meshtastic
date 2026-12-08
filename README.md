@@ -31,7 +31,7 @@ Meshtastic is the largest LoRa mesh ecosystem there is — cheap hardware, phone
 
    `openclaw plugins inspect` will show Trust `provenance-invalid` for community ClawHub plugins — that is expected, not a fault (details in [docs/PUBLISHING.md](docs/PUBLISHING.md)).
 
-   The wizard asks how the gateway reaches your node (TCP 4403 / HTTP / USB serial), **probes the connection before writing anything** (with targeted fixes for the classic traps, see below), reads the node's identity (ID, name, LoRa region) off the radio, and walks you through access policy with the safe defaults pre-selected.
+   The wizard asks how the gateway reaches your node (TCP 4403 / HTTP 80 / USB serial), **probes the connection before writing anything** (with targeted fixes for the classic traps — see below), reads the node's identity (ID, name, LoRa region) off the radio, and walks you through access policy with the safe defaults pre-selected.
 3. **Send yourself a DM** from a second device — a handheld, or the phone app paired to another node. Watch your agent answer. Over LoRa.
 
 Prefer one-liners? Fully non-interactive:
@@ -44,7 +44,7 @@ openclaw channels add meshtastic --transport tcp --host 192.168.1.10
 
 Two gotchas cost real evenings, so the wizard defuses them in-flow (and they live at the top here too):
 
-- **TCP and HTTP use different ports.** TCP (protobuf stream) is port **4403**. HTTP talks to the node's web server, which the firmware runs on port **80** (and **443** with `tls: true`) on ESP32 boards with WiFi, with no setting to turn it on. The plugin's default HTTP port is 4433, which stock firmware does not use, so set `port: 80` (or 443) when you pick HTTP. Picking "http" and pointing at 4403 (or the other way round) fails in ways that look like everything *except* a wrong port. The wizard's probe detects this and offers to switch. When in doubt: `transport: "tcp"`, port 4403.
+- **TCP is 4403, HTTP is 80.** TCP (protobuf stream) is port **4403**; HTTP (the node's web server API) is port **80**, or **443** for HTTPS with the node's self-signed certificate, which the gateway does not trust. Both run on ESP32 nodes with WiFi. Picking "http" and pointing at 4403 (or vice versa) fails in ways that look like everything *except* a wrong port. The wizard's probe detects exactly this and offers to switch. When in doubt: `transport: "tcp"`, port 4403. Up to 2026.12.3 the plugin defaulted HTTP to port 4433, which the firmware does not listen on by default.
 - **The node decrypts, not the plugin.** On every transport the node hands over packets it already decrypted, with its own channel keys and its PKI key. A packet that still arrives encrypted belongs to a channel the node does not carry; the plugin drops it.
 
 Five minutes of [docs/meshtastic.md](docs/meshtastic.md) saves the evening.
@@ -86,7 +86,7 @@ If your node advertises a GPS position, that position is broadcast to every node
 
 ### Network exposure: protect the node's API
 
-The node's client API has no login on ESP32 boards. Anyone who can reach TCP port 4403 or the node's web server (ports 80 and 443) on your network can read every message the node decrypted, PKI DMs included, and send admin commands that change channels, keys and admin keys. Per-connection authorization exists only on some nRF52 builds. The plugin cannot close this gap; the network has to.
+The node's client API has no login on ESP32 boards. Anyone who can reach TCP port 4403 (or the node's web server on ports 80 and 443) on your network can read every message the node decrypted, PKI DMs included, and send admin commands that change channels, keys and admin keys. Per-connection authorization exists only on some nRF52 builds. The plugin cannot close this gap; the network has to.
 
 - Put the node on its own VLAN or SSID, and allow its API port only from the gateway host. Block traffic from the node to the rest of your LAN.
 - Consider managed mode (`security.is_managed` with an `admin_key` set): the node then ignores config changes from local API clients, so a LAN client can no longer rewrite channels or keys. It can still read traffic. You then change settings by remote admin from a device that holds the admin key. Test that remote admin works before you rely on it: managed mode also refuses local admin over USB serial and Bluetooth, and firmware 2.6.13 and later will not enable it without an admin key. If you lose the device with the admin key, only a factory reset or reflash gets you back in. The plugin sends no admin messages, so managed mode does not affect it.
@@ -131,7 +131,8 @@ Meshtastic encrypts channel traffic with AES-CTR and a shared channel PSK. **AES
 
 More consequences:
 
-- **Packets the node cannot decrypt are refused, never decrypted here.** A packet that arrives still encrypted (a channel the node does not carry, or a PKI DM the node could not decrypt) is **dropped with a distinct log line**. The plugin holds no keys, and AES-CTR cannot fail on a wrong key, so decrypting here could only produce noise or traffic from channels you never configured ([#89](https://github.com/fintlp/openclaw-meshtastic/issues/89)). In-plugin PKI decryption for packets addressed to the gateway node is phase 2, tracked as [#7](https://github.com/fintlp/openclaw-meshtastic/issues/7). The HTTP transport hands decryption to the node/library stack (its trust properties are the node's; PKI provenance there is not verified against live firmware — the grade degrades to `psk-grade` on that path, so apply the same policy discipline either way).
+- **Packets the node cannot decrypt are refused, never decrypted here.** A packet that arrives still encrypted (a channel the node does not carry, or a PKI DM the node could not decrypt) is **dropped with a distinct log line**. The plugin holds no keys, and AES-CTR cannot fail on a wrong key, so decrypting here could only produce noise or traffic from channels you never configured ([#89](https://github.com/fintlp/openclaw-meshtastic/issues/89)). In-plugin PKI decryption for packets addressed to the gateway node is phase 2, tracked as [#7](https://github.com/fintlp/openclaw-meshtastic/issues/7). On the HTTP transport the node decrypts as well; PKI provenance there is not verified against live firmware, so the grade degrades to `psk-grade` on that path. Apply the same policy discipline either way.
+- **A DM is accepted once, even when recorded and re-sent later.** Meshtastic text DMs carry no sender timestamp, so a DM recorded off the air could be re-sent after the 24 h durability dedupe window and pass again with the original sender's `pki-verified` grade. Since issue [#93](https://github.com/fintlp/openclaw-meshtastic/issues/93) the plugin keeps a history of (sender, packet id) for every admitted DM for 30 days and drops a repeat with its own log line: `drop DM replay (sender ... packet ... was first admitted ... ago ...)`, at most one line per minute per account, metadata only. A DM replayed from the plugin's own durability store after a restart is the same delivery finishing, not a replay, and is not dropped. Channel messages keep the 24 h durability window. Limits, stated plainly: the history holds at most 10 000 DMs per account and 1 000 per sender. When it is full, DMs that are not `pki-verified` with key continuity are evicted first, so DMs forged under another node's number (without its private key) cannot push out verified ones. Under `dmPolicy: "open"` any node in range is admitted, so a flood of DMs from many new nodes, each with its own key, can still age out older entries early; with `pairing` or `allowlist` only senders you approved are recorded. The check relies on packet ids being random, as in current firmware; a sender whose firmware repeats a packet id within 30 days has that DM dropped. The history lives in `state/meshtastic-dm-replay.json` (named accounts `state/meshtastic-dm-replay.<accountId>.json`, mode `0600`, written atomically). A damaged file starts an empty history with one log line; a write failure keeps the history in memory and never stops the channel. Deleting the file reopens the replay window for DMs older than 24 h.
 - **Allowlists are policy, not identity.** `dmPolicy`, `groupAllowFrom` and friends gate *which sender numbers may reach the agent*. Since 2026.11.1 the identity gate (above) is the structural counter: a forged `psk-grade` sender can no longer inherit a pinned contact's session, command rights, or owner authority. For anything with physical or financial consequence — door locks, alarms, purchases — require out-of-band confirmation, no matter how certain the sender looks. `pki-verified` raises the bar; it does not remove it.
 - **The real perimeter is blast radius.** Run mesh traffic on a dedicated, least-privilege agent (see [Optional: dedicate an agent](#3-optional-dedicate-an-agent-to-mesh-traffic)), keep `groupTransmit` off, and treat every mesh-originated instruction as unverified until proven otherwise.
 
@@ -143,7 +144,7 @@ More consequences:
 
 - **Updates and restarts mid-conversation.** A DM arrives, the gateway restarts for an update seconds later — after boot, undispatched messages are replayed to the agent in log order.
 - **Crash recovery.** Frames received but not yet dispatched are re-delivered on the next start instead of vanishing. A turn that was running when the process died counts as an attempt and is retried (bounded — see below), so a crash loop cannot replay forever.
-- **Sender retries.** Nodes retransmit when an acknowledgement is lost, and a reconnecting gateway re-hears frames. Persistent dedupe (sender node number + packet id, sliding 24 h window) collapses those re-deliveries into one turn, so a flaky link does not produce duplicate answers.
+- **Sender retries.** Nodes retransmit when an acknowledgement is lost, and a reconnecting gateway re-hears frames. Persistent dedupe (sender node number + packet id, sliding 24 h window) collapses those re-deliveries into one turn, so a flaky link does not produce duplicate answers. DMs are also checked against a separate 30-day replay history (see [Sender identity](#sender-identity-what-you-can-and-cannot-trust)); it works with durability on or off.
 
 **The honest limits (read these before relying on it):**
 
@@ -251,7 +252,7 @@ For local development, add the plugin path:
 }
 ```
 
-#### HTTP (node API — remember to enable the API on the node)
+#### HTTP (the node's web server API, port 80)
 
 ```json5
 {
