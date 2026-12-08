@@ -154,6 +154,26 @@ Transparent mode (`lora.transparent_mode`, firmware 2.8.3) is not supported. In 
 node does no decryption or routing and passes every packet through still encrypted, so the
 plugin drops all traffic.
 
+### Outbound DMs (PKI only)
+
+Every DM part is sent as a MeshPacket with `pki_encrypted` set and, when the plugin knows
+the recipient's key, `public_key` set to it. The key comes from a key-bound
+`pkiManuallyVerified` entry first, then the keybook pin, then the full key of an eviction
+tombstone. With no anchor, `public_key` stays empty and the radio uses the key in its own
+node DB. The radio refuses rather than falling back to the channel key:
+
+- no key for the recipient: `Routing_Error.PKI_FAILED` (firmware 2.5 to 2.7) or
+  `PKI_SEND_FAIL_PUBLIC_KEY` (2.8);
+- its key differs from the bound key: `PKI_FAILED`.
+
+A refused DM fails the send with a clear error (the agent sees it) and one gateway log line
+with the node id and the key fingerprint, never the text or the full key. Nothing goes out
+under the channel key. DMs to nodes on firmware before 2.5 (they have no key) and to nodes
+the gateway radio has not heard a NodeInfo from therefore fail. A gateway radio on firmware
+before 2.5 does not know the PKI fields and would use the channel key, so the plugin refuses
+all DMs on such a radio before sending. If the radio has not reported its firmware version
+(DeviceMetadata), the plugin sends with the PKI request. Channel sends are unchanged.
+
 ### Sender identity (trust model)
 
 AES-CTR decrypts; it does **not** authenticate. Since firmware 2.5, per-node PKI direct

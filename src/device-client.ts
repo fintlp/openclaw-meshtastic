@@ -6,6 +6,12 @@ export type MeshtasticDeviceHandle = {
   accountId: string;
   device: MeshDevice;
   myNodeNum: number | null;
+  /**
+   * Firmware version the attached radio reports in DeviceMetadata (e.g.
+   * "2.7.15.567b8ea"), or null until it arrives. The DM send path refuses on
+   * radios before 2.5, which ignore the pki_encrypted request (issue #91).
+   */
+  firmwareVersion?: string | null;
   /** True while the transport reports DeviceConnected or DeviceConfigured. */
   connected?: boolean;
   configure: () => Promise<void>;
@@ -122,6 +128,7 @@ export async function connectMeshtasticDevice(params: {
     accountId: params.accountId,
     device,
     myNodeNum: null,
+    firmwareVersion: null,
     configure: async () => {
       if (params.transport === "http") {
         // HTTP transport starts receiving immediately; configure() waits up to ~60s for
@@ -148,6 +155,18 @@ export async function connectMeshtasticDevice(params: {
   device.events.onMyNodeInfo.subscribe((info: { myNodeNum?: number }) => {
     if (typeof info.myNodeNum === "number") {
       handle.myNodeNum = info.myNodeNum;
+    }
+  });
+
+  // Optional on the event surface: a library build without the event leaves
+  // the version unknown, which the send path treats as "not known to be old".
+  const metadataEvent = (device.events as unknown as Record<string, unknown>)
+    .onDeviceMetadataPacket as
+    | { subscribe?: (fn: (meta: { data?: { firmwareVersion?: unknown } }) => void) => unknown }
+    | undefined;
+  metadataEvent?.subscribe?.((meta) => {
+    if (typeof meta?.data?.firmwareVersion === "string" && meta.data.firmwareVersion.trim()) {
+      handle.firmwareVersion = meta.data.firmwareVersion.trim();
     }
   });
 

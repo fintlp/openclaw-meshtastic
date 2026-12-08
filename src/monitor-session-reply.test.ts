@@ -7,6 +7,7 @@ import {
   SessionSendRateLimitExceededError,
 } from "./session-rate-limit.js";
 import type { CoreConfig, MeshtasticInboundMessage } from "./types.js";
+import { rawSendVia } from "./test-fixtures/raw-dm.js";
 
 const { connectMock, disconnectMock, resolveAccountMock, getRuntimeMock, hostOnErrorMock } = vi.hoisted(() => ({
   connectMock: vi.fn(), disconnectMock: vi.fn(), resolveAccountMock: vi.fn(),
@@ -51,6 +52,7 @@ function handle() {
     configure: vi.fn().mockResolvedValue(undefined),
     device: {
       sendText,
+      sendRaw: rawSendVia(sendText),
       events: {
         onChannelPacket: { subscribe: subscribeFor("onChannelPacket") },
         onMeshPacket: { subscribe: subscribeFor("onMeshPacket") },

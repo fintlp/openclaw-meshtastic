@@ -15,6 +15,7 @@ import {
   sessionSendRateLimitBucketCountForTests,
 } from "./session-rate-limit.js";
 import type { CoreConfig } from "./types.js";
+import { rawSendVia } from "./test-fixtures/raw-dm.js";
 
 const { connectMock, getMock } = vi.hoisted(() => ({ connectMock: vi.fn(), getMock: vi.fn() }));
 vi.mock("./device-client.js", async (importOriginal) => {
@@ -35,7 +36,7 @@ function config(overrides: Record<string, unknown> = {}): CoreConfig {
 }
 
 function device(sendText: ReturnType<typeof vi.fn>, accountId = "default") {
-  return { accountId, myNodeNum: 123, device: { sendText } };
+  return { accountId, myNodeNum: 123, device: { sendText, sendRaw: rawSendVia(sendText) } };
 }
 
 async function attempt(params: {

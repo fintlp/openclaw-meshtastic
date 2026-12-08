@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
-const { statusListeners } = vi.hoisted(() => ({
+const { statusListeners, metadataListeners } = vi.hoisted(() => ({
   statusListeners: [] as Array<(status: number) => void>,
+  metadataListeners: [] as Array<(meta: { data?: { firmwareVersion?: unknown } }) => void>,
 }));
 
 vi.mock("@meshtastic/core", async (importOriginal) => {
@@ -15,6 +16,12 @@ vi.mock("@meshtastic/core", async (importOriginal) => {
         },
       },
       onMyNodeInfo: { subscribe: () => () => undefined },
+      onDeviceMetadataPacket: {
+        subscribe: (fn: (meta: { data?: { firmwareVersion?: unknown } }) => void) => {
+          metadataListeners.push(fn);
+          return () => undefined;
+        },
+      },
     };
     async disconnect() {}
   }
@@ -51,5 +58,27 @@ describe("connectMeshtasticDevice connection flag", () => {
     expect(handle.connected).toBe(true);
 
     await disconnectMeshtasticDevice("acct-flag");
+  });
+
+  it("records the radio firmware version from DeviceMetadata (issue #91)", async () => {
+    const handle = await connectMeshtasticDevice({
+      accountId: "acct-fw",
+      transport: "tcp",
+      host: "192.0.2.21",
+      port: 4403,
+      tls: false,
+      serialPath: "",
+      baudRate: 115200,
+      autoConfigure: false,
+    });
+    expect(handle.firmwareVersion).toBeNull();
+    const emit = (meta: { data?: { firmwareVersion?: unknown } }) =>
+      metadataListeners.forEach((fn) => fn(meta));
+    emit({ data: { firmwareVersion: 42 } });
+    expect(handle.firmwareVersion).toBeNull();
+    emit({ data: { firmwareVersion: " 2.7.15.567b8ea " } });
+    expect(handle.firmwareVersion).toBe("2.7.15.567b8ea");
+
+    await disconnectMeshtasticDevice("acct-fw");
   });
 });

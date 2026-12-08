@@ -71,6 +71,7 @@ Keys confirmed out of band can be listed in `pkiManuallyVerified`; those pins ar
 | Node receives but never transmits | LoRa region is UNSET | Set the region in the phone app |
 | Serial connect fails | Another process owns the port, or a charge-only cable | Stop other Meshtastic apps; use a data cable |
 | A peer's DMs are dropped | `identity gate drop` in the log: the sender's key failed verification | A gate decision, not a radio fault; see Key rotation if the owner confirms a legitimate change |
+| A DM reply fails with "DM not sent: the radio refused to encrypt it end to end" | The gateway radio has no public key for that node, or its key differs from the pinned one. DMs are never sent under the channel key. Nodes on firmware before 2.5 have no key at all | Ask the peer to send its NodeInfo (or any DM) so the radio learns its key; if the owner confirms a key change, see Key rotation. A gateway radio before 2.5 cannot send DMs at all: update its firmware |
 | Agent replies refused with a retry hint | A flood guard tripped (20 DM and 3 channel packets per 10 minutes per account; 10 packets and 2210 bytes per session) | Wait for the window; do not raise the limits without the owner's decision |
 | After a restart, an old message is not answered | Replays older than one hour are dropped as stale | Expected; the sender resends if it still matters |
 | `openclaw doctor --fix` fails with ENOENT on `@serialport/parser-delimiter` | Plugin older than 2026.12.1 on OpenClaw 12.x | Update the plugin |

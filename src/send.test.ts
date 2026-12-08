@@ -4,6 +4,7 @@ import { clearSendRateLimitState } from "./rate-limit.js";
 import { chunkUtf8, sendMessageMeshtastic, sendTextWithoutBlockingForAck } from "./send.js";
 import { UNICODE_CORPUS } from "./test-fixtures/unicode-corpus.js";
 import type { CoreConfig } from "./types.js";
+import { rawSendVia } from "./test-fixtures/raw-dm.js";
 
 const { connectMeshtasticDeviceMock, getMeshtasticDeviceMock } = vi.hoisted(() => ({
   connectMeshtasticDeviceMock: vi.fn(),
@@ -45,6 +46,7 @@ describe("sendMessageMeshtastic", () => {
       myNodeNum: 123,
       device: {
         sendText,
+        sendRaw: rawSendVia(sendText),
         queue: {
           getState: () => [{ id: 77, added: new Date() }],
         },
@@ -67,7 +69,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
-      device: { sendText },
+      device: { sendText, sendRaw: rawSendVia(sendText) },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
 
@@ -103,7 +105,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
-      device: { sendText },
+      device: { sendText, sendRaw: rawSendVia(sendText) },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
 
@@ -129,7 +131,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
-      device: { sendText },
+      device: { sendText, sendRaw: rawSendVia(sendText) },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
 
@@ -147,7 +149,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
-      device: { sendText },
+      device: { sendText, sendRaw: rawSendVia(sendText) },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
     const cfg = createConfig({ sendRateLimit: { maxSends: 2, windowMs: 60_000 } });
@@ -167,7 +169,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
-      device: { sendText },
+      device: { sendText, sendRaw: rawSendVia(sendText) },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
     const cfg = createConfig({
@@ -194,6 +196,7 @@ describe("sendMessageMeshtastic", () => {
       myNodeNum: 123,
       device: {
         sendText,
+        sendRaw: rawSendVia(sendText),
         queue: {
           getState: () => queued,
         },
@@ -216,6 +219,7 @@ describe("sendMessageMeshtastic", () => {
       myNodeNum: 123,
       device: {
         sendText,
+        sendRaw: rawSendVia(sendText),
         queue: {
           getState: () => [{ id: 77, added: new Date() }],
         },
@@ -238,7 +242,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
-      device: { sendText },
+      device: { sendText, sendRaw: rawSendVia(sendText) },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -265,7 +269,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
-      device: { sendText },
+      device: { sendText, sendRaw: rawSendVia(sendText) },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -292,7 +296,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
-      device: { sendText },
+      device: { sendText, sendRaw: rawSendVia(sendText) },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -315,7 +319,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
-      device: { sendText },
+      device: { sendText, sendRaw: rawSendVia(sendText) },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -353,7 +357,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
-      device: { sendText },
+      device: { sendText, sendRaw: rawSendVia(sendText) },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -389,7 +393,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
-      device: { sendText },
+      device: { sendText, sendRaw: rawSendVia(sendText) },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -423,7 +427,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
-      device: { sendText },
+      device: { sendText, sendRaw: rawSendVia(sendText) },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -459,7 +463,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
-      device: { sendText },
+      device: { sendText, sendRaw: rawSendVia(sendText) },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -486,7 +490,7 @@ describe("sendMessageMeshtastic", () => {
     const handle = {
       accountId: "default",
       myNodeNum: 123,
-      device: { sendText },
+      device: { sendText, sendRaw: rawSendVia(sendText) },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -517,6 +521,7 @@ describe("sendMessageMeshtastic", () => {
       myNodeNum: 123,
       device: {
         sendText,
+        sendRaw: rawSendVia(sendText),
         queue: {
           getState: () => [{ id: 101, added: new Date() }],
         },
@@ -554,6 +559,7 @@ describe("sendMessageMeshtastic", () => {
       myNodeNum: 123,
       device: {
         sendText,
+        sendRaw: rawSendVia(sendText),
         queue: {
           getState: () => [{ id: 101, added: new Date() }],
         },
@@ -576,6 +582,7 @@ describe("sendMessageMeshtastic", () => {
       myNodeNum: 123,
       device: {
         sendText,
+        sendRaw: rawSendVia(sendText),
       },
     };
     getMeshtasticDeviceMock.mockReturnValue(handle);
@@ -613,7 +620,7 @@ describe("reserved broadcast refusal", () => {
     getMeshtasticDeviceMock.mockReturnValue({
       accountId: "default",
       myNodeNum: 123,
-      device: { sendText },
+      device: { sendText, sendRaw: rawSendVia(sendText) },
     });
 
     await expect(
@@ -627,7 +634,7 @@ describe("reserved broadcast refusal", () => {
     getMeshtasticDeviceMock.mockReturnValue({
       accountId: "default",
       myNodeNum: 123,
-      device: { sendText },
+      device: { sendText, sendRaw: rawSendVia(sendText) },
     });
 
     await expect(
@@ -643,7 +650,7 @@ describe("reserved broadcast refusal", () => {
     getMeshtasticDeviceMock.mockReturnValue({
       accountId: "default",
       myNodeNum: 123,
-      device: { sendText },
+      device: { sendText, sendRaw: rawSendVia(sendText) },
     });
 
     const result = await sendMessageMeshtastic("!00000002", "dm ok", {
@@ -670,7 +677,7 @@ describe("out-of-range node number refusal", () => {
       getMeshtasticDeviceMock.mockReturnValue({
         accountId: "default",
         myNodeNum: 123,
-        device: { sendText },
+        device: { sendText, sendRaw: rawSendVia(sendText) },
       });
 
       await expect(
@@ -684,7 +691,7 @@ describe("out-of-range node number refusal", () => {
 
   it("refuses at the device exit even when called directly", async () => {
     const sendText = vi.fn(async () => 42);
-    const handle = { accountId: "default", myNodeNum: 123, device: { sendText } };
+    const handle = { accountId: "default", myNodeNum: 123, device: { sendText, sendRaw: rawSendVia(sendText) } };
 
     await expect(
       sendTextWithoutBlockingForAck({ handle, text: "wrap", destination: 8589934591 }),
@@ -716,6 +723,7 @@ describe("unicode sends (issue #17)", () => {
       myNodeNum: 123,
       device: {
         sendText,
+        sendRaw: rawSendVia(sendText),
         queue: { getState: () => [] as Array<{ id: number; added?: Date }> },
       },
     };
