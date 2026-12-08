@@ -79,7 +79,7 @@ export type MeshtasticAccountConfig = {
   groupAllowFrom?: Array<string | number>;
   /** Default false: the send path refuses every channel/broadcast target (LoRa airtime rule). Set true to opt in to group transmission. Independent of this flag: the reserved broadcast address (4294967295 / ^all) is always refused. */
   groupTransmit?: boolean;
-  /** Cap on admitted agent turns. Default on, derived from the send limits (sessionSendRateLimit per sender, sendRateLimit per account); explicit values can only tighten it. */
+  /** Cap on admitted agent turns. Default on, derived from the send limits (sessionSendRateLimit per sender, the effective sendRateLimit per account, which follows airtimeBudget); explicit values can only tighten it. */
   inboundTurnBudget?: {
     enabled?: boolean;
     perSender?: number;
@@ -110,8 +110,10 @@ export type MeshtasticAccountConfig = {
   textChunkLimit?: number;
   /** Prefix multi-part replies with "[n/N] " so the receiver can spot missing or reordered parts. Default false. The prefix counts against textChunkLimit. */
   chunkNumbering?: boolean;
-  /** Outbound flood guard: cap airtime packets per rolling window (defaults: 20/10min DMs, 3/10min group). Refuses with a retry hint when tripped. Set enabled:false to disable. */
+  /** Outbound flood guard: cap airtime packets per rolling window (defaults: DM packets derived from airtimeBudget, 26/10min on LongFast, or 20/10min with airtimeBudget off; 3/10min group). Refuses with a retry hint when tripped. Set enabled:false to disable. */
   sendRateLimit?: { enabled?: boolean; maxSends?: number; windowMs?: number; groupMaxSends?: number };
+  /** Airtime budget: charges every sent packet its real LoRa time on air (from the node's radio settings) and caps the bot at dutyCyclePercent of a rolling window. Default on, 9% of one hour (EU868 allows 10% for all node traffic). Charges persist across restarts. With it on, sendRateLimit.maxSends defaults to the full-size packets that fit in its window. */
+  airtimeBudget?: { enabled?: boolean; dutyCyclePercent?: number; windowMs?: number };
   /** Low-level per-producing-session packet and trimmed UTF-8 byte budgets. Independent of the account guard. */
   sessionSendRateLimit?: { enabled?: boolean; maxSends?: number; maxBytes?: number; windowMs?: number; groupMaxSends?: number };
   /** Inbound durability (#8): at-least-once delivery across gateway restarts. Admitted frames are logged locally before dispatch and replayed after a restart. Default ON; set enabled:false to opt out (delete the .sqlite + sidecars when opting out). */

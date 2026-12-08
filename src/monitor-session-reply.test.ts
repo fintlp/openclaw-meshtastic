@@ -120,7 +120,9 @@ describe("Meshtastic production monitor producing-session replies", () => {
     onMessage({
       id: 1, rxTime: new Date(), type: "direct", from: 2, to: 123, channel: 0, data: "hello",
     });
-    await vi.waitFor(() => expect(hostOnErrorMock).toHaveBeenCalledTimes(1));
+    // The first inbound dispatch lazy-loads host modules (~0.8 s on CI runners),
+    // close to the 1 s waitFor default; allow more time.
+    await vi.waitFor(() => expect(hostOnErrorMock).toHaveBeenCalledTimes(1), { timeout: 5_000 });
     const refusal = hostOnErrorMock.mock.calls[0]![0];
     expect(refusal).toBeInstanceOf(SessionSendRateLimitExceededError);
     expect((refusal as SessionSendRateLimitExceededError).retryAfterMs).toBeGreaterThan(0);

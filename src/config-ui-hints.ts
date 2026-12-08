@@ -47,7 +47,7 @@ export const meshtasticChannelConfigUiHints = {
   },
   inboundTurnBudget: {
     label: "Meshtastic Inbound Turn Budget",
-    help: "Caps admitted agent turns. Default on and derived from the airtime budget: perSender = sessionSendRateLimit.maxSends, perAccount = sendRateLimit.maxSends, each over its own window (10 and 20 per 10 minutes by default). perSender, perAccount and windowMs can only make it tighter. Over budget, a message is dropped with one log line per sender and window: no agent turn, no reply, no airtime. Replays after a restart are not charged.",
+    help: "Caps admitted agent turns. Default on and derived from the airtime budget: perSender = sessionSendRateLimit.maxSends, perAccount = the effective sendRateLimit.maxSends, each over its own window (10 per sender and 26 per account per 10 minutes on LongFast by default). perSender, perAccount and windowMs can only make it tighter. Over budget, a message is dropped with one log line per sender and window: no agent turn, no reply, no airtime. Replays after a restart are not charged.",
   },
   groupMonitorMode: {
     label: "Meshtastic Group Monitor Mode",
@@ -67,7 +67,11 @@ export const meshtasticChannelConfigUiHints = {
   },
   sendRateLimit: {
     label: "Meshtastic Send Rate Limit",
-    help: "Flood guard: caps outbound airtime packets per rolling window (default 20 per 10 minutes for DMs, 3 for group channels). Refuses with a retry hint when tripped. Set enabled:false to disable.",
+    help: "Flood guard: caps outbound airtime packets per rolling window. DM default follows airtimeBudget: the full-size packets that fit in its share of the window (26 per 10 minutes on LongFast, fewer on slower presets), or 20 with airtimeBudget off. Group channels: 3. An explicit maxSends wins. Refuses with a retry hint when tripped. Set enabled:false to disable.",
+  },
+  airtimeBudget: {
+    label: "Meshtastic Airtime Budget",
+    help: "Charges every sent packet its real LoRa time on air, computed from the node's radio settings (LongFast until the node reports them), and refuses a message whole when the bot would exceed dutyCyclePercent of the rolling window. Default on, 9% of one hour (324 s): EU868 allows 10% for all node traffic, 1% stays free for relays, telemetry and ACKs. Charges persist across gateway restarts.",
   },
   sessionSendRateLimit: {
     label: "Per-Session Send Rate Limit",

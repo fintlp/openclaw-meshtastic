@@ -1,0 +1,60 @@
+import { describe, expect, it, vi } from "vitest";
+
+const { configListeners } = vi.hoisted(() => ({
+  configListeners: [] as Array<(config: unknown) => void>,
+}));
+
+vi.mock("@meshtastic/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@meshtastic/core")>();
+  class FakeMeshDevice {
+    events = {
+      onDeviceStatus: { subscribe: () => () => undefined },
+      onMyNodeInfo: { subscribe: () => () => undefined },
+      onConfigPacket: {
+        subscribe: (fn: (config: unknown) => void) => {
+          configListeners.push(fn);
+          return () => undefined;
+        },
+      },
+    };
+    async disconnect() {}
+  }
+  return { ...actual, MeshDevice: FakeMeshDevice };
+});
+
+vi.mock("@meshtastic/transport-node", () => ({
+  TransportNode: { create: vi.fn(async () => ({})) },
+}));
+
+import { getAccountRadio } from "./airtime.js";
+import { connectMeshtasticDevice, disconnectMeshtasticDevice } from "./device-client.js";
+import { MESHTASTIC_FALLBACK_RADIO } from "./lora-radio.js";
+
+describe("connectMeshtasticDevice LoRa settings", () => {
+  it("records the node's LoRa preset for airtime accounting and survives junk config packets", async () => {
+    await connectMeshtasticDevice({
+      accountId: "acct-lora",
+      transport: "tcp",
+      host: "192.0.2.21",
+      port: 4403,
+      tls: false,
+      serialPath: "",
+      baudRate: 115200,
+      autoConfigure: false,
+    });
+    const emit = (config: unknown) => configListeners.forEach((fn) => fn(config));
+    expect(getAccountRadio("acct-lora", MESHTASTIC_FALLBACK_RADIO).reported).toBe(false);
+
+    emit({ payloadVariant: { case: "device", value: {} } });
+    emit(null);
+    expect(getAccountRadio("acct-lora", MESHTASTIC_FALLBACK_RADIO).reported).toBe(false);
+
+    emit({ payloadVariant: { case: "lora", value: { usePreset: true, modemPreset: 1 } } });
+    expect(getAccountRadio("acct-lora", MESHTASTIC_FALLBACK_RADIO)).toEqual({
+      radio: { bandwidthHz: 125_000, spreadingFactor: 12, codingRate: 8, preambleSymbols: 16 },
+      reported: true,
+    });
+
+    await disconnectMeshtasticDevice("acct-lora");
+  });
+});
