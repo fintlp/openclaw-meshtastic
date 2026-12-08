@@ -6,6 +6,7 @@ import {
   createScopedDmSecurityResolver,
 } from "openclaw/plugin-sdk/channel-config-helpers";
 import { createChatChannelPlugin } from "openclaw/plugin-sdk/channel-core";
+import type { OpenClawConfig } from "openclaw/plugin-sdk/config-contracts";
 import { createPairingPrefixStripper } from "openclaw/plugin-sdk/channel-pairing";
 import { createAllowlistProviderOpenWarningCollector } from "openclaw/plugin-sdk/channel-policy";
 import {
@@ -45,6 +46,7 @@ import {
   resolveMeshtasticSenderToolDenials,
 } from "./policy.js";
 import { probeMeshtastic } from "./probe.js";
+import { collectToolExposureFindings } from "./tool-exposure.js";
 import { resolveMeshtasticOutboundSessionRoute } from "./session-route.js";
 import { meshtasticSetupContract, meshtasticSetupWizard } from "./setup-surface.js";
 import type { CoreConfig, MeshtasticGroupConfig, MeshtasticProbe } from "./types.js";
@@ -331,6 +333,27 @@ export const meshtasticPlugin: ChannelPlugin<ResolvedMeshtasticAccount, Meshtast
     security: {
       resolveDmPolicy: resolveMeshtasticDmPolicy,
       collectWarnings: collectMeshtasticGroupPolicyWarnings,
+      // Mesh-specific: paired senders are mostly psk-grade, so flag exec- or
+      // write-capable agents behind any admitting policy, not just "open" (#81).
+      collectAuditFindings: ({ cfg, account }) => {
+        const config = account.config;
+        const groupPolicy = config.groupPolicy ?? "disabled";
+        const sessionGroups =
+          groupPolicy !== "disabled" && config.groupMonitorMode === "session"
+            ? Object.entries(config.groups ?? { "*": {} }).map(([key, group]) => ({
+                key,
+                tools: group?.tools,
+              }))
+            : [];
+        return collectToolExposureFindings({
+          channel: "meshtastic",
+          cfg: cfg as OpenClawConfig,
+          accountId: account.accountId,
+          dmPolicy: config.dmPolicy ?? "pairing",
+          dmVerified: config.dmIdentity === "strict",
+          sessionGroups,
+        });
+      },
     },
     outbound: {
       base: meshtasticOutboundBaseAdapter,
