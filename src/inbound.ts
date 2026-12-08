@@ -18,6 +18,12 @@ import {
   meshtasticDedupeKey,
   type DurabilityStore,
 } from "./durability.js";
+import {
+  checkDmReplay,
+  logDmReplayDrop,
+  parseDmPacketId,
+  recordDmAdmitted,
+} from "./dm-replay.js";
 import type { OpenClawConfig } from "openclaw/plugin-sdk/config-contracts";
 import {
   deliverFormattedTextWithAttachments,
@@ -60,7 +66,9 @@ import { notifyOwnerInMainSession } from "./weak-dm-notify.js";
 import { getMeshtasticRuntime } from "./runtime.js";
 import { sendMessageMeshtastic } from "./send.js";
 import { resolveChunkLimitBytes } from "./chunk-limit.js";
+import { resolveMeshtasticDisableBlockStreaming } from "./block-streaming.js";
 import { formatReactionNote, isOwnSentPacket } from "./tapback.js";
+import { revalidateSignedIdentity } from "./node-book.js";
 import type { CoreConfig, MeshtasticInboundMessage } from "./types.js";
 
 const CHANNEL_ID = "meshtastic" as const;
@@ -684,6 +692,49 @@ export async function handleMeshtasticInbound(params: {
     return;
   }
 
+  // DM replay history (#93): the durability dedupe above covers 24 h. A
+  // recorded DM re-sent on air later would otherwise pass again with the
+  // original sender's identity, so admitted DMs are remembered by
+  // (from, packet id) for 30 days and a repeat is dropped. Exempt: a replay
+  // from the plugin's own durability store (replayOf) and a redelivery of a
+  // pending durability row (redeliverEventId); both are the same frame
+  // finishing its first delivery, not a new one. Check and record run
+  // synchronously together, so two concurrent copies cannot both pass.
+  // Channel messages keep the 24 h durability window only.
+  if (!message.isGroup) {
+    const dmPacketId = parseDmPacketId(message.messageId);
+    if (dmPacketId !== undefined) {
+      const historyLog = (line: string) => runtime.log?.(line);
+      if (params.replayOf === undefined && redeliverEventId === undefined) {
+        const seen = checkDmReplay({
+          accountId: account.accountId,
+          from: message.senderNodeNum,
+          packetId: dmPacketId,
+          log: historyLog,
+        });
+        if (seen.replay) {
+          logDmReplayDrop({
+            accountId: account.accountId,
+            senderId: message.senderId,
+            packetId: dmPacketId,
+            firstAdmittedAt: seen.firstAdmittedAt,
+            log: historyLog,
+          });
+          return;
+        }
+      }
+      recordDmAdmitted({
+        accountId: account.accountId,
+        from: message.senderNodeNum,
+        packetId: dmPacketId,
+        verified:
+          message.senderIdentity?.grade === "pki-verified" &&
+          message.senderIdentity.firstContact !== true,
+        log: historyLog,
+      });
+    }
+  }
+
   // Durability intake + claim (#8): session-bound frames are logged as
   // admitted (admission is decided above) and claimed with a lease BEFORE any
   // dispatch work. Attempts count at claim, so process deaths and crash loops
@@ -757,19 +808,44 @@ export async function handleMeshtasticInbound(params: {
   // Sender identity (issue #7) rides the envelope as STRUCTURED channel
   // context — the same spoof-proof mechanism as the replay tag below — never
   // string-concatenated into the message text where a sender could forge it.
+  // A replayed "signed" annotation (#90) is re-checked against the current
+  // pin; a stale one is shown as psk-grade. Display only, like the grade.
+  const senderIdentity =
+    message.senderIdentity?.grade === "signed" && params.replayOf !== undefined
+      ? revalidateSignedIdentity(account.accountId, message.senderNodeNum, message.senderIdentity)
+      : message.senderIdentity;
   const structuredContext = [
-    ...(message.senderIdentity
+    ...(senderIdentity
       ? [
           {
             label: "Meshtastic Sender Identity",
             source: "meshtastic",
             type: "mesh_sender_identity",
             payload: {
-              grade: message.senderIdentity.grade,
-              ...(message.senderIdentity.keyFp ? { keyFp: message.senderIdentity.keyFp } : {}),
-              ...(message.senderIdentity.firstContact ? { firstContact: true } : {}),
-              ...(message.senderIdentity.detail
-                ? { detail: message.senderIdentity.detail }
+              grade: senderIdentity.grade,
+              ...(senderIdentity.keyFp ? { keyFp: senderIdentity.keyFp } : {}),
+              ...(senderIdentity.firstContact ? { firstContact: true } : {}),
+              ...(senderIdentity.detail ? { detail: senderIdentity.detail } : {}),
+            },
+          },
+        ]
+      : []),
+    // #83: tell the agent when a channel's key is publicly known, so it does
+    // not treat a channel sender number as proof of identity.
+    ...(message.isGroup && message.channelKey
+      ? [
+          {
+            label: "Meshtastic Channel Key",
+            source: "meshtastic",
+            type: "mesh_channel_key",
+            payload: {
+              channel: message.meshChannel,
+              key: message.channelKey,
+              ...(message.channelKey === "public"
+                ? {
+                    detail:
+                      "Publicly known key (default, simpleN or none): anyone in range can read this channel and post as any sender.",
+                  }
                 : {}),
             },
           },
@@ -875,10 +951,7 @@ export async function handleMeshtasticInbound(params: {
           // message tool, which does not fit this channel.
           sourceReplyDeliveryMode: "automatic",
           skillFilter: groupMatch.groupConfig?.skills,
-          disableBlockStreaming:
-            typeof account.config.blockStreaming === "boolean"
-              ? !account.config.blockStreaming
-              : undefined,
+          disableBlockStreaming: resolveMeshtasticDisableBlockStreaming(account.config),
         },
         record: {
           onRecordError: (err) => {

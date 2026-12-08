@@ -10,9 +10,21 @@ import {
 import { isOutboundEcho, rememberOutboundEcho } from "./echo-dedupe.js";
 import { appendGroupLogEntryOnce, pruneGroupLog, resolveGroupLogLimits } from "./group-log.js";
 import { handleMeshtasticInbound } from "./inbound.js";
+import { ChannelKeyTable, formatPublicChannelWarning } from "./channel-key.js";
+import { mayLogGroupText, resolveOkToMqttPolicy } from "./ok-to-mqtt.js";
+import { resolveMeshtasticEffectiveGroupMatch } from "./policy.js";
 import { registerWeakDmReleaser } from "./weak-dm-hold.js";
-import { isPublicChannelPsk, mayLogGroupText, resolveOkToMqttPolicy } from "./ok-to-mqtt.js";
 import { DEFAULT_DURABILITY_CONFIG, type DurabilityStore } from "./durability.js";
+import {
+  enqueueSystemEvent,
+  resolveMainSessionKeyFromConfig,
+} from "openclaw/plugin-sdk/system-event-runtime";
+import {
+  decodeSensorText,
+  formatSensorAlert,
+  resolveSensorAlertPolicy,
+  SensorAlertGate,
+} from "./sensor-alerts.js";
 import { formatMeshtasticChannelTarget, formatMeshtasticNodeId } from "./normalize.js";
 import {
   clearNodeKeyPin,
@@ -25,6 +37,7 @@ import {
   observeNodeKey,
   pruneRepinMarkers,
   senderIdentityFromObservation,
+  senderIdentityFromSignedClaim,
   setKeyEventSink,
   setRepinMarker,
   subscribeNodeBook,
@@ -42,6 +55,13 @@ import { formatMeshtasticEndpoint } from "./transport.js";
 import type { RuntimeEnv } from "./runtime-api.js";
 import { getMeshtasticRuntime } from "./runtime.js";
 import { TapbackMarks, isReactionEmoji, tapbackFromDecoded } from "./tapback.js";
+import {
+  clearChannelInfo,
+  formatChannelInfoSummary,
+  listChannelInfo,
+  recordChannelInfo,
+} from "./channel-info.js";
+import { readXeddsaSigned } from "./unknown-fields.js";
 import type { CoreConfig, MeshtasticInboundMessage, MeshtasticSenderIdentity } from "./types.js";
 
 type MeshtasticMonitorOptions = {
@@ -107,6 +127,13 @@ type MeshtasticPacket = {
   to: number;
   channel: number;
   data: string;
+};
+
+type SensorPacket = {
+  id: number;
+  from: number;
+  channel?: number;
+  data?: Uint8Array;
 };
 
 export function buildInboundMessage(params: {
@@ -210,6 +237,8 @@ export function monitorMeshtasticProvider(
     installUnknownVariantGuard(handle.device, logger, account.accountId);
 
     const allowedChannels = new Set(account.config.channels ?? [0]);
+    // A new connection replays the node's channels; forget the old ones.
+    clearChannelInfo(account.accountId);
     const unsubscribers: Array<() => void> = [];
 
     // Identity gate (#33): node ids on the manual-verification list (either
@@ -265,12 +294,18 @@ export function monitorMeshtasticProvider(
     ).onDeviceMetadataPacket as
       | {
           subscribe?: (
-            fn: (meta: { data?: { firmwareVersion?: unknown } }) => void,
+            fn: (meta: { from?: unknown; data?: { firmwareVersion?: unknown } }) => void,
           ) => (() => void) | void;
         }
       | undefined;
     if (typeof metadataEvent?.subscribe === "function") {
       const unsub = metadataEvent.subscribe((meta) => {
+        // Local FromRadio.metadata only (from = 0 in @meshtastic/core 2.6.7).
+        // Remote ADMIN_APP metadata responses fire the same event with the
+        // sender's node number and must not set the gateway version (#91).
+        if (meta?.from !== 0) {
+          return;
+        }
         if (typeof meta?.data?.firmwareVersion !== "string") {
           return;
         }
@@ -339,6 +374,8 @@ export function monitorMeshtasticProvider(
       pkiEncrypted: boolean;
       publicKey?: string;
       observation?: NodeKeyObservation;
+      /** MeshPacket.xeddsa_signed (field 22, firmware 2.8+), read from unknown fields (#90). */
+      xeddsaSigned?: boolean;
     };
     const PROVENANCE_MAX_ENTRIES = 2000;
     const packetProvenance = new Map<string, PacketProvenance>();
@@ -354,13 +391,23 @@ export function monitorMeshtasticProvider(
         }
       }
     };
-    const senderIdentityFor = (from: number, id: number): MeshtasticSenderIdentity => {
+    const senderIdentityFor = (
+      from: number,
+      id: number,
+      isBroadcast: boolean,
+    ): MeshtasticSenderIdentity => {
       const key = provenanceKey(from, id);
       const prov = packetProvenance.get(key);
       if (prov) {
         // Consume the entry: a grade is never re-read by a later packet that
         // recycles the same (from, id). One packet, one graded read.
         packetProvenance.delete(key);
+      }
+      if (prov && !prov.pkiEncrypted && prov.xeddsaSigned && isBroadcast) {
+        // #90: the node verified an XEdDSA signature on this broadcast. Shown
+        // as "signed" only with key continuity from the keybook; annotation
+        // only, the identity gate grants nothing for it.
+        return senderIdentityFromSignedClaim(account.accountId, from);
       }
       if (!prov || !prov.pkiEncrypted) {
         // Channel-PSK or cleartext provenance (or the HTTP transport, whose
@@ -383,9 +430,46 @@ export function monitorMeshtasticProvider(
       return identity;
     };
 
-    // Group log OK-to-MQTT policy: which channel indices use a public key
-    // (default/none). A channel missing here counts as public (fail closed).
-    const channelIsPublic = new Map<number, boolean>();
+    // Which channel indices use a public key (default, simpleN or none), as
+    // the node reports them (#83). Read by the group log OK-to-MQTT policy (a
+    // channel with no class yet counts as public there, fail closed), the
+    // inbound context and the public-channel warning.
+    const channelKeys = new ChannelKeyTable();
+    const channelIsPublic = (index: number): boolean | undefined => {
+      const keyClass = channelKeys.classOf(index);
+      return keyClass === undefined ? undefined : keyClass === "public";
+    };
+    // Warn once per connection for each public channel that groupPolicy
+    // admits. Sender allowlists on such a channel only match node numbers,
+    // which anyone in range can claim.
+    const warnedPublicChannels = new Set<number>();
+    const groupPolicyForWarning = account.config.groupPolicy ?? "disabled";
+    const channelIsAdmitted = (index: number): boolean => {
+      if (groupPolicyForWarning === "disabled" || !allowedChannels.has(index)) {
+        return false;
+      }
+      const match = resolveMeshtasticEffectiveGroupMatch({
+        cfg,
+        account,
+        target: formatMeshtasticChannelTarget(index),
+      });
+      if (match.groupConfig?.enabled === false || match.wildcardConfig?.enabled === false) {
+        return false;
+      }
+      return groupPolicyForWarning === "open" || (match.hasConfiguredGroups && match.allowed);
+    };
+    const warnPublicAdmittedChannels = () => {
+      for (const index of channelKeys.indices()) {
+        if (warnedPublicChannels.has(index) || channelKeys.classOf(index) !== "public") {
+          continue;
+        }
+        if (!channelIsAdmitted(index)) {
+          continue;
+        }
+        warnedPublicChannels.add(index);
+        console.warn(formatPublicChannelWarning(account.accountId, index));
+      }
+    };
     // Sender bitfield per decoded packet, keyed by (from, id) like the
     // provenance map. Bounded; read (not consumed) by the digest hook, which
     // dedupes on its own.
@@ -408,15 +492,73 @@ export function monitorMeshtasticProvider(
     // own channels on every transport, so the plugin keeps no channel keys (#89).
     unsubscribers.push(
       handle.device.events.onChannelPacket.subscribe(
-        (channel: { index?: number; settings?: { psk?: Uint8Array } }) => {
+        (channel: { index?: number; role?: number; settings?: { psk?: Uint8Array } }) => {
           opts.statusSink?.({
             lastEventAt: Date.now(),
             lastTransportActivityAt: Date.now(),
           });
-          channelIsPublic.set(channel.index ?? 0, isPublicChannelPsk(channel.settings?.psk));
+          // #90: role, name and AES-CCM flag (use_aead) for status and the
+          // channel directory. Display only; never the key.
+          recordChannelInfo(account.accountId, channel);
+          channelKeys.set(channel.index ?? 0, channel.role, channel.settings?.psk);
+          try {
+            warnPublicAdmittedChannels();
+          } catch (err) {
+            logger.debug?.(
+              `[${account.accountId}] public-channel check failed: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
         },
       ),
     );
+
+    // Detection-sensor alerts (#85), off by default: a DETECTION_SENSOR_APP
+    // packet from a listed node becomes a system note in the main agent
+    // session. No agent turn, no reply, nothing on air. Errors stay here.
+    const sensorAlertPolicy = resolveSensorAlertPolicy(account.config.sensorAlerts);
+    const sensorEvents = (
+      handle.device.events as {
+        onDetectionSensorPacket?: { subscribe: (fn: (packet: SensorPacket) => void) => () => void };
+      }
+    ).onDetectionSensorPacket;
+    if (sensorAlertPolicy.enabled && sensorEvents) {
+      const sensorGate = new SensorAlertGate(sensorAlertPolicy);
+      unsubscribers.push(
+        sensorEvents.subscribe((packet: SensorPacket) => {
+          try {
+            if (!packet || typeof packet.from !== "number" || packet.from === handle.myNodeNum) {
+              return;
+            }
+            const nodeId = formatMeshtasticNodeId(packet.from);
+            const decision = sensorGate.decide(packet.from, packet.id);
+            if (decision !== "deliver") {
+              logger.debug?.(`[${account.accountId}] sensor packet ${packet.id} from ${nodeId}: ${decision}`);
+              return;
+            }
+            const note = formatSensorAlert({
+              nodeNum: packet.from,
+              nodeName: getNodeLongName(account.accountId, packet.from),
+              text: decodeSensorText(packet.data),
+              channel: packet.channel ?? 0,
+            });
+            const queued = enqueueSystemEvent(note, {
+              sessionKey: resolveMainSessionKeyFromConfig(),
+              contextKey: `meshtastic:sensor:${account.accountId}:${packet.from}`,
+              replace: true,
+            });
+            console.log(
+              `[${account.accountId}] sensor alert from ${nodeId} ${queued ? "queued for the main session" : "not queued"} (no agent turn)`,
+            );
+          } catch (err) {
+            logger.debug?.(
+              `[${account.accountId}] sensor alert failed: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+        }),
+      );
+    } else if (sensorAlertPolicy.enabled) {
+      console.warn(`[${account.accountId}] sensorAlerts is on, but this Meshtastic library has no detection sensor events`);
+    }
 
     // Shared dispatch path for live intake and durability replay (#8, m4):
     // one builder, identical params, channel filter applied in both modes.
@@ -466,7 +608,7 @@ export function monitorMeshtasticProvider(
           !mayLogGroupText({
             policy: okToMqttPolicy,
             senderNodeNum: admitted.senderNodeNum,
-            channelIsPublic: channelIsPublic.get(admitted.meshChannel),
+            channelIsPublic: channelIsPublic(admitted.meshChannel),
             bitfield: packetBitfields.get(`${admitted.senderNodeNum}:${packetId}`),
           })
         ) {
@@ -669,6 +811,7 @@ export function monitorMeshtasticProvider(
                 pkiEncrypted,
                 publicKey,
                 observation,
+                xeddsaSigned: readXeddsaSigned(meshPacket),
               });
               return;
             }
@@ -707,7 +850,7 @@ export function monitorMeshtasticProvider(
         if (tapback && !isReactionEmoji(packet.data ?? "")) {
           // A tapback flag on a payload that is not a short pure emoji is
           // malformed or hostile: no turn, no system event.
-          senderIdentityFor(packet.from, packet.id);
+          senderIdentityFor(packet.from, packet.id, packet.type === "broadcast");
           logger.info?.(
             `[${account.accountId}] drop malformed tapback from ${formatMeshtasticNodeId(packet.from)} (${packet.type}, payload is not an emoji)`,
           );
@@ -718,10 +861,20 @@ export function monitorMeshtasticProvider(
             const message = buildInboundMessage({
               packet,
               myNodeNum: handle.myNodeNum,
-              senderIdentity: senderIdentityFor(packet.from, packet.id),
+              senderIdentity: senderIdentityFor(
+                packet.from,
+                packet.id,
+                packet.type === "broadcast",
+              ),
             });
             if (!message) {
               return;
+            }
+            if (message.isGroup) {
+              const channelKey = channelKeys.classOf(message.meshChannel);
+              if (channelKey) {
+                message.channelKey = channelKey;
+              }
             }
             if (tapback) {
               // Reaction note, not a turn: handleMeshtasticInbound runs the
@@ -839,6 +992,12 @@ export function monitorMeshtasticProvider(
     // start — after the connect replay and the manual-verification marks,
     // so pins and marks are in place for the key-difference comparison.
     emitStartupLines();
+
+    // #90: one line with the node's channels and their encryption mode
+    // (aes-ccm = use_aead, firmware 2.8+). Never the key.
+    console.log(
+      `[${account.accountId}] meshtastic: node channels: ${formatChannelInfoSummary(listChannelInfo(account.accountId))}`,
+    );
 
     // console.log, not logger.info — child-logger info lines never reach
     // gateway.log (default 'info' level, no override; ctx.log and console.*

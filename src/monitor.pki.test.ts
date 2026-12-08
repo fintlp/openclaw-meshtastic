@@ -777,9 +777,13 @@ describe("security rework (#7 review)", () => {
       });
     });
 
-    function fireMetadata(subs: Record<string, Handler[]>, firmwareVersion: string): void {
+    function fireMetadata(
+      subs: Record<string, Handler[]>,
+      firmwareVersion: string,
+      from = 0,
+    ): void {
       for (const fn of subs.onDeviceMetadataPacket ?? []) {
-        fn({ data: { firmwareVersion } } as never);
+        fn({ from, data: { firmwareVersion } } as never);
       }
     }
 
@@ -900,6 +904,16 @@ describe("security rework (#7 review)", () => {
       await vi.waitFor(() =>
         expect(consoleLogSpy).toHaveBeenCalledWith(expect.stringContaining("CVE-2025-53627")),
       );
+      abortController.abort();
+      await monitorPromise;
+    });
+
+    it("ignores metadata a remote node sends over the mesh (#91)", async () => {
+      const { consoleLogSpy, subs, abortController, monitorPromise } = await startWith();
+      consoleLogSpy.mockClear();
+      fireMetadata(subs, "2.4.0", 0x1234abcd);
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      expect(consoleLogSpy).not.toHaveBeenCalledWith(expect.stringContaining("CVE-2025-53627"));
       abortController.abort();
       await monitorPromise;
     });

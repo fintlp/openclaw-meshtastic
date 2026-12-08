@@ -5,6 +5,12 @@ Skills in this folder are published to ClawHub separately from the plugin, with 
 ## meshtastic-connect Unreleased
 
 - New: setup of `commands.ownerAllowFrom` for the weak-encryption DM hold (`/meshtastic_approve`), with the warning that `config set` replaces the list. Ships with the next skill release; the hold itself is in the plugin.
+## meshtastic-connect 1.1.2 - unreleased
+
+- Task-first description: "Send and receive Meshtastic LoRa messages from your OpenClaw agent".
+- Warns against the unscoped ClawHub listing `openclaw-meshtastic`, the dormant upstream build without the send limits, the identity gate or inbound durability.
+- HTTP port corrected: the node's web server runs on port 80 (443 with TLS), so set `port` when choosing HTTP. The old text said 4433 and that HTTP must be enabled on the node.
+- Publish with the display name "Meshtastic Connect" set in the ClawHub web upload dialog, because the CLI ignores `--name` on updates.
 
 ## meshtastic-connect 1.1.1 - 2026-12-07
 
