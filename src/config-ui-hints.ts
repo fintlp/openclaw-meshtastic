@@ -3,7 +3,7 @@ import type { ChannelConfigUiHint } from "openclaw/plugin-sdk/core";
 export const meshtasticChannelConfigUiHints = {
   "": {
     label: "Meshtastic",
-    help: "Meshtastic mesh channel via official protobuf transports: HTTP API (4433), native TCP (4403, e.g. go-meshtastic-serial2tcp), or USB serial.",
+    help: "Meshtastic mesh channel via official protobuf transports: HTTP API (80, or 443 with TLS), native TCP (4403, e.g. go-meshtastic-serial2tcp), or USB serial.",
   },
   transport: {
     label: "Meshtastic Transport",
@@ -11,11 +11,11 @@ export const meshtasticChannelConfigUiHints = {
   },
   host: {
     label: "Meshtastic Host",
-    help: "Hostname or IP for http/tcp. Optional port suffix (host:4433 or host:4403) is supported.",
+    help: "Hostname or IP for http/tcp. Optional port suffix (host:80 or host:4403) is supported.",
   },
   port: {
     label: "Meshtastic Port",
-    help: "Port for the selected transport (default 4433 for http, 4403 for tcp). Ignored when host includes a port.",
+    help: "Port for the selected transport (default 4403 for tcp, 80 for http, 443 for http with tls). Ignored when host includes a port.",
   },
   tls: {
     label: "Meshtastic TLS",
@@ -45,6 +45,10 @@ export const meshtasticChannelConfigUiHints = {
     label: "Meshtastic Group Transmit",
     help: "Default false: the send path refuses every channel/broadcast message (LoRa airtime rule). Set true to opt in to group transmission. The reserved broadcast address (4294967295 / ^all) is always refused.",
   },
+  inboundTurnBudget: {
+    label: "Meshtastic Inbound Turn Budget",
+    help: "Caps admitted agent turns. Default on and derived from the airtime budget: perSender = sessionSendRateLimit.maxSends, perAccount = the effective sendRateLimit.maxSends, each over its own window (10 per sender and 26 per account per 10 minutes on LongFast by default). perSender, perAccount and windowMs can only make it tighter. Over budget, a message is dropped with one log line per sender and window: no agent turn, no reply, no airtime. Replays after a restart are not charged.",
+  },
   groupMonitorMode: {
     label: "Meshtastic Group Monitor Mode",
     help: '"digest" (default) writes admitted channel messages to state/meshtastic-group-log.jsonl without waking an agent session. "session" routes each one to an agent session. Only applies when groupPolicy admits channel traffic (default "disabled").',
@@ -63,7 +67,11 @@ export const meshtasticChannelConfigUiHints = {
   },
   sendRateLimit: {
     label: "Meshtastic Send Rate Limit",
-    help: "Flood guard: caps outbound airtime packets per rolling window (default 20 per 10 minutes for DMs, 3 for group channels). Refuses with a retry hint when tripped. Set enabled:false to disable.",
+    help: "Flood guard: caps outbound airtime packets per rolling window. DM default follows airtimeBudget: the full-size packets that fit in its share of the window (26 per 10 minutes on LongFast, fewer on slower presets), or 20 with airtimeBudget off. Group channels: 3. An explicit maxSends wins. Refuses with a retry hint when tripped. Set enabled:false to disable.",
+  },
+  airtimeBudget: {
+    label: "Meshtastic Airtime Budget",
+    help: "Charges every sent packet its real LoRa time on air, computed from the node's radio settings (LongFast until the node reports them), and refuses a message whole when the bot would exceed dutyCyclePercent of the rolling window. Default on, 9% of one hour (324 s): EU868 allows 10% for all node traffic, 1% stays free for relays, telemetry and ACKs. Charges persist across gateway restarts. Measured guards from the node's own telemetry (used while under 5 minutes old): nodeCeilingPercent (default 10) refuses when the node's measured TX share of the last hour (airUtilTx, all its traffic) would pass it; busyChannelPercent (default 25, the firmware's polite limit; 0 turns it off) refuses while channel utilization is at or above it.",
   },
   sessionSendRateLimit: {
     label: "Per-Session Send Rate Limit",

@@ -17,6 +17,8 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach } from "vitest";
+import { clearAirtimeState } from "../src/airtime.js";
+import { clearTurnBudgetState } from "../src/turn-budget.js";
 import { resetDmReplayHistoryForTests } from "../src/dm-replay.js";
 
 const inheritedTmpdir = process.env.TMPDIR ?? tmpdir();
@@ -67,3 +69,10 @@ afterAll(() => {
 export const testRunRoot = runRoot;
 export const testStateDir = stateDir;
 export const testTmpDir = tmpDir;
+
+// The inbound turn budget is process-wide state; give every test a fresh one
+// so suites that dispatch many turns from one sender stay independent.
+beforeEach(() => {
+  clearTurnBudgetState();
+  clearAirtimeState();
+});
