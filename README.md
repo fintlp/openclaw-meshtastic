@@ -29,6 +29,8 @@ Meshtastic is the largest LoRa mesh ecosystem there is — cheap hardware, phone
    openclaw onboard   # choose Meshtastic
    ```
 
+   Use the scoped name `@fintlp/openclaw-meshtastic`. The unscoped ClawHub listing `openclaw-meshtastic` is the dormant upstream build from May 2026, without the send limits, the identity gate or inbound durability.
+
    `openclaw plugins inspect` will show Trust `provenance-invalid` for community ClawHub plugins — that is expected, not a fault (details in [docs/PUBLISHING.md](docs/PUBLISHING.md)).
 
    The wizard asks how the gateway reaches your node (TCP 4403 / HTTP 80 / USB serial), **probes the connection before writing anything** (with targeted fixes for the classic traps — see below), reads the node's identity (ID, name, LoRa region) off the radio, and walks you through access policy with the safe defaults pre-selected.
