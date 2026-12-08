@@ -145,6 +145,14 @@ const MeshtasticAccountSchemaBase = z
       .strict()
       .optional(),
     sessionSendRateLimit: MeshtasticSessionSendRateLimitSchema.optional(),
+    airtimeBudget: z
+      .object({
+        enabled: z.boolean().optional(),
+        dutyCyclePercent: z.number().gt(0).max(100).optional(),
+        windowMs: z.number().int().min(60_000).max(86_400_000).optional(),
+      })
+      .strict()
+      .optional(),
     inboundTurnBudget: z
       .object({
         enabled: z.boolean().optional(),

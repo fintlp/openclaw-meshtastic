@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { clearOutboundEchoCache, isOutboundEcho } from "./echo-dedupe.js";
+import { clearAirtimeState } from "./airtime.js";
 import { clearSendRateLimitState } from "./rate-limit.js";
 import { chunkUtf8, sendMessageMeshtastic, sendTextWithoutBlockingForAck } from "./send.js";
 import { UNICODE_CORPUS } from "./test-fixtures/unicode-corpus.js";
@@ -160,6 +161,22 @@ describe("sendMessageMeshtastic", () => {
       /rate limit/,
     );
     expect(sendText).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses a message whole once the airtime budget is spent, before touching the radio", async () => {
+    clearAirtimeState();
+    const sendText = vi.fn(async () => 42);
+    getMeshtasticDeviceMock.mockReturnValue({ accountId: "default", myNodeNum: 123, device: { sendText } });
+    // 0.1% of 10 minutes = 600 ms: one short LongFast packet (~0.6 s with overhead) does not fit twice.
+    const cfg = createConfig({
+      airtimeBudget: { dutyCyclePercent: 0.1, windowMs: 600_000 },
+      sendRateLimit: { maxSends: 100 },
+    });
+
+    await sendMessageMeshtastic("!00000002", "hi", { cfg });
+    await expect(sendMessageMeshtastic("!00000002", "again", { cfg })).rejects.toThrow(/airtime budget reached/);
+    expect(sendText).toHaveBeenCalledTimes(1);
+    clearAirtimeState();
   });
 
   it("caps opted-in group sends at the stricter group budget while DMs still pass", async () => {

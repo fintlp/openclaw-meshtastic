@@ -21,7 +21,11 @@ import {
   parseMeshtasticNodeNum,
 } from "./normalize.js";
 import { getMeshtasticRuntime } from "./runtime.js";
-import { assertSendRateLimit, resolveSendRateLimitConfig } from "./rate-limit.js";
+import { assertAirtimeBudget } from "./airtime.js";
+import { effectiveSendRateLimitConfig, resolveAccountAirtime } from "./airtime-limits.js";
+import { meshtasticPacketMs } from "./lora-radio.js";
+import { resolveChunkLimitBytes } from "./chunk-limit.js";
+import { assertSendRateLimit } from "./rate-limit.js";
 import {
   enforceMeshtasticSessionSendRateLimit,
   resolveSessionSendRateLimitConfig,
@@ -46,7 +50,6 @@ type SendMeshtasticResult = {
 };
 
 /** Default chunk size in UTF-8 BYTES (was: code points before issue #17). */
-const DEFAULT_CHUNK_LIMIT = 200;
 const DEFAULT_SEND_ACK_WAIT_MS = 5_000;
 
 type MeshtasticQueueSnapshotItem = {
@@ -121,33 +124,7 @@ function recordMeshtasticOutboundActivity(accountId: string): void {
 const encoder = new TextEncoder();
 const utf8Bytes = (s: string): number => encoder.encode(s).length;
 
-/** Hard payload cap for one text part: DATA_PAYLOAD_LEN(233) − PKC overhead(12). */
-export const MESHTASTIC_TEXT_PAYLOAD_LIMIT = 221;
-
-let clampWarned = false;
-
-/**
- * Effective chunk limit in UTF-8 bytes. The schema still accepts 40..500 so
- * existing configs keep validating, but anything above the radio cap is
- * clamped (and logged once per process).
- */
-export function resolveChunkLimitBytes(configured?: number): number {
-  const requested = configured ?? DEFAULT_CHUNK_LIMIT;
-  if (requested > MESHTASTIC_TEXT_PAYLOAD_LIMIT) {
-    if (!clampWarned) {
-      clampWarned = true;
-      console.warn(
-        "[meshtastic] textChunkLimit " +
-          String(requested) +
-          " exceeds the radio payload cap; clamping to " +
-          String(MESHTASTIC_TEXT_PAYLOAD_LIMIT) +
-          " bytes",
-      );
-    }
-    return MESHTASTIC_TEXT_PAYLOAD_LIMIT;
-  }
-  return requested;
-}
+export { MESHTASTIC_TEXT_PAYLOAD_LIMIT, resolveChunkLimitBytes } from "./chunk-limit.js";
 
 let cachedGraphemeSegmenter: Intl.Segmenter | undefined;
 let segmenterFallbackWarned = false;
@@ -469,15 +446,28 @@ export async function sendMessageMeshtastic(
     ),
   });
 
-  // Flood guard: refuse the whole message (never partially aired) when the
-  // account's rolling airtime budget is exhausted.
+  // Flood guards: refuse the whole message (never partially aired) when the
+  // account's packet limit or its airtime budget is exhausted. The packet
+  // check runs first: a refusal there charges no airtime, and a later airtime
+  // refusal only costs packet slots (conservative, never the other way).
+  const airtime = resolveAccountAirtime(account.accountId, account.config.airtimeBudget);
   assertSendRateLimit({
     accountId: account.accountId,
     packets: chunks.length,
-    config: resolveSendRateLimitConfig(
-      account.config.sendRateLimit as Record<string, unknown> | undefined,
-    ),
+    config: effectiveSendRateLimitConfig({
+      sendRateLimit: account.config.sendRateLimit,
+      airtime,
+      chunkLimitBytes: resolveChunkLimitBytes(account.config.textChunkLimit),
+    }),
     kind: isMeshtasticGroupTarget(target) ? "group" : "dm",
+  });
+  assertAirtimeBudget({
+    accountId: account.accountId,
+    packetMs: chunks.map((chunk) => meshtasticPacketMs(utf8Bytes(chunk), airtime.radio)),
+    budget: airtime.budget,
+    channelLabel: "Meshtastic",
+    configPath: "channels.meshtastic.airtimeBudget",
+    log: (line) => console.warn(`[${account.accountId}] meshtastic ${line}`),
   });
 
   const handle =

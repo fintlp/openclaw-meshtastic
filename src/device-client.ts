@@ -1,4 +1,6 @@
 import { MeshDevice, Types } from "@meshtastic/core";
+import { setAccountRadio } from "./airtime.js";
+import { meshtasticRadioFromLoraConfig } from "./lora-radio.js";
 import { TransportHTTP } from "@meshtastic/transport-http";
 import type { MeshtasticTransport } from "./transport.js";
 
@@ -148,6 +150,21 @@ export async function connectMeshtasticDevice(params: {
   device.events.onMyNodeInfo.subscribe((info: { myNodeNum?: number }) => {
     if (typeof info.myNodeNum === "number") {
       handle.myNodeNum = info.myNodeNum;
+    }
+  });
+
+  // LoRa settings for airtime accounting. Optional chaining: older cores and
+  // test doubles may not expose the event. Never throws (gateway rule).
+  device.events.onConfigPacket?.subscribe((config: { payloadVariant?: { case?: string; value?: unknown } }) => {
+    try {
+      if (config?.payloadVariant?.case === "lora") {
+        setAccountRadio(
+          params.accountId,
+          meshtasticRadioFromLoraConfig(config.payloadVariant.value as Parameters<typeof meshtasticRadioFromLoraConfig>[0]),
+        );
+      }
+    } catch {
+      // Keep the last known (or fallback) radio settings.
     }
   });
 
