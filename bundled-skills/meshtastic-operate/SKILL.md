@@ -120,6 +120,9 @@ Class: **S** security (who can reach the agent or what it may do), **A** airtime
 | `logInboundMessageContent` | `false` | Puts up to 80 characters of message text into the gateway log | P |
 | `durability` | on | Keeps pending messages across restarts. `enabled: false` can lose messages; delete the `.sqlite` files to drop the kept copy | P |
 | `transport`, `host`, `port`, `tls`, `serialPath`, `baudRate`, `channels` | `"tcp"`, 4403 | How the gateway reaches the node, and which channel indexes it listens on. A wrong value takes the channel down | C |
+| `enabled` | `true` | Switches the whole channel off and on. Off stops receiving and sending on this node | C |
+| `accounts`, `defaultAccount` | none | More node connections. Each named account inherits the top-level settings and can override them for itself. `sessionSendRateLimit`, `inboundTurnBudget`, `airtimeBudget` and `groupLog` merge field by field; any other object set on an account replaces the top-level one as a whole | C |
+| `name`, `defaultTo`, `mentionPatterns`, `markdown`, `historyLimit`, `dmHistoryLimit`, `contextVisibility`, `dms`, `responsePrefix`, `mediaMaxMb` | host defaults | Standard OpenClaw channel settings, handled by the host. See docs/meshtastic.md | - |
 
 ## Channels: listening and transmitting are separate switches
 
