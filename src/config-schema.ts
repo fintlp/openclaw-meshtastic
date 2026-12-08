@@ -161,6 +161,8 @@ const MeshtasticAccountSchemaBase = z
         enabled: z.boolean().optional(),
         dutyCyclePercent: z.number().gt(0).max(100).optional(),
         windowMs: z.number().int().min(60_000).max(86_400_000).optional(),
+        nodeCeilingPercent: z.number().gt(0).max(100).optional(),
+        busyChannelPercent: z.number().min(0).max(100).optional(),
       })
       .strict()
       .optional(),

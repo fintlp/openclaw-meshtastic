@@ -71,7 +71,7 @@ export const meshtasticChannelConfigUiHints = {
   },
   airtimeBudget: {
     label: "Meshtastic Airtime Budget",
-    help: "Charges every sent packet its real LoRa time on air, computed from the node's radio settings (LongFast until the node reports them), and refuses a message whole when the bot would exceed dutyCyclePercent of the rolling window. Default on, 9% of one hour (324 s): EU868 allows 10% for all node traffic, 1% stays free for relays, telemetry and ACKs. Charges persist across gateway restarts.",
+    help: "Charges every sent packet its real LoRa time on air, computed from the node's radio settings (LongFast until the node reports them), and refuses a message whole when the bot would exceed dutyCyclePercent of the rolling window. Default on, 9% of one hour (324 s): EU868 allows 10% for all node traffic, 1% stays free for relays, telemetry and ACKs. Charges persist across gateway restarts. Measured guards from the node's own telemetry (used while under 5 minutes old): nodeCeilingPercent (default 10) refuses when the node's measured TX share of the last hour (airUtilTx, all its traffic) would pass it; busyChannelPercent (default 25, the firmware's polite limit; 0 turns it off) refuses while channel utilization is at or above it.",
   },
   sessionSendRateLimit: {
     label: "Per-Session Send Rate Limit",

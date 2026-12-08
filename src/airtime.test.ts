@@ -86,6 +86,7 @@ describe("resolveAirtimeBudget", () => {
   it("ignores out-of-range values", () => {
     expect(resolveAirtimeBudget({ dutyCyclePercent: 0, windowMs: 1_000 })).toEqual(AIRTIME_BUDGET_DEFAULTS);
     expect(resolveAirtimeBudget({ dutyCyclePercent: 5, windowMs: 600_000, enabled: false })).toEqual({
+      ...AIRTIME_BUDGET_DEFAULTS,
       enabled: false,
       dutyCyclePercent: 5,
       windowMs: 600_000,
