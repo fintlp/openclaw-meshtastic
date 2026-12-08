@@ -57,6 +57,8 @@ Five minutes of [docs/meshtastic.md](docs/meshtastic.md) saves the evening.
 - **Node-side decryption** on every transport: channel PSKs and PKI DMs are decrypted by the radio, and the plugin keeps no keys.
 - **Reply-to threading, multi-account, multi-agent binding.**
 - **Byte-accurate outbound chunking.** Long replies are split to a UTF-8 **byte** budget (`textChunkLimit`, default 200 bytes) and capped at the 221-byte radio payload limit — larger configured values are clamped with a one-time log note. Whitespace boundaries are preferred and hard splits happen only at grapheme clusters, so combined characters (emoji sequences, flags, niqqud, tashkeel, decomposed accents) never break across parts. The plugin does the whole split itself (the host does not pre-chunk). Optional `chunkNumbering: true` prefixes each part of a multi-part reply with `[n/N] `.
+- **Tapbacks (emoji reactions)** reach the agent as a note on its next turn, never as a turn of their own, so a thumbs-up cannot trigger a reply. See [docs/meshtastic.md](docs/meshtastic.md#tapbacks-emoji-reactions).
+- **Airtime and turn budgets.** The bot's time on air is capped at 9% of a rolling hour by default, and the number of agent turns the mesh can start follows that budget. See [Safety by default](#safety-by-default-an-agent-with-a-transmitter).
 
 ## Safety by default: an agent with a transmitter
 

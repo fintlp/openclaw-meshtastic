@@ -530,25 +530,35 @@ This plugin supports both via official transports; you are not limited to a sing
 | `pkiManuallyVerified` | array | `[]`        | `!id`: trusts the first pinned key (TOFU) + requires PKI continuity and the verified mark; `!id=<base64 32-byte key>`: the only true out-of-band binding — use it for high-value contacts; never evicted |
 | `groupPolicy`    | string   | `"disabled"`  | Broadcast access policy                |
 | `groupMonitorMode` | string | `"digest"` | `digest` writes admitted channel messages to the group log; `session` routes them to agent sessions |
+| `groupTransmit`  | boolean  | `false`       | Channel transmit switch. `false` refuses every channel-addressed send in the send path. `true` lets the agent send on channels, within `sendRateLimit.groupMaxSends`. The broadcast address (`!ffffffff`, `^all`) is refused in every configuration. Separate from `groupPolicy`, which only decides inbound admission |
 | `groupLog` | object | `{ retentionHours: 72, maxBytes: 5242880, respectOkToMqtt: false, ownNodes: [] }` | Group log settings: `retentionHours` 1 to 8760, `maxBytes` 65536 to 104857600, `respectOkToMqtt: true` skips default-key channel texts whose sender did not set OK to MQTT, `ownNodes` are always logged |
 | `inboundTurnBudget` | object | on, follows the send limits: 10 per sender, 26 per account / 10 min on LongFast | Caps admitted agent turns. Default derived from `sessionSendRateLimit` (per sender) and the effective `sendRateLimit` (per account, follows `airtimeBudget`); `perSender`, `perAccount` and `windowMs` can only tighten it. Excess is dropped before routing with one log line per sender and window. Replays are not charged. |
 | `groupAllowFrom` | array    | `[]`          | Allowed broadcast senders (empty + allowlist = nobody admitted, fail-closed) |
 | `groups`         | object   | `{}`          | Per-channel policy (`channel:0`, etc.) |
 | `groups.<id>.tools` | object | —             | Group-wide tool baseline (`allow`, `alsoAllow`, `deny`) |
 | `groups.<id>.toolsBySender` | object | —     | Additional deny-only sender rules; keys `*`, `id:!xxxxxxxx`, or `channel:meshtastic:!xxxxxxxx` |
+| `groups.<id>.requireMention` | boolean | `false` | Admit a channel message only when it mentions the agent. The exact group wins over `"*"` |
+| `groups.<id>.enabled` | boolean | `true` | `false` turns this channel off (no admission, no log entry, no turn) |
+| `groups.<id>.allowFrom` | array | — | Sender list for this channel, used in place of `groupAllowFrom` as the sender gate (see Group / broadcast policy). The exact group wins over `"*"` |
+| `groups.<id>.skills` | string[] | — | Skill allowlist for turns from this channel |
+| `groups.<id>.systemPrompt` | string | — | Extra system prompt for turns from this channel (only in `groupMonitorMode: "session"`) |
 | `mentionPatterns`| array    | `[]`          | Regex patterns for mention detection   |
 | `markdown`       | object   | —             | Markdown rendering options             |
 | `historyLimit`   | integer  | —             | Group history limit                    |
 | `dmHistoryLimit` | integer  | —             | DM history limit                       |
 | `contextVisibility` | string | `"all"`      | `all`, `allowlist`, or `allowlist_quote` |
-| `airtimeBudget` | object | on, 9% of 1 h | Caps the bot's LoRa time on air: `enabled`, `dutyCyclePercent` (default 9, EU868 allows 10% for all node traffic), `windowMs` (default 3600000, min 60000). Time on air from the node's reported preset (LongFast until reported). Persisted across restarts. A message over budget is refused whole with a retry hint. Measured guards from the node's own telemetry (under 5 min old): `nodeCeilingPercent` (default 10, node's TX share of the last hour incl. this message) and `busyChannelPercent` (default 25, 0 = off) |
-| `sendRateLimit` | object | DM: derived from `airtimeBudget` (26 / 10 min on LongFast, 20 with it off); group: 3 / 10 min | Account packet guard: `enabled`, `maxSends` (explicit value replaces the derived one), `groupMaxSends`, `windowMs` |
+| `airtimeBudget` | object | on, 9% of 1 h | Caps the bot's LoRa time on air: `enabled`, `dutyCyclePercent` (default 9, EU868 allows 10% for all node traffic), `windowMs` (default 3600000, 60000 to 86400000). Time on air from the node's reported preset (LongFast until reported). Persisted across restarts. A message over budget is refused whole with a retry hint. Measured guards from the node's own telemetry (under 5 min old): `nodeCeilingPercent` (default 10, node's TX share of the last hour incl. this message) and `busyChannelPercent` (default 25, 0 = off). All three percentages accept values up to 100 to loosen the limits (other regions, licensed operation): a security change, see README "Loosening the limits" |
+| `sendRateLimit` | object | DM: derived from `airtimeBudget` (26 / 10 min on LongFast, 20 with it off); group: 3 / 10 min | Account packet guard: `enabled`, `maxSends` (explicit value replaces the derived one), `groupMaxSends`, `windowMs` (default 600000) |
+| `sessionSendRateLimit` | object | `{ enabled: true, maxSends: 10, maxBytes: 2210, windowMs: 600000, groupMaxSends: 3 }` | Per producing session: DM packets, UTF-8 text bytes and group packets per window. Named accounts inherit the root; partial overrides deep-merge. See README "Safety by default" |
 | `textChunkLimit` | number   | `200`         | Outbound chunk size in UTF-8 **bytes** (capped at 221, the radio payload limit) |
 | `chunkNumbering` | boolean  | `false`       | Prefix each part of a multi-part reply with `[n/N] `. Costs 6+ bytes per part, counted against `textChunkLimit` |
-| `blockStreaming` | boolean  | —             | Enable streaming block output          |
-| `blockStreamingCoalesce` | object | —     | Streaming coalesce settings            |
+| `streaming`      | object   | —             | Host delivery settings: `chunkMode` (`length` or `newline`), `block.enabled`, `block.coalesce` (`minChars`, `maxChars`, `idleMs`). The older top-level `blockStreaming` and `blockStreamingCoalesce` keys are not accepted |
+| `dms`            | object   | —             | Per-DM overrides keyed by peer id, e.g. `historyLimit` |
 | `responsePrefix` | string   | —             | Prefix for outbound messages           |
 | `mediaMaxMb`     | number   | —             | Max media size in MB                   |
+| `logInboundMessageContent` | boolean | `false` | `true` adds up to 80 characters of message text to inbound log lines. Off: metadata only |
+| `durability`     | object   | on            | Inbound at-least-once delivery across restarts: `enabled` (true), `retentionDays` (30, 1 to 365), `maxEvents` (50000), `pruneBatch` (1000), `maxReplayAgeMs` (3600000; older pending messages are dead-lettered, not replayed), `maxDispatchAttempts` (3, 1 to 10), `leaseMs` (300000), `dbPath` (default `state/meshtastic-durability-<accountId>.sqlite`). See README "Inbound durability" |
+| `name`           | string   | —             | Display name of the account            |
 | `accounts`       | object   | —             | Multi-account configuration            |
 | `defaultAccount` | string   | —             | Default account name                   |
 
