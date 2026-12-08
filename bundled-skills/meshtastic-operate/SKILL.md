@@ -67,7 +67,7 @@ Keys confirmed out of band can be listed in `pkiManuallyVerified`; those pins ar
 | Symptom | Likely cause | What to do |
 |---|---|---|
 | Probe fails or looks like anything except a wrong port | TCP is 4403, HTTP is 4433 and must be enabled on the node | Use `transport: tcp`, port 4403, unless HTTP is needed |
-| Raw traffic looks like ciphertext | TCP and serial payloads arrive encrypted | Expected; the plugin decrypts client-side |
+| Log shows "dropping encrypted packet" | The node could not decode it: a channel it does not carry, or a DM it cannot decrypt | Expected; add the channel on the node if you want it |
 | Node receives but never transmits | LoRa region is UNSET | Set the region in the phone app |
 | Serial connect fails | Another process owns the port, or a charge-only cable | Stop other Meshtastic apps; use a data cable |
 | A peer's DMs are dropped | `identity gate drop` in the log: the sender's key failed verification | A gate decision, not a radio fault; see Key rotation if the owner confirms a legitimate change |

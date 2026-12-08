@@ -340,6 +340,10 @@
             "type": "number",
             "exclusiveMinimum": 0
           },
+          "chunkNumbering": {
+            "default": false,
+            "type": "boolean"
+          },
           "sendRateLimit": {
             "type": "object",
             "properties": {
@@ -828,6 +832,10 @@
                   "type": "number",
                   "exclusiveMinimum": 0
                 },
+                "chunkNumbering": {
+                  "default": false,
+                  "type": "boolean"
+                },
                 "sendRateLimit": {
                   "type": "object",
                   "properties": {
@@ -978,6 +986,7 @@
                 "groupPolicy",
                 "groupTransmit",
                 "groupMonitorMode",
+                "chunkNumbering",
                 "dmIdentity",
                 "commandIdentity",
                 "pairingIdentity",
@@ -996,6 +1005,7 @@
           "groupPolicy",
           "groupTransmit",
           "groupMonitorMode",
+          "chunkNumbering",
           "sessionSendRateLimit",
           "dmIdentity",
           "commandIdentity",
@@ -1060,6 +1070,10 @@
         "textChunkLimit": {
           "label": "Meshtastic Text Chunk Limit",
           "help": "Maximum characters per outbound mesh text message (default ~200). Long replies are split into chunks."
+        },
+        "chunkNumbering": {
+          "label": "Meshtastic Chunk Numbering",
+          "help": "Default false. When true, multi-part replies start each part with \"[n/N] \" so the receiver can see missing or out-of-order parts. The prefix (6 bytes or more) counts against textChunkLimit, so a long reply can need one more packet. Single-part replies are never prefixed."
         },
         "sendRateLimit": {
           "label": "Meshtastic Send Rate Limit",

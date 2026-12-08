@@ -76,7 +76,7 @@ The group log stays on your machine, but the agent that reads it sends the text 
 | Key not known yet (the node has not reported its channels) | logged | not logged |
 | Sender on `groupLog.ownNodes` | logged | logged |
 
-Members of a channel with your own key received the key on purpose, so those channels are always logged. A skipped message still passes admission as usual; it is only not written, and a debug line notes the skip without the text. Messages that reach the plugin through its own channel-key decryption, and messages replayed after a restart, carry no flag and count as not OK on public channels.
+Members of a channel with your own key received the key on purpose, so those channels are always logged. A skipped message still passes admission as usual; it is only not written, and a debug line notes the skip without the text. Messages replayed after a restart carry no flag and count as not OK on public channels.
 
 | Setting | Default | Effect |
 |---|---|---|

@@ -145,6 +145,7 @@ const MeshtasticAccountSchemaBase = z
     markdown: MarkdownConfigSchema,
     ...ReplyRuntimeConfigSchemaShape,
     textChunkLimit: z.number().int().min(40).max(500).optional(),
+    chunkNumbering: z.boolean().optional().default(false),
     sendRateLimit: z
       .object({
         enabled: z.boolean().optional(),

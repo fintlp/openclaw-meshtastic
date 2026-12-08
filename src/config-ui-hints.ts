@@ -57,6 +57,10 @@ export const meshtasticChannelConfigUiHints = {
     label: "Meshtastic Text Chunk Limit",
     help: "Maximum characters per outbound mesh text message (default ~200). Long replies are split into chunks.",
   },
+  chunkNumbering: {
+    label: "Meshtastic Chunk Numbering",
+    help: 'Default false. When true, multi-part replies start each part with "[n/N] " so the receiver can see missing or out-of-order parts. The prefix (6 bytes or more) counts against textChunkLimit, so a long reply can need one more packet. Single-part replies are never prefixed.',
+  },
   sendRateLimit: {
     label: "Meshtastic Send Rate Limit",
     help: "Flood guard: caps outbound airtime packets per rolling window (default 20 per 10 minutes for DMs, 3 for group channels). Refuses with a retry hint when tripped. Set enabled:false to disable.",

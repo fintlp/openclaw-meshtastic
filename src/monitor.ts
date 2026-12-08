@@ -7,7 +7,6 @@ import {
   disconnectMeshtasticDevice,
   type MeshtasticDeviceHandle,
 } from "./device-client.js";
-import { decryptChannelPacket, expandPsk } from "./crypto.js";
 import { isOutboundEcho, rememberOutboundEcho } from "./echo-dedupe.js";
 import { appendGroupLogEntryOnce, pruneGroupLog, resolveGroupLogLimits } from "./group-log.js";
 import { handleMeshtasticInbound } from "./inbound.js";
@@ -82,18 +81,16 @@ function statusName(status: unknown): string {
 export function formatInboundLogLine(params: {
   accountId: string;
   message: MeshtasticInboundMessage;
-  decrypted?: boolean;
   logMessageContent: boolean;
 }): string {
   const kind = params.message.isGroup ? "group" : "dm";
-  const prefix = params.decrypted ? "inbound (decrypted)" : "inbound";
   // Sender-identity grade (issue #7) rides the metadata line — fingerprint
   // only, never a full key, and never message content.
   const identity = params.message.senderIdentity;
   const identityTag = identity
     ? ` identity=${identity.grade}${identity.grade !== "psk-grade" && identity.keyFp ? `(${identity.keyFp})` : ""}`
     : "";
-  const meta = `[${params.accountId}] ${prefix} ${kind} from ${params.message.senderId} on ${params.message.target} id=${params.message.messageId}${identityTag}`;
+  const meta = `[${params.accountId}] inbound ${kind} from ${params.message.senderId} on ${params.message.target} id=${params.message.messageId}${identityTag}`;
   if (!params.logMessageContent) {
     return `${meta} (${params.message.text.length} chars)`;
   }
@@ -384,7 +381,6 @@ export function monitorMeshtasticProvider(
       return identity;
     };
 
-    const channelPsks = new Map<number, Uint8Array>();
     // Group log OK-to-MQTT policy: which channel indices use a public key
     // (default/none). A channel missing here counts as public (fail closed).
     const channelIsPublic = new Map<number, boolean>();
@@ -405,6 +401,9 @@ export function monitorMeshtasticProvider(
       }
     };
 
+    // Channel settings refresh liveness and record whether each channel uses a
+    // public key (for the group log OK-to-MQTT policy). The node decrypts its
+    // own channels on every transport, so the plugin keeps no channel keys (#89).
     unsubscribers.push(
       handle.device.events.onChannelPacket.subscribe(
         (channel: { index?: number; settings?: { psk?: Uint8Array } }) => {
@@ -412,15 +411,7 @@ export function monitorMeshtasticProvider(
             lastEventAt: Date.now(),
             lastTransportActivityAt: Date.now(),
           });
-          const idx = channel.index ?? 0;
-          const rawPsk = channel.settings?.psk;
-          channelIsPublic.set(idx, isPublicChannelPsk(rawPsk));
-          if (rawPsk && rawPsk.length > 0) {
-            const expanded = expandPsk(rawPsk);
-            if (expanded) {
-              channelPsks.set(idx, expanded);
-            }
-          }
+          channelIsPublic.set(channel.index ?? 0, isPublicChannelPsk(channel.settings?.psk));
         },
       ),
     );
@@ -504,7 +495,7 @@ export function monitorMeshtasticProvider(
 
     const dispatchNormalized = async (
       message: MeshtasticInboundMessage,
-      dispatchOpts?: { replayOf?: number; replayReceivedAt?: number; decrypted?: boolean },
+      dispatchOpts?: { replayOf?: number; replayReceivedAt?: number },
     ): Promise<void> => {
       if (message.isGroup && !allowedChannels.has(message.meshChannel)) {
         if (dispatchOpts?.replayOf !== undefined) {
@@ -526,7 +517,6 @@ export function monitorMeshtasticProvider(
           formatInboundLogLine({
             accountId: account.accountId,
             message,
-            decrypted: dispatchOpts?.decrypted,
             logMessageContent,
           }),
         );
@@ -581,6 +571,7 @@ export function monitorMeshtasticProvider(
       });
     };
 
+    let encryptedDropCount = 0;
     if (account.transport !== "http") {
       unsubscribers.push(
         handle.device.events.onMeshPacket.subscribe(
@@ -632,79 +623,23 @@ export function monitorMeshtasticProvider(
             if (meshPacket.payloadVariant.case !== "encrypted") {
               return;
             }
-            if (meshPacket.pkiEncrypted) {
-              // PKI-encrypted packets (per-node keys, firmware 2.5+) cannot be
-              // decrypted with the channel PSK — and AES-CTR never throws on a
-              // wrong key, so attempting it would "succeed" and garble the
-              // payload into plausible-looking text carrying the real,
-              // cleartext sender header. Fail closed instead: drop with a
-              // distinct log line. Per-node PKI support is issue #7.
-              logger.debug?.(
-                `[${account.accountId}] dropping PKI-encrypted packet ${meshPacket.id}: per-node PKI unsupported on this path (issue #7)`,
-              );
-              return;
+            // #89: the node delivers its own channels and PKI DMs decoded, on
+            // every transport (one PhoneAPI). A packet that is still encrypted
+            // here belongs to a channel the node does not carry (no channel hash
+            // matched), or is a DM the node could not decrypt. The plugin holds
+            // no key the node lacks, so it never decrypts: drop it. The first
+            // drop per connection goes to gateway.log (console.log; child-logger
+            // info lines never reach it), the rest to debug.
+            encryptedDropCount += 1;
+            const line =
+              `[${account.accountId}] dropping encrypted packet ${meshPacket.id} from ${formatMeshtasticNodeId(meshPacket.from)}: ` +
+              `the node could not decode it (a channel it does not carry, or a DM it cannot decrypt); ` +
+              `the plugin never decrypts mesh traffic itself`;
+            if (encryptedDropCount === 1) {
+              console.log(`${line} (further drops are logged at debug level)`);
+            } else {
+              logger.debug?.(line);
             }
-            // #33: the plugin-side channel-key decrypt path never builds DMs.
-            // A channel-PSK packet addressed to one node is the CVE-2025-53627
-            // downgrade shape (fixed in firmware 2.7.15); decrypting it here
-            // would manufacture a psk-grade DM out of forged traffic.
-            // Broadcasts are unchanged.
-            if (meshPacket.to !== 0xffffffff) {
-              logger.debug?.(
-                `[${account.accountId}] dropping channel-key packet ${meshPacket.id}: addressed to a single node — plugin-side decrypt never builds DMs (CVE-2025-53627 class)`,
-              );
-              return;
-            }
-            const encrypted = meshPacket.payloadVariant.value as Uint8Array;
-            const chIdx = channelIndexFromPacket(meshPacket.channel);
-            const psk = channelPsks.get(chIdx);
-            if (!psk) {
-              logger.debug?.(
-                `[${account.accountId}] no PSK for channel ${chIdx}, cannot decrypt packet ${meshPacket.id}`,
-              );
-              return;
-            }
-            const decrypted = decryptChannelPacket(
-              encrypted,
-              psk,
-              meshPacket.from,
-              meshPacket.id,
-              chIdx,
-            );
-            if (!decrypted) {
-              logger.debug?.(
-                `[${account.accountId}] decrypt failed for packet ${meshPacket.id} on channel ${chIdx}`,
-              );
-              return;
-            }
-            const syntheticPacket: MeshtasticPacket = {
-              id: meshPacket.id,
-              rxTime: new Date(meshPacket.rxTime ? meshPacket.rxTime * 1000 : Date.now()),
-              type: "broadcast", // guaranteed by the DM drop above (#33)
-              from: meshPacket.from,
-              to: meshPacket.to,
-              channel: meshPacket.channel,
-              data: new TextDecoder().decode(decrypted),
-            };
-            void (async () => {
-              try {
-                const message = buildInboundMessage({
-                  packet: syntheticPacket,
-                  myNodeNum: handle.myNodeNum,
-                  // Plugin-side channel-PSK decrypt: convenience-grade by
-                  // construction, no matter what flags the packet carried.
-                  senderIdentity: { grade: "psk-grade" },
-                });
-                if (!message) {
-                  return;
-                }
-                await dispatchNormalized(message, { decrypted: true });
-              } catch (err) {
-                const line = `[${account.accountId}] decrypted inbound handler failed: ${String(err)}`;
-                logger.error?.(line);
-                runtime.error?.(line);
-              }
-            })();
           },
         ),
       );
