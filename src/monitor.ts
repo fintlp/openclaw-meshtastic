@@ -10,6 +10,7 @@ import {
 import { isOutboundEcho, rememberOutboundEcho } from "./echo-dedupe.js";
 import { appendGroupLogEntryOnce, pruneGroupLog, resolveGroupLogLimits } from "./group-log.js";
 import { handleMeshtasticInbound } from "./inbound.js";
+import { registerWeakDmReleaser } from "./weak-dm-hold.js";
 import { isPublicChannelPsk, mayLogGroupText, resolveOkToMqttPolicy } from "./ok-to-mqtt.js";
 import { DEFAULT_DURABILITY_CONFIG, type DurabilityStore } from "./durability.js";
 import { formatMeshtasticChannelTarget, formatMeshtasticNodeId } from "./normalize.js";
@@ -571,6 +572,30 @@ export function monitorMeshtasticProvider(
           message.isGroup && groupMonitorMode === "digest" ? groupDigestHook : undefined,
       });
     };
+
+    // An owner-approved weak-encryption DM re-enters here, with every gate
+    // evaluated again; only the hold is skipped for that one message.
+    unsubscribers.push(
+      registerWeakDmReleaser(account.accountId, async (message) => {
+        try {
+          await handleMeshtasticInbound({
+          message,
+          account,
+          config: cfg,
+          runtime,
+          myNodeNum: handle.myNodeNum,
+          sendReply: dmSendReply,
+          statusSink: opts.statusSink,
+          durability: opts.durability,
+          weakDmApproved: true,
+        });
+        } catch (err) {
+          console.error(
+            `[${account.accountId}] meshtastic: approved DM from ${message.senderId} failed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      }),
+    );
 
     // Tapbacks: mark emoji reactions from the raw packet (the typed text
     // event loses Data.emoji/replyId) so they never start an agent turn.

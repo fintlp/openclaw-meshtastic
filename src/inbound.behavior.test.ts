@@ -61,6 +61,14 @@ function createRuntimeEnv() {
   } as unknown as RuntimeEnv;
 }
 
+const DEFAULT_TEST_ACCOUNT_CONFIG = {
+  dmPolicy: "pairing",
+  allowFrom: [],
+  groupPolicy: "allowlist",
+  groupAllowFrom: [],
+  channels: [0],
+};
+
 function createAccount(overrides?: Partial<ResolvedMeshtasticAccount>): ResolvedMeshtasticAccount {
   return {
     accountId: "default",
@@ -77,6 +85,9 @@ function createAccount(overrides?: Partial<ResolvedMeshtasticAccount>): Resolved
       channels: [0],
     },
     ...overrides,
+    // These tests cover admission without the weak-encryption DM hold;
+    // weak-dm-hold.test.ts covers the hold.
+    config: { weakDmHold: "off", ...(overrides?.config ?? DEFAULT_TEST_ACCOUNT_CONFIG) },
   } as ResolvedMeshtasticAccount;
 }
 

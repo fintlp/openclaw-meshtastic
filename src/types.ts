@@ -152,6 +152,14 @@ export type MeshtasticAccountConfig = {
    */
   dmIdentity?: "known-keys" | "strict" | "off";
   /**
+   * Weak-encryption DM hold. "hold" (default): a DM that did not arrive
+   * PKI-encrypted is not given to the agent. It is held in memory for 24 h,
+   * the owner is told in the main session without the message text, and only
+   * the owner's /meshtastic_approve <code> (from a non-mesh channel) releases
+   * that one message. "off": such DMs go to the agent as before.
+   */
+  weakDmHold?: "hold" | "off";
+  /**
    * Pairing challenge gate (issue #33, B1). "verified" (default): pairing
    * challenges are issued only to pki-verified DMs — forged channel-PSK
    * senders get no reply, no airtime and no pairing request, so a spray can

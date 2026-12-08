@@ -144,6 +144,20 @@ rather than instructional:
 See the README's "Safety by default" section for the full story and the
 airtime rationale.
 
+### Weak-encryption DMs
+
+A DM that did not arrive PKI-encrypted was protected only by a channel key
+that every channel member shares, and its sender number is not proven. With
+`weakDmHold: "hold"` (the default) such a DM is held in gateway memory for 24
+hours instead of reaching the agent. The owner is told in the main session
+with the node id, the identity grade and a short code, never the message text
+or the node name (both are sender-controlled). Only an owner listed in
+`commands.ownerAllowFrom`, on a non-mesh channel, can release that one message
+(`/meshtastic_approve <code>`) or discard it (`/meshtastic_deny <code>`). A
+released message passes the identity gate, the access policy and the budgets
+again. Holds are capped at 3 per sender and 10 per account, and a restart
+drops them (fail closed).
+
 ### Data at rest
 
 The inbound durability log (default on) stores admitted message bodies in

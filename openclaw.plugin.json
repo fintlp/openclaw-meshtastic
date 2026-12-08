@@ -497,6 +497,14 @@
               "any"
             ]
           },
+          "weakDmHold": {
+            "default": "hold",
+            "type": "string",
+            "enum": [
+              "hold",
+              "off"
+            ]
+          },
           "pkiMismatch": {
             "default": "drop",
             "type": "string",
@@ -1023,6 +1031,14 @@
                     "any"
                   ]
                 },
+                "weakDmHold": {
+                  "default": "hold",
+                  "type": "string",
+                  "enum": [
+                    "hold",
+                    "off"
+                  ]
+                },
                 "pkiMismatch": {
                   "default": "drop",
                   "type": "string",
@@ -1096,6 +1112,7 @@
                 "dmIdentity",
                 "commandIdentity",
                 "pairingIdentity",
+                "weakDmHold",
                 "pkiMismatch"
               ],
               "additionalProperties": false
@@ -1116,6 +1133,7 @@
           "dmIdentity",
           "commandIdentity",
           "pairingIdentity",
+          "weakDmHold",
           "pkiMismatch"
         ],
         "additionalProperties": false
@@ -1208,6 +1226,10 @@
         "dmIdentity": {
           "label": "DM Sender Identity",
           "help": "Who may DM the agent (2026.11.1 identity gate): known-keys (default) requires a PKI-verified DM from every number the keybook anchors; strict requires PKI verification from every DM; off restores 2026.10.35 behaviour (forged senders admitted — not recommended)."
+        },
+        "weakDmHold": {
+          "label": "Weak-Encryption DM Hold",
+          "help": "hold (default): a DM that did not arrive PKI-encrypted is not given to the agent. It is held for 24 h, the owner is told in the main session without the text, and only /meshtastic_approve <code> from the owner on a non-mesh channel releases that one message (/meshtastic_deny discards it). Held DMs are lost on a gateway restart. off: such DMs go to the agent as before."
         },
         "pairingIdentity": {
           "label": "Pairing Identity",
