@@ -28,15 +28,11 @@ const {
   disconnectMeshtasticDeviceMock,
   resolveMeshtasticAccountMock,
   getMeshtasticRuntimeMock,
-  expandPskMock,
-  decryptChannelPacketMock,
 } = vi.hoisted(() => ({
   connectMeshtasticDeviceMock: vi.fn(),
   disconnectMeshtasticDeviceMock: vi.fn(),
   resolveMeshtasticAccountMock: vi.fn(),
   getMeshtasticRuntimeMock: vi.fn(),
-  expandPskMock: vi.fn(),
-  decryptChannelPacketMock: vi.fn(),
 }));
 
 vi.mock("./accounts.js", async (importOriginal) => {
@@ -53,10 +49,6 @@ vi.mock("./device-client.js", async (importOriginal) => {
 });
 vi.mock("./runtime.js", () => ({ getMeshtasticRuntime: getMeshtasticRuntimeMock }));
 vi.mock("./inbound.js", () => ({ handleMeshtasticInbound: vi.fn(async () => undefined) }));
-vi.mock("./crypto.js", () => ({
-  expandPsk: expandPskMock,
-  decryptChannelPacket: decryptChannelPacketMock,
-}));
 
 const inboundMock = vi.mocked(handleMeshtasticInbound);
 
@@ -192,7 +184,6 @@ describe("monitor tapbacks", () => {
       port: 4403,
       config: { dmPolicy: "pairing", allowFrom: [], groupPolicy: "disabled", channels: [0] },
     });
-    expandPskMock.mockReturnValue(new Uint8Array(16).fill(7));
   });
 
   afterEach(() => {
