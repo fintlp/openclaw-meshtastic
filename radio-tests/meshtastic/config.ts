@@ -1,0 +1,86 @@
+/**
+ * Harness config (JSON). See radio-tests/meshtastic.config.example.json and
+ * radio-tests/RUNBOOK.md. Nothing here is read by the plugin or the gateway.
+ */
+import { readFileSync } from "node:fs";
+import { z } from "zod";
+import { expandHome } from "../core/util.js";
+
+const NodeId = z
+  .string()
+  .regex(/^!?[0-9a-fA-F]{8}$/, "node id like !a1b2c3d4")
+  .transform((s) => Number.parseInt(s.replace(/^!/, ""), 16) >>> 0);
+
+export const ConfigSchema = z.object({
+  gateway: z.object({
+    /** The gateway radio's node id. The peer only ever sends DMs to it. */
+    nodeId: NodeId,
+    /** Where the gateway's radio listens. Used only to refuse a peer at the same address. */
+    host: z.string().min(1),
+    port: z.number().int().default(4403),
+    accountId: z.string().default("default"),
+    logFile: z.string().default("~/.openclaw/logs/gateway.log"),
+    stateDir: z.string().default("~/.openclaw/state"),
+    launchdLabel: z.string().default("ai.openclaw.gateway"),
+  }),
+  peer: z.object({
+    transport: z.enum(["tcp", "serial"]),
+    host: z.string().optional(),
+    port: z.number().int().default(4403),
+    serialPath: z.string().optional(),
+    baudRate: z.number().int().default(115200),
+    /** 0 = nodes in range hear the test DM but never relay it. */
+    hopLimit: z.number().int().min(0).max(3).default(0),
+  }),
+  /** Extra addresses and serial paths the harness must never open (other gateway radios). */
+  forbidden: z
+    .object({ hosts: z.array(z.string()).default([]), serialPaths: z.array(z.string()).default([]) })
+    .default({ hosts: [], serialPaths: [] }),
+  limits: z
+    .object({
+      peerTxSecondsPerRun: z.number().positive().max(300).default(60),
+      peerTxSecondsPerHour: z.number().positive().max(360).default(120),
+      /** Stop when the peer radio reports more than this share of TX airtime. */
+      maxPeerAirUtilTxPercent: z.number().positive().max(10).default(5),
+      /** Do not start while the channel is this busy (firmware's polite limit is 25 %). */
+      maxChannelUtilPercent: z.number().positive().max(50).default(25),
+      replyTimeoutSec: z.number().int().positive().default(180),
+      /** Pause between cases so replies, relays and ACKs settle. */
+      pauseBetweenCasesSec: z.number().int().min(5).default(20),
+      /** Wait before re-sending a packet id, so the gateway radio's own duplicate history has let it go. */
+      replayDelayMin: z.number().min(0).default(12),
+    })
+    .default({
+      peerTxSecondsPerRun: 60,
+      peerTxSecondsPerHour: 120,
+      maxPeerAirUtilTxPercent: 5,
+      maxChannelUtilPercent: 25,
+      replyTimeoutSec: 180,
+      pauseBetweenCasesSec: 20,
+      replayDelayMin: 12,
+    }),
+  expect: z
+    .object({
+      textChunkLimit: z.number().int().positive().default(200),
+      chunkNumbering: z.boolean().default(false),
+      /** Inbound turn budget per sender (stress case). Default follows sessionSendRateLimit.maxSends. */
+      perSenderTurns: z.number().int().positive().default(10),
+      weakDmHold: z.enum(["hold", "off"]).default("hold"),
+    })
+    .default({ textChunkLimit: 200, chunkNumbering: false, perSenderTurns: 10, weakDmHold: "hold" }),
+  openclawBin: z.string().default("openclaw"),
+  workDir: z.string().default("~/openclaw-radio-tests"),
+});
+
+export type HarnessConfig = z.infer<typeof ConfigSchema>;
+
+export function loadConfig(path: string): HarnessConfig {
+  const raw = JSON.parse(readFileSync(expandHome(path), "utf8")) as unknown;
+  const cfg = ConfigSchema.parse(raw);
+  if (cfg.peer.transport === "tcp" && !cfg.peer.host) throw new Error("peer.host is required for tcp");
+  if (cfg.peer.transport === "serial" && !cfg.peer.serialPath) throw new Error("peer.serialPath is required for serial");
+  cfg.gateway.logFile = expandHome(cfg.gateway.logFile);
+  cfg.gateway.stateDir = expandHome(cfg.gateway.stateDir);
+  cfg.workDir = expandHome(cfg.workDir);
+  return cfg;
+}
