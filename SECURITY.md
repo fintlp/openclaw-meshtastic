@@ -4,7 +4,7 @@
 
 This plugin uses date-based versioning (`2026.M.P`), and security fixes ship
 on the latest release line. Only the newest release (the `latest` tag on
-ClawHub) receives fixes — older releases are not patched individually. Please
+ClawHub) receives fixes: older releases are not patched individually. Please
 upgrade before reporting issues against old versions.
 
 | Version | Supported |
@@ -26,7 +26,7 @@ Helpful details to include:
 
 - The plugin version you tested, and the OpenClaw host version.
 - Steps to reproduce, or a proof of concept.
-- The impact you see — in particular, what an attacker could make the agent
+- The impact you see: in particular, what an attacker could make the agent
   or the node *do*.
 - Whether triggering the issue requires radio access (being in LoRa range) or
   can be done remotely through the host.
@@ -40,7 +40,7 @@ What to expect:
   otherwise).
 
 If private reporting is unavailable for some reason, open a public issue that
-says only that you would like a private contact — no technical details.
+says only that you would like a private contact, no technical details.
 
 ## Scope
 
@@ -54,8 +54,8 @@ In scope:
 
 Out of scope:
 
-- **OpenClaw core / the Gateway host** — please report to the OpenClaw project.
-- **Radio firmware and the Meshtastic protocol itself** — for protocol issues,
+- **OpenClaw core / the Gateway host**: please report to the OpenClaw project.
+- **Radio firmware and the Meshtastic protocol itself**: for protocol issues,
   the [Meshtastic project](https://github.com/meshtastic) is the right place.
   This includes the node's client API: on ESP32 boards TCP port 4403 has no
   authentication, so anyone on the same network can read decrypted traffic and
@@ -63,13 +63,13 @@ Out of scope:
   mode (`security.is_managed` with an `admin_key`), which stops local API
   clients from changing the node's config. See the README section "Network
   exposure".
-- **Third-party dependencies** (for example `@meshtastic/core`) — please
+- **Third-party dependencies** (for example `@meshtastic/core`): please
   report those upstream. We still want to hear about them when they affect
   this plugin.
 
 ## Security design
 
-This plugin can, in principle, transmit — so the guardrails are structural
+This plugin can, in principle, transmit, so the guardrails are structural
 rather than instructional:
 
 - **Group transmission is default-deny, in code.** On `main` (and in releases
@@ -77,20 +77,20 @@ rather than instructional:
   broadcast-addressed message unless you explicitly set
   `channels.meshtastic.groupTransmit: true`. Automated tests pin both the
   refusal and the opt-in. On v2026.10.21 and earlier, channel transmission is
-  possible whenever group policy allows it — upgrade, or keep
+  possible whenever group policy allows it: upgrade, or keep
   `groupPolicy: "allowlist"` with an empty allowlist.
 - **Inbound group traffic is default-deny** (releases after 2026.10.25):
-  `groupPolicy: "disabled"` by default — channel messages never trigger an agent
+  `groupPolicy: "disabled"` by default: channel messages never trigger an agent
   session until you opt in. Opting in is explicit and two-part: `"allowlist"`
   with the channels you list (`channels` / `groups` keys), **plus**
   `groupAllowFrom` (or a per-group `allowFrom`) to name the senders and
   `requireMention: true` to require a mention. Both gates are enforced:
   a listed channel with no sender list admits **nobody** (fail-closed since
-  2026.10.27). Releases up to 2026.10.25 were permissive here — a listed
+  2026.10.27). Releases up to 2026.10.25 were permissive here: a listed
   channel with no sender list anywhere admitted every sender on it (the
   `channelAllowlistedWithoutSenderFilter` → `open` fallback); that fallback
   is gone, pinned by tests.
-  `groupTransmit: false` governs the OUTBOUND direction only — it does not stop
+  `groupTransmit: false` governs the OUTBOUND direction only: it does not stop
   inbound channel messages from triggering the agent.
 - **Group tool restrictions remain additive (2026.11.2, MCP05 / #40):**
   `groups.<id>.toolsBySender` accepts deny-only rules and adds them to the
@@ -112,7 +112,7 @@ rather than instructional:
   2026.10.24): the send path refuses the reserved broadcast node number in
   every accepted form (`4294967295`, `node:4294967295`, `!ffffffff` any
   case, with or without the `meshtastic:` prefix) and the `^all` broadcast
-  alias — regardless of `groupTransmit`. These reach every node in range
+  alias: regardless of `groupTransmit`. These reach every node in range
   with no channel scoping, so no config flag lifts the refusal; automated
   tests pin every form under both flag states.
 - **Sender identity is enforced at intake, not merely graded** (releases after
@@ -127,9 +127,9 @@ rather than instructional:
   mesh entries in `commands.ownerAllowFrom` always require PKI continuity and
   never apply to group traffic; key-bound `pkiManuallyVerified` entries
   (`!id=<base64 32-byte key>`) are enforced in every mode. A refusal sends
-  nothing — no reply, no pairing code, no airtime. Residual risk: a
+  nothing, no reply, no pairing code, no airtime. Residual risk: a
   never-anchored number can still be impersonated under `known-keys` (but
-  with no commands and no known-contact session) — `dmIdentity: "strict"`
+  with no commands and no known-contact session): `dmIdentity: "strict"`
   closes that gap, and the grade itself still trusts the attached radio and
   first-seen pinning unless a contact is key-bound.
 - **Firmware 2.8 packet signatures are shown, never trusted for rights**
@@ -210,6 +210,6 @@ Hardening pointers:
   for the agent to speak on a channel.
 - Keep `dmPolicy: "pairing"` (or an explicit `allowFrom` list).
 - Give your agent a standing instruction to never speak on mesh channels
-  unprompted — belt and suspenders on top of the code guard.
+  unprompted: belt and suspenders on top of the code guard.
 - Advertise only a GPS position you are comfortable sharing with every node in
   range.

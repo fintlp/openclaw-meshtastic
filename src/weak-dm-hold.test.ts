@@ -175,9 +175,9 @@ async function deliver(params: {
 function ownerCtx(overrides: Record<string, unknown> = {}) {
   return {
     channel: "whatsapp",
-    senderId: "+436641234567",
+    senderId: "+15555550123",
     isAuthorizedSender: true,
-    config: { commands: { ownerAllowFrom: ["whatsapp:+436641234567", "meshtastic:!00000009"] } },
+    config: { commands: { ownerAllowFrom: ["whatsapp:+15555550123", "meshtastic:!00000009"] } },
     commandBody: "",
     ...overrides,
   } as never;
@@ -328,7 +328,7 @@ describe("owner approve and deny", () => {
 
   it("accepts only owners on a non-mesh channel", () => {
     expect(isWeakDmApprover(ownerCtx())).toBe(true);
-    expect(isWeakDmApprover(ownerCtx({ senderId: "+4300000000" }))).toBe(false);
+    expect(isWeakDmApprover(ownerCtx({ senderId: "+15555550199" }))).toBe(false);
     expect(isWeakDmApprover(ownerCtx({ isAuthorizedSender: false }))).toBe(false);
     expect(isWeakDmApprover(ownerCtx({ channel: "meshtastic", senderId: "!00000009" }))).toBe(false);
     expect(isWeakDmApprover(ownerCtx({ channel: "meshcore" }))).toBe(false);
@@ -340,8 +340,8 @@ describe("owner approve and deny", () => {
   });
 
   it("tells an authorized non-owner which id to add, and a mesh sender nothing", async () => {
-    const other = await handleWeakDmApprove(ownerCtx({ senderId: "+4300000000" }));
-    expect(other.text).toContain('add "whatsapp:+4300000000" to commands.ownerAllowFrom');
+    const other = await handleWeakDmApprove(ownerCtx({ senderId: "+15555550199" }));
+    expect(other.text).toContain('add "whatsapp:+15555550199" to commands.ownerAllowFrom');
     const mesh = await handleWeakDmApprove(ownerCtx({ channel: "meshtastic", senderId: "!00000005" }));
     expect(mesh.text).not.toContain("add ");
   });

@@ -10,7 +10,7 @@ title: "Meshtastic"
 
 Meshtastic is a LoRa mesh networking platform. This plugin connects OpenClaw using the
 official Meshtastic JavaScript stack (`@meshtastic/core` + transports), which speaks the
-same **protobuf** protocol as the Python CLI and Android app — not a custom wire format.
+same **protobuf** protocol as the Python CLI and Android app, not a custom wire format.
 
 ## Install
 
@@ -190,12 +190,12 @@ in its own node DB and stamps the packet `pki_encrypted` plus the sender's publi
 Every inbound message is annotated with a structured **sender-identity grade** (channel
 context next to the sender id, never part of the message text):
 
-- **`psk-grade`** — channel-PSK or cleartext provenance. The `from` number is a claim,
+- **`psk-grade`**: channel-PSK or cleartext provenance. The `from` number is a claim,
   not proof: any holder of the channel PSK can forge any sender number, and on the
   factory-default PSK (`AQ==`) channel anyone in range can. Convenience-grade, always.
-- **`pki-verified`** — the radio AEAD-decrypted the packet with the pinned per-node key,
+- **`pki-verified`**: the radio AEAD-decrypted the packet with the pinned per-node key,
   and the plugin keybook has continuity for that key (first-seen pin, every later
-  sighting must match). Trust root: this certifies the *attached radio's claim* — a
+  sighting must match). Trust root: this certifies the *attached radio's claim*, a
   compromised gateway-side radio can assert it undetectably. It inherits the TOFU
   windows (first-contact race, radio-side eviction re-learn, the weak crc32 number
   binding on firmware 2.8+). See the README section "Sender identity" for the full
@@ -209,7 +209,7 @@ context next to the sender id, never part of the message text):
   detail saying why. DMs and the HTTP transport never get this grade. No key fingerprint
   and no `firstContact` are attached, because the radio does not report which key it
   verified with; the label does not claim key continuity.
-- **`mismatch`** — the PKI provenance conflicts with the pinned key (or has no key
+- **`mismatch`**: the PKI provenance conflicts with the pinned key (or has no key
   material): never admitted as verified. Refused by default since 2026.11.1 (`pkiMismatch: "drop"`,
   at the identity gate); `"unverified"` admits it marked and only takes effect with
   `dmIdentity: "off"`. Surfaced via the annotation, a distinct Gateway log line,
@@ -217,7 +217,7 @@ context next to the sender id, never part of the message text):
 
 Keys are learned from NodeInfo adverts (`User.public_key`) and from PKI packet
 provenance, and pinned first-seen in the keybook (see [Node book](#node-book)). A
-legitimate rotation is remediated explicitly via `pkiRepin` — a rotated node otherwise
+legitimate rotation is remediated explicitly via `pkiRepin`: a rotated node otherwise
 stays `mismatch` forever and never auto-heals. Packets that arrive still encrypted
 are dropped with a distinct log line (the plugin never decrypts); in-plugin PKI decryption
 is phase 2, tracked as issue #7.
@@ -225,7 +225,7 @@ is phase 2, tracked as issue #7.
 - **Allowlists are policy, not identity.** `dmPolicy` / `groupAllowFrom` gate which
   sender numbers may reach the agent; a forged sender number inherits whatever was
   allowed. High-impact actions (locks, alarms, purchases) should always require
-  out-of-band confirmation regardless of how trusted the sender appears —
+  out-of-band confirmation regardless of how trusted the sender appears:
   `pki-verified` raises the bar, it does not remove it.
 - **Blast radius is the real perimeter:** a dedicated, least-privilege mesh agent,
   `groupTransmit: false` (default), and receive-only channel defaults bound what a
@@ -240,11 +240,11 @@ With `weakDmHold: "hold"` (the default) a DM that did not arrive PKI-encrypted i
 - `/meshtastic_deny <code>` discards it.
 - Either command without a code lists what is held.
 
-The commands accept only an owner on a non-mesh channel, taken from `commands.ownerAllowFrom` (`channel:id` entries such as `whatsapp:+436641234567`). If you are not listed yet, the command reply names the entry to add. Check the list before you change it, because `config set` replaces it:
+The commands accept only an owner on a non-mesh channel, taken from `commands.ownerAllowFrom` (`channel:id` entries such as `whatsapp:+15555550123`). If you are not listed yet, the command reply names the entry to add. Check the list before you change it, because `config set` replaces it:
 
 ```bash
 openclaw config get commands.ownerAllowFrom
-openclaw config set commands.ownerAllowFrom '["whatsapp:+436641234567"]'
+openclaw config set commands.ownerAllowFrom '["whatsapp:+15555550123"]'
 openclaw gateway restart
 ```
 
@@ -312,7 +312,7 @@ Allowlist entries accept `!hex` node ids or decimal `node:` / numeric forms.
 
 ### Group / broadcast policy
 
-- **disabled** (default): broadcast messages are dropped — channel traffic never triggers the agent
+- **disabled** (default): broadcast messages are dropped, channel traffic never triggers the agent
 - **allowlist**: only channels listed in `channels` / `groups` keys receive inbound broadcast traffic, AND only senders named in `groupAllowFrom` (or a per-group `allowFrom`) can trigger the agent. A listed channel with no sender list admits nobody (fail-closed since 2026.10.27); `requireMention: true` narrows it further
 - **open**: all configured mesh channels are accepted (mention rules may still apply)
 
@@ -384,10 +384,10 @@ The agent does not send tapbacks yet.
 
 Mesh text frames are byte-limited on the radio: the Data payload is at most 233 bytes
 and encrypted DMs lose 12 more to PKC overhead, so **221 bytes** is the hard cap per
-part — oversized parts are refused by the firmware (`Routing_Error.TOO_LARGE`), not
+part: oversized parts are refused by the firmware (`Routing_Error.TOO_LARGE`), not
 truncated. The plugin splits long agent replies itself, to a UTF-8 **byte** budget
 (`textChunkLimit`, default 200 bytes; a configured value above 221 is clamped to 221
-with a one-time log note — the schema range 40..500 still validates existing configs).
+with a one-time log note: the schema range 40..500 still validates existing configs).
 The OpenClaw host does not pre-chunk Meshtastic replies, so the split covers the whole
 reply. Whitespace boundaries are preferred; hard splits (no-space scripts) happen only at
 grapheme cluster boundaries, so combined characters (emoji sequences, flags, niqqud,
@@ -436,10 +436,10 @@ your own node). Nothing else in the plugin reads it; it exists for your agent.
   "nodes": [
     { "id": "!a1b2c3d4", "num": 2712847316, "name": "Home Gateway", "shortName": "HOME",
       "role": "client", "hwModel": "heltec_v3", "self": true,
-      "lat": 47.07090, "lon": 15.43830, "lastHeard": 1793120000, "viaMqtt": false },
+      "lat": 51.50073, "lon": -0.12463, "lastHeard": 1793120000, "viaMqtt": false },
     { "id": "!0badcafe", "num": 195939070, "name": "Hilltop Router", "shortName": "HILL",
       "role": "router", "hwModel": "rak4631", "self": false,
-      "lat": 47.19830, "lon": 15.46500, "precisionBits": 13,
+      "lat": 51.47790, "lon": -0.00150, "precisionBits": 13,
       "lastHeard": 1793118200, "snr": 6.25, "hopsAway": 1, "viaMqtt": false }
   ]
 }
@@ -473,7 +473,7 @@ pins behind the [sender-identity grades](#sender-identity-trust-model).
 - Pins are learned first-seen from NodeInfo adverts (`User.public_key`) and
   from the key provenance the firmware stamps on decrypted PKI packets.
   First-seen wins: a later different key under the same node number is never
-  adopted — it produces a `mismatch` (agent-visible annotation, distinct
+  adopted: it produces a `mismatch` (agent-visible annotation, distinct
   Gateway log line, bounded in-memory mismatch record).
 - The store survives gateway restarts and radio-side node-DB evictions (the
   radio re-TOFUs on eviction; this store does not). It is capped at 2000
@@ -481,14 +481,14 @@ pins behind the [sender-identity grades](#sender-identity-trust-model).
   a **tombstone** remembers which key it held. Because a full store is
   reachable over the air, the tombstone is the security property that
   matters: if the same key returns, continuity is restored; if a *different*
-  key appears under that number, the node grades `mismatch` — a fresh
+  key appears under that number, the node grades `mismatch`: a fresh
   first-seen pin is granted after an eviction while the tombstone is
   retained (the tombstone store is bounded, so a very patient flood can age a
   tombstone out; the fresh pin that follows still carries `firstContact`, so
   gating consumers can refuse continuity). Manually verified pins are never
   evicted while any evictable pin exists; if the store is saturated entirely
   with verified pins, new keys are not pinned (logged) and grade as first
-  contact — verified anchors are never dropped. `pkiManuallyVerified` is
+  contact: verified anchors are never dropped. `pkiManuallyVerified` is
   therefore your defense against pin-flood eviction for high-value contacts.
 - **Rotation remediation:** list the node in `channels.meshtastic.pkiRepin`
   and restart/reload the channel to clear its pin (logged); the next
@@ -508,7 +508,7 @@ for strangers (see "Multi-agent setup" for a restricted mesh agent).
 Ask your agent "show me the mesh" on WhatsApp or Telegram and get back a link
 that opens a map of all positioned nodes. For maximum privacy the
 FeatureCollection can be written to a local file and opened in an offline
-viewer — nothing leaves the machine. The zero-airtime default is a link whose
+viewer: nothing leaves the machine. The zero-airtime default is a link whose
 map is drawn by [geojson.io](https://geojson.io) in the browser; no new
 modules, no image rendering.
 
@@ -533,7 +533,7 @@ modules, no image rendering.
   the geojson.io server; the page decodes it locally. Basemap tiles still come
   from a tile server, which sees the map area. The full link persists in chat
   and browser history, and anyone holding it sees the nodes, including your
-  own — generate it only on explicit owner request, send it to the owner only,
+  own: generate it only on explicit owner request, send it to the owner only,
   and never in reply to a mesh DM session.
 
 The same recipe exists for MeshCore (openclaw-meshcore, docs/USE-CASES.md,
@@ -559,7 +559,7 @@ receive a channel, add it on the node (same name and PSK as the other nodes use)
 ### HTTP vs TCP
 
 - **HTTP** (`80`): request/response API wrapping protobuf (`/api/v1/fromradio`, `/api/v1/toradio`). The node decrypts.
-- **TCP** (`4403`): continuous protobuf stream — same as Meshtastic Python `TCPInterface`. The node decrypts, as with HTTP.
+- **TCP** (`4403`): continuous protobuf stream, same as Meshtastic Python `TCPInterface`. The node decrypts, as with HTTP.
 
 This plugin supports both via official transports; you are not limited to a single HTTP wrapper.
 
@@ -577,14 +577,14 @@ This plugin supports both via official transports; you are not limited to a sing
 | `channels`       | number[] | `[0]`         | Mesh channel indices to listen (0-7)   |
 | `dmPolicy`       | string   | `"pairing"`   | DM access policy                       |
 | `allowFrom`      | array    | `[]`          | Allowed DM senders                     |
-| `defaultTo`      | string   | —             | Default outbound target                |
+| `defaultTo`      | string   | - | Default outbound target                |
 | `dmIdentity`     | string   | `"known-keys"` | Identity gate for DMs: `"known-keys"` requires PKI from keybook-anchored numbers, `"strict"` from every DM, `"off"` restores 2026.10.35 |
 | `commandIdentity`  | string   | `"verified"`   | Command authority: `"verified"` only from a PKI-verified DM with continuity, `"policy"` restores 2026.10.35 |
-| `pairingIdentity`  | string   | `"verified"`   | Pairing challenges: `"verified"` only from a PKI-verified DM (forged senders get no reply/request); `"any"` legacy — replies still capped at 3 per 10 minutes per account |
+| `pairingIdentity`  | string   | `"verified"`   | Pairing challenges: `"verified"` only from a PKI-verified DM (forged senders get no reply/request); `"any"` legacy, replies still capped at 3 per 10 minutes per account |
 | `weakDmHold`       | string   | `"hold"`       | DMs that did not arrive PKI-encrypted: `"hold"` keeps them from the agent, tells the owner in the main session without the text, and releases one message only on `/meshtastic_approve <code>` from an owner on a non-mesh channel; `"off"` admits them as before |
 | `pkiMismatch`    | string   | `"drop"` | Key-mismatch admission: `"drop"` refuses, `"unverified"` admits marked (legacy; an anchored mismatch is dropped under `known-keys`/`strict` anyway) |
 | `pkiRepin`       | array    | `[]`          | Node ids whose stored key pins are cleared at channel start (rotation remediation; remove after re-pin) |
-| `pkiManuallyVerified` | array | `[]`        | `!id`: trusts the first pinned key (TOFU) + requires PKI continuity and the verified mark; `!id=<base64 32-byte key>`: the only true out-of-band binding — use it for high-value contacts; never evicted |
+| `pkiManuallyVerified` | array | `[]`        | `!id`: trusts the first pinned key (TOFU) + requires PKI continuity and the verified mark; `!id=<base64 32-byte key>`: the only true out-of-band binding, use it for high-value contacts; never evicted |
 | `groupPolicy`    | string   | `"disabled"`  | Broadcast access policy                |
 | `groupMonitorMode` | string | `"digest"` | `digest` writes admitted channel messages to the group log; `session` routes them to agent sessions |
 | `groupTransmit`  | boolean  | `false`       | Channel transmit switch. `false` refuses every channel-addressed send in the send path. `true` lets the agent send on channels, within `sendRateLimit.groupMaxSends`. The broadcast address (`!ffffffff`, `^all`) is refused in every configuration. Separate from `groupPolicy`, which only decides inbound admission |
@@ -593,32 +593,32 @@ This plugin supports both via official transports; you are not limited to a sing
 | `sensorAlerts` | object | `{ enabled: false, allowFrom: [], minIntervalMs: 300000 }` | Detection-sensor packets from the listed node ids become a note in the main agent session (no agent turn, nothing on air). No wildcard; one note per node per `minIntervalMs` (min 10000). Packets are unverified. See README "Sensor alerts". |
 | `groupAllowFrom` | array    | `[]`          | Allowed broadcast senders (empty + allowlist = nobody admitted, fail-closed) |
 | `groups`         | object   | `{}`          | Per-channel policy (`channel:0`, etc.) |
-| `groups.<id>.tools` | object | —             | Group-wide tool baseline (`allow`, `alsoAllow`, `deny`) |
-| `groups.<id>.toolsBySender` | object | —     | Additional deny-only sender rules; keys `*`, `id:!xxxxxxxx`, or `channel:meshtastic:!xxxxxxxx` |
+| `groups.<id>.tools` | object | - | Group-wide tool baseline (`allow`, `alsoAllow`, `deny`) |
+| `groups.<id>.toolsBySender` | object | - | Additional deny-only sender rules; keys `*`, `id:!xxxxxxxx`, or `channel:meshtastic:!xxxxxxxx` |
 | `groups.<id>.requireMention` | boolean | `false` | Admit a channel message only when it mentions the agent. The exact group wins over `"*"` |
 | `groups.<id>.enabled` | boolean | `true` | `false` turns this channel off (no admission, no log entry, no turn) |
-| `groups.<id>.allowFrom` | array | — | Sender list for this channel, used in place of `groupAllowFrom` as the sender gate (see Group / broadcast policy). The exact group wins over `"*"` |
-| `groups.<id>.skills` | string[] | — | Skill allowlist for turns from this channel |
-| `groups.<id>.systemPrompt` | string | — | Extra system prompt for turns from this channel (only in `groupMonitorMode: "session"`) |
+| `groups.<id>.allowFrom` | array | - | Sender list for this channel, used in place of `groupAllowFrom` as the sender gate (see Group / broadcast policy). The exact group wins over `"*"` |
+| `groups.<id>.skills` | string[] | - | Skill allowlist for turns from this channel |
+| `groups.<id>.systemPrompt` | string | - | Extra system prompt for turns from this channel (only in `groupMonitorMode: "session"`) |
 | `mentionPatterns`| array    | `[]`          | Regex patterns for mention detection   |
-| `markdown`       | object   | —             | Markdown rendering options             |
-| `historyLimit`   | integer  | —             | Group history limit                    |
-| `dmHistoryLimit` | integer  | —             | DM history limit                       |
+| `markdown`       | object   | - | Markdown rendering options             |
+| `historyLimit`   | integer  | - | Group history limit                    |
+| `dmHistoryLimit` | integer  | - | DM history limit                       |
 | `contextVisibility` | string | `"all"`      | `all`, `allowlist`, or `allowlist_quote` |
 | `airtimeBudget` | object | on, 9% of 1 h | Caps the bot's LoRa time on air: `enabled`, `dutyCyclePercent` (default 9, EU868 allows 10% for all node traffic), `windowMs` (default 3600000, 60000 to 86400000). Time on air from the node's reported preset (LongFast until reported). Persisted across restarts. A message over budget is refused whole with a retry hint. Measured guards from the node's own telemetry (under 5 min old): `nodeCeilingPercent` (default 10, node's TX share of the last hour incl. this message) and `busyChannelPercent` (default 25, 0 = off). All three percentages accept values up to 100 to loosen the limits (other regions, licensed operation): a security change, see README "Loosening the limits" |
 | `sendRateLimit` | object | DM: derived from `airtimeBudget` (26 / 10 min on LongFast, 20 with it off); group: 3 / 10 min | Account packet guard: `enabled`, `maxSends` (explicit value replaces the derived one), `groupMaxSends`, `windowMs` (default 600000) |
 | `sessionSendRateLimit` | object | `{ enabled: true, maxSends: 10, maxBytes: 2210, windowMs: 600000, groupMaxSends: 3 }` | Per producing session: DM packets, UTF-8 text bytes and group packets per window. Named accounts inherit the root; partial overrides deep-merge. See README "Safety by default" |
 | `textChunkLimit` | number   | `200`         | Outbound chunk size in UTF-8 **bytes** (capped at 221, the radio payload limit) |
 | `chunkNumbering` | boolean  | `false`       | Prefix each part of a multi-part reply with `[n/N] `. Costs 6+ bytes per part, counted against `textChunkLimit` |
-| `streaming`      | object   | —             | Host delivery settings: `chunkMode` (`length` or `newline`), `block.enabled`, `block.coalesce` (`minChars`, `maxChars`, `idleMs`). The older top-level `blockStreaming` and `blockStreamingCoalesce` keys are not accepted |
-| `dms`            | object   | —             | Per-DM overrides keyed by peer id, e.g. `historyLimit` |
-| `responsePrefix` | string   | —             | Prefix for outbound messages           |
-| `mediaMaxMb`     | number   | —             | Max media size in MB                   |
+| `streaming`      | object   | - | Host delivery settings: `chunkMode` (`length` or `newline`), `block.enabled`, `block.coalesce` (`minChars`, `maxChars`, `idleMs`). The older top-level `blockStreaming` and `blockStreamingCoalesce` keys are not accepted |
+| `dms`            | object   | - | Per-DM overrides keyed by peer id, e.g. `historyLimit` |
+| `responsePrefix` | string   | - | Prefix for outbound messages           |
+| `mediaMaxMb`     | number   | - | Max media size in MB                   |
 | `logInboundMessageContent` | boolean | `false` | `true` adds up to 80 characters of message text to inbound log lines. Off: metadata only |
 | `durability`     | object   | on            | Inbound at-least-once delivery across restarts: `enabled` (true), `retentionDays` (30, 1 to 365), `maxEvents` (50000), `pruneBatch` (1000), `maxReplayAgeMs` (3600000; older pending messages are dead-lettered, not replayed), `maxDispatchAttempts` (3, 1 to 10), `leaseMs` (300000), `dbPath` (default `state/meshtastic-durability-<accountId>.sqlite`). See README "Inbound durability" |
-| `name`           | string   | —             | Display name of the account            |
-| `accounts`       | object   | —             | Multi-account configuration            |
-| `defaultAccount` | string   | —             | Default account name                   |
+| `name`           | string   | - | Display name of the account            |
+| `accounts`       | object   | - | Multi-account configuration            |
+| `defaultAccount` | string   | - | Default account name                   |
 
 \* `host` for http/tcp; `serialPath` for serial.
 

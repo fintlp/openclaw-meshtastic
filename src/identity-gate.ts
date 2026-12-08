@@ -51,7 +51,7 @@ const BROADCAST_NUM = 0xffffffff;
  * Owner entries that resolve to mesh node numbers. Entries are compared as
  * node numbers: "meshtastic:<id>" or an unprefixed "<id>" (decimal, !hex or
  * node:N). Phone numbers are far above 0xffffffff and never match; configs
- * should still channel-prefix non-mesh owner entries (e.g. "whatsapp:+43...")
+ * should still channel-prefix non-mesh owner entries (e.g. "whatsapp:+1555...")
  * so no small numeric id from another channel can collide (review LOW #1).
  */
 export function ownerMeshNodeNums(coreConfig: CoreConfig): Set<number> {
