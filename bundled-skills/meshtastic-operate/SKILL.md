@@ -72,6 +72,7 @@ Keys confirmed out of band can be listed in `pkiManuallyVerified`; those pins ar
 | Serial connect fails | Another process owns the port, or a charge-only cable | Stop other Meshtastic apps; use a data cable |
 | A peer's DMs are dropped | `identity gate drop` in the log: the sender's key failed verification | A gate decision, not a radio fault; see Key rotation if the owner confirms a legitimate change |
 | Agent replies refused with a retry hint | A flood guard tripped (20 DM and 3 channel packets per 10 minutes per account; 10 packets and 2210 bytes per session) | Wait for the window; do not raise the limits without the owner's decision |
+| A peer's DM is ignored with `drop replayed DM` in the log | The same sender and packet id was first received more than 24 hours ago (kept for 30 days to catch replays): a recorded DM re-sent on air | Expected; a real new message from the sender has a new packet id |
 | After a restart, an old message is not answered | Replays older than one hour are dropped as stale | Expected; the sender resends if it still matters |
 | `openclaw doctor --fix` fails with ENOENT on `@serialport/parser-delimiter` | Plugin older than 2026.12.1 on OpenClaw 12.x | Update the plugin |
 
