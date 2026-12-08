@@ -574,7 +574,6 @@
                   "type": "boolean"
                 },
                 "transport": {
-                  "default": "tcp",
                   "type": "string",
                   "enum": [
                     "http",
@@ -602,7 +601,6 @@
                   "maximum": 921600
                 },
                 "dmPolicy": {
-                  "default": "pairing",
                   "type": "string",
                   "enum": [
                     "pairing",
@@ -624,7 +622,6 @@
                   "type": "string"
                 },
                 "groupPolicy": {
-                  "default": "disabled",
                   "type": "string",
                   "enum": [
                     "open",
@@ -642,11 +639,9 @@
                   }
                 },
                 "groupTransmit": {
-                  "default": false,
                   "type": "boolean"
                 },
                 "groupMonitorMode": {
-                  "default": "digest",
                   "type": "string",
                   "enum": [
                     "digest",
@@ -886,7 +881,6 @@
                   "exclusiveMinimum": 0
                 },
                 "chunkNumbering": {
-                  "default": false,
                   "type": "boolean"
                 },
                 "sendRateLimit": {
@@ -999,7 +993,6 @@
                   "type": "boolean"
                 },
                 "dmIdentity": {
-                  "default": "known-keys",
                   "type": "string",
                   "enum": [
                     "known-keys",
@@ -1008,7 +1001,6 @@
                   ]
                 },
                 "commandIdentity": {
-                  "default": "verified",
                   "type": "string",
                   "enum": [
                     "verified",
@@ -1016,7 +1008,6 @@
                   ]
                 },
                 "pairingIdentity": {
-                  "default": "verified",
                   "type": "string",
                   "enum": [
                     "verified",
@@ -1024,7 +1015,6 @@
                   ]
                 },
                 "pkiMismatch": {
-                  "default": "drop",
                   "type": "string",
                   "enum": [
                     "unverified",
@@ -1086,18 +1076,6 @@
                   "additionalProperties": false
                 }
               },
-              "required": [
-                "transport",
-                "dmPolicy",
-                "groupPolicy",
-                "groupTransmit",
-                "groupMonitorMode",
-                "chunkNumbering",
-                "dmIdentity",
-                "commandIdentity",
-                "pairingIdentity",
-                "pkiMismatch"
-              ],
               "additionalProperties": false
             }
           },
