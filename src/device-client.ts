@@ -8,6 +8,12 @@ export type MeshtasticDeviceHandle = {
   accountId: string;
   device: MeshDevice;
   myNodeNum: number | null;
+  /**
+   * Firmware version the attached radio reports in DeviceMetadata (e.g.
+   * "2.7.15.567b8ea"), or null until it arrives. The DM send path refuses on
+   * radios before 2.5, which ignore the pki_encrypted request (issue #91).
+   */
+  firmwareVersion?: string | null;
   /** True while the transport reports DeviceConnected or DeviceConfigured. */
   connected?: boolean;
   configure: () => Promise<void>;
@@ -24,6 +30,15 @@ type MeshtasticHttpTransportInternals = {
   };
   emitStatus?: (next: Types.DeviceStatusEnum, reason?: string) => void;
 };
+
+/**
+ * True for the attached radio's own DeviceMetadata (FromRadio.metadata),
+ * which @meshtastic/core 2.6.7 dispatches with from = 0. Remote admin
+ * metadata responses carry the sender's node number.
+ */
+export function isLocalDeviceMetadata(meta: { from?: unknown } | null | undefined): boolean {
+  return meta?.from === 0;
+}
 
 export function buildMeshtasticTransportAddress(host: string, port: number): string {
   return `${host}:${port}`;
@@ -124,6 +139,7 @@ export async function connectMeshtasticDevice(params: {
     accountId: params.accountId,
     device,
     myNodeNum: null,
+    firmwareVersion: null,
     configure: async () => {
       if (params.transport === "http") {
         // HTTP transport starts receiving immediately; configure() waits up to ~60s for
@@ -150,6 +166,30 @@ export async function connectMeshtasticDevice(params: {
   device.events.onMyNodeInfo.subscribe((info: { myNodeNum?: number }) => {
     if (typeof info.myNodeNum === "number") {
       handle.myNodeNum = info.myNodeNum;
+    }
+  });
+
+  // Only the attached radio's own metadata counts. @meshtastic/core fires
+  // this event for the local FromRadio.metadata with from = 0, and ALSO for
+  // ADMIN_APP getDeviceMetadataResponse packets from remote nodes with
+  // from = the sender; a node in range must not be able to set our version.
+  // Optional on the event surface: a library build without the event leaves
+  // the version unknown, which the send path treats as "not known to be old".
+  const metadataEvent = (device.events as unknown as Record<string, unknown>)
+    .onDeviceMetadataPacket as
+    | {
+        subscribe?: (
+          fn: (meta: { from?: unknown; data?: { firmwareVersion?: unknown } }) => void,
+        ) => unknown;
+      }
+    | undefined;
+  metadataEvent?.subscribe?.((meta) => {
+    if (!isLocalDeviceMetadata(meta)) {
+      return;
+    }
+    const version = meta.data?.firmwareVersion;
+    if (typeof version === "string" && version.trim()) {
+      handle.firmwareVersion = version.trim();
     }
   });
 

@@ -64,7 +64,7 @@ export type ProbeDiagnosis = {
 
 /**
  * Translate a probe failure into operator-actionable guidance. The two
- * classic traps get dedicated handling: 4403-vs-4433 (TCP stream vs HTTP
+ * classic traps get dedicated handling: 4403-vs-80 (TCP stream vs HTTP
  * API) and serial ports owned by another process.
  */
 export function diagnoseProbeFailure(params: {
@@ -82,10 +82,10 @@ export function diagnoseProbeFailure(params: {
 
   if (/404\/405/.test(error)) {
     return {
-      summary: `${target} speaks TCP protobuf, not HTTP — this is the classic 4403 ≠ 4433 trap.`,
+      summary: `${target} speaks TCP protobuf, not HTTP — this is the classic TCP-port-for-HTTP trap.`,
       hints: [
         "Switch the transport to TCP (the node's native protobuf stream, port 4403).",
-        "Or keep HTTP and point it at the node's web API port (default 4433) — it must be enabled in the node's network settings first.",
+        "Or keep HTTP and point it at the node's web server port (80, or 443 for HTTPS).",
       ],
       suggestTransport: "tcp",
       suggestPort: DEFAULT_TCP_PORT,
@@ -99,7 +99,7 @@ export function diagnoseProbeFailure(params: {
         "Check the node is powered and on the same network (its IP is shown in the Meshtastic app).",
         params.transport === "tcp"
           ? "The TCP server (port 4403) is on by default in current firmware — verify it wasn't disabled in the node's network settings."
-          : "The HTTP API (port 4433) is OFF by default — enable it in the node's network settings, or use TCP/4403 instead.",
+          : "The HTTP API runs on port 80 (443 for HTTPS) on ESP32 nodes with WiFi. The firmware does not start it when the display mode is COLOR or the build excludes the web server; use TCP/4403 instead.",
         "Double-check the IP: DHCP leases change. Consider a reservation for the node.",
       ],
     };
@@ -141,7 +141,7 @@ export function diagnoseProbeFailure(params: {
     return {
       summary: `TLS handshake failed against ${target}.`,
       hints: [
-        "The node's HTTP API speaks plain HTTP by default — disable HTTPS, or terminate TLS in front of it.",
+        "The node's HTTPS certificate is self-signed, and the gateway does not trust it. Use plain HTTP on port 80, or TCP on port 4403.",
       ],
       suggestPort: DEFAULT_HTTP_PORT,
     };
