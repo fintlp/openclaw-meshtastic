@@ -34,7 +34,7 @@ Upgrade note
 - Weakly encrypted DMs are now held (weakDmHold "hold"). Before updating, add your own chat id on a non-mesh channel to commands.ownerAllowFrom, so you can release held DMs with /meshtastic_approve. Every DM over the HTTP transport and every DM from a node on firmware before 2.5 is held.
 - Outbound DMs are now PKI-only. DMs to nodes on firmware before 2.5, and to nodes whose key the gateway radio has not learned yet, fail instead of going out under the channel key.
 - The default DM send limit now follows the airtime budget: 26 per 10 minutes on LongFast and 3 on LongSlow, where it was a fixed 20.
-- Named accounts now inherit the root settings. If you use named accounts and your root config differs from the defaults, check them after updating.
+- Named accounts now inherit the root settings. If you use named accounts and your root config differs from the defaults, check them after updating. A named account that sets sendRateLimit and durability replaces the root object as a whole; those keys do not merge field by field.
 
 Security
 
