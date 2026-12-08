@@ -416,6 +416,59 @@
             ],
             "additionalProperties": false
           },
+          "airtimeBudget": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "dutyCyclePercent": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 100
+              },
+              "windowMs": {
+                "type": "integer",
+                "minimum": 60000,
+                "maximum": 86400000
+              },
+              "nodeCeilingPercent": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 100
+              },
+              "busyChannelPercent": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              }
+            },
+            "additionalProperties": false
+          },
+          "inboundTurnBudget": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "perSender": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000
+              },
+              "perAccount": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000
+              },
+              "windowMs": {
+                "type": "integer",
+                "minimum": 10000,
+                "maximum": 86400000
+              }
+            },
+            "additionalProperties": false
+          },
           "logInboundMessageContent": {
             "type": "boolean"
           },
@@ -889,6 +942,59 @@
                   },
                   "additionalProperties": false
                 },
+                "airtimeBudget": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "dutyCyclePercent": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "maximum": 100
+                    },
+                    "windowMs": {
+                      "type": "integer",
+                      "minimum": 60000,
+                      "maximum": 86400000
+                    },
+                    "nodeCeilingPercent": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "maximum": 100
+                    },
+                    "busyChannelPercent": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "inboundTurnBudget": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "perSender": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1000
+                    },
+                    "perAccount": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 10000
+                    },
+                    "windowMs": {
+                      "type": "integer",
+                      "minimum": 10000,
+                      "maximum": 86400000
+                    }
+                  },
+                  "additionalProperties": false
+                },
                 "logInboundMessageContent": {
                   "type": "boolean"
                 },
@@ -1059,6 +1165,10 @@
           "label": "Meshtastic Group Transmit",
           "help": "Default false: the send path refuses every channel/broadcast message (LoRa airtime rule). Set true to opt in to group transmission. The reserved broadcast address (4294967295 / ^all) is always refused."
         },
+        "inboundTurnBudget": {
+          "label": "Meshtastic Inbound Turn Budget",
+          "help": "Caps admitted agent turns. Default on and derived from the airtime budget: perSender = sessionSendRateLimit.maxSends, perAccount = the effective sendRateLimit.maxSends, each over its own window (10 per sender and 26 per account per 10 minutes on LongFast by default). perSender, perAccount and windowMs can only make it tighter. Over budget, a message is dropped with one log line per sender and window: no agent turn, no reply, no airtime. Replays after a restart are not charged."
+        },
         "groupMonitorMode": {
           "label": "Meshtastic Group Monitor Mode",
           "help": "\"digest\" (default) writes admitted channel messages to state/meshtastic-group-log.jsonl without waking an agent session. \"session\" routes each one to an agent session. Only applies when groupPolicy admits channel traffic (default \"disabled\")."
@@ -1077,7 +1187,11 @@
         },
         "sendRateLimit": {
           "label": "Meshtastic Send Rate Limit",
-          "help": "Flood guard: caps outbound airtime packets per rolling window (default 20 per 10 minutes for DMs, 3 for group channels). Refuses with a retry hint when tripped. Set enabled:false to disable."
+          "help": "Flood guard: caps outbound airtime packets per rolling window. DM default follows airtimeBudget: the full-size packets that fit in its share of the window (26 per 10 minutes on LongFast, fewer on slower presets), or 20 with airtimeBudget off. Group channels: 3. An explicit maxSends wins. Refuses with a retry hint when tripped. Set enabled:false to disable."
+        },
+        "airtimeBudget": {
+          "label": "Meshtastic Airtime Budget",
+          "help": "Charges every sent packet its real LoRa time on air, computed from the node's radio settings (LongFast until the node reports them), and refuses a message whole when the bot would exceed dutyCyclePercent of the rolling window. Default on, 9% of one hour (324 s): EU868 allows 10% for all node traffic, 1% stays free for relays, telemetry and ACKs. Charges persist across gateway restarts. Measured guards from the node's own telemetry (used while under 5 minutes old): nodeCeilingPercent (default 10) refuses when the node's measured TX share of the last hour (airUtilTx, all its traffic) would pass it; busyChannelPercent (default 25, the firmware's polite limit; 0 turns it off) refuses while channel utilization is at or above it."
         },
         "sessionSendRateLimit": {
           "label": "Per-Session Send Rate Limit",
