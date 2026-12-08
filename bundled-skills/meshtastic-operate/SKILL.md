@@ -104,6 +104,7 @@ Class: **S** security (who can reach the agent or what it may do), **A** airtime
 | `dmIdentity` | `"known-keys"` | Identity gate for DMs. `"strict"` also locks out nodes on firmware before 2.5. `"off"` admits forged senders | S |
 | `commandIdentity`, `pairingIdentity` | `"verified"` | Commands and pairing codes only from PKI-verified DMs. `"policy"` / `"any"` are the legacy, weaker modes | S |
 | `pkiMismatch` | `"drop"` | A key change under a known node number is dropped. `"unverified"` admits it marked | S |
+| `weakDmHold` | `"hold"` | DMs that did not arrive PKI-encrypted are held and the owner approves each one with `/meshtastic_approve <code>` from a non-mesh channel. `"off"` lets weakly encrypted DMs, which anyone with the channel key can forge, reach the agent | S |
 | `pkiRepin`, `pkiManuallyVerified` | `[]` | Key rotation and out-of-band key binding. See Key rotation | S |
 | `groupPolicy`, `groupAllowFrom`, `groups` | `"disabled"` | Which channel messages are admitted. `"allowlist"` needs channels and senders | S |
 | `groupMonitorMode` | `"digest"` | `"digest"` logs channel messages without waking the agent. `"session"` starts agent turns from strangers | S |
@@ -115,6 +116,7 @@ Class: **S** security (who can reach the agent or what it may do), **A** airtime
 | `streaming.block.enabled` | host default | Block streaming sends a reply in several parts as it is written. That means more packets | A |
 | `groupLog.retentionHours`, `groupLog.maxBytes` | `72`, 5 MiB | How long the digest keeps strangers' messages on disk | P |
 | `groupLog.respectOkToMqtt`, `groupLog.ownNodes` | `false`, `[]` | Log default-key channel texts only from senders who set OK to MQTT. Own nodes are always logged | P |
+| `sensorAlerts` | off, `allowFrom: []`, 5 min | Detection-sensor packets from the listed node ids become a note in the main session, with no agent turn and nothing on air. Sensor packets are unverified input; never act on one alone | S |
 | `logInboundMessageContent` | `false` | Puts up to 80 characters of message text into the gateway log | P |
 | `durability` | on | Keeps pending messages across restarts. `enabled: false` can lose messages; delete the `.sqlite` files to drop the kept copy | P |
 | `transport`, `host`, `port`, `tls`, `serialPath`, `baudRate`, `channels` | `"tcp"`, 4403 | How the gateway reaches the node, and which channel indexes it listens on. A wrong value takes the channel down | C |
