@@ -1,6 +1,6 @@
 ---
 name: meshtastic-connect
-description: Put an OpenClaw agent on a Meshtastic LoRa mesh. Install @fintlp/openclaw-meshtastic, run the probe-first setup, verify the first DM, fix the usual traps.
+description: Send and receive Meshtastic LoRa messages from your OpenClaw agent. Installs @fintlp/openclaw-meshtastic, probe-first setup, first DM, common fixes.
 homepage: https://github.com/fintlp/openclaw-meshtastic
 ---
 
@@ -35,7 +35,7 @@ Get a user's OpenClaw agent onto their Meshtastic mesh: reachable by DM from any
 - **Use plugin 2026.12.3 or newer before running `openclaw channels status --probe` on a live gateway with TCP.** In older versions the probe opens a second TCP client, and the node firmware closes the running channel's connection when a new client connects, so the channel can restart after a probe.
 - **OpenClaw 2026.12.x needs plugin 2026.12.1 or newer.** Older plugin versions make `openclaw doctor --fix` fail with an ENOENT on `@serialport/parser-delimiter`. Updating the plugin fixes it, no hand edit needed.
 - **OpenClaw 2026.10.5 or newer needs plugin 2026.10.24 or newer.** Older plugins fail to register at gateway boot with: The requested module 'openclaw/plugin-sdk/extension-shared' does not provide an export named 'runStoppablePassiveMonitor'.
-- Transports: TCP (4403) is verified daily in production. HTTP (4433) and USB serial are implemented and test-covered but not yet run on production hardware.
+- Transports: TCP (4403) is verified daily in production. HTTP (the node's web server, port 80, or 443 with TLS) and USB serial are implemented and test-covered but not yet run on production hardware.
 - Current matrix: [docs/COMPATIBILITY.md](https://github.com/fintlp/openclaw-meshtastic/blob/main/docs/COMPATIBILITY.md) in fintlp/openclaw-meshtastic.
 
 ## Fast path (new install)
@@ -45,7 +45,9 @@ openclaw plugins install clawhub:@fintlp/openclaw-meshtastic
 openclaw onboard
 ```
 
-Choose Meshtastic in the wizard. It asks how the gateway reaches the node (TCP 4403, HTTP 4433 or USB serial), **probes the connection before writing any config**, gives targeted fixes when the probe fails, reads the node's identity (ID, name, region, firmware) off the radio as proof, and walks through access policy with safe defaults pre-selected.
+Install the scoped name `@fintlp/openclaw-meshtastic`. The unscoped ClawHub listing `openclaw-meshtastic` is the dormant upstream build from May 2026, without the send limits, the identity gate or inbound durability.
+
+Choose Meshtastic in the wizard. It asks how the gateway reaches the node (TCP 4403, HTTP on port 80 or 443, or USB serial), **probes the connection before writing any config**, gives targeted fixes when the probe fails, reads the node's identity (ID, name, region, firmware) off the radio as proof, and walks through access policy with safe defaults pre-selected.
 
 Non-interactive alternative:
 
@@ -70,7 +72,7 @@ If the gateway runs under a service manager (launchd, systemd), stop and start i
 
 ## Verified traps (each one cost someone an evening)
 
-- **4403 is not 4433.** TCP (native protobuf stream) is port 4403 and works out of the box. HTTP (the node's web API) is port 4433 and must be enabled in the node's network settings. Mixing them up fails in ways that look like everything except a wrong port. When in doubt: `transport tcp`, port 4403. The wizard's probe detects this case and offers to switch.
+- **TCP and HTTP use different ports.** TCP (native protobuf stream) is port 4403 and works out of the box. HTTP talks to the node's web server, which the firmware runs on port 80 (443 with `tls: true`) on ESP32 boards with WiFi. The plugin's built-in HTTP default of 4433 does not match stock firmware, so set `port: 80` (or 443) when you pick HTTP. Mixing them up fails in ways that look like everything except a wrong port. When in doubt: `transport tcp`, port 4403. The wizard's probe detects this case and offers to switch.
 - **The node decrypts, not the plugin.** Every transport delivers packets the node already decrypted. Encrypted packets belong to channels the node does not carry; the plugin drops them and logs the first one.
 - **Region UNSET.** The node receives but cannot transmit. Set the region in the phone app first; the wizard warns when it reads UNSET from the node.
 - **Serial: only one process may own the port.** Stop other Meshtastic apps and CLIs first, and use a USB *data* cable. Charge-only cables are the most common serial trap.
