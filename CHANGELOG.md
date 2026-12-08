@@ -8,12 +8,27 @@ are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
 ## Unreleased
 
+Added
+
+- Optional part numbering for long replies. Set `chunkNumbering: true` and a reply that needs more than one radio message gets a `[1/3] ` style prefix on each part, so readers can tell when parts are missing or out of order. Off by default, because the prefix (6 bytes or more) costs airtime and counts against `textChunkLimit`. Single-part replies never get a prefix.
+- Channel digest mode, ported from openclaw-meshcore (#7 there). New setting `groupMonitorMode`: `"digest"` (default) appends each admitted channel message to `~/.openclaw/state/meshtastic-group-log.jsonl` and wakes no agent session; `"session"` routes it to an agent session as before. Nothing changes while `groupPolicy` is `"disabled"`, the default. Each line holds the time, channel, sender id, sender name when known, packet id and the full text. A packet the node hands over twice is logged once. Digest traffic does not go into the durability store. Logging never transmits anything.
+- Group log limits, `groupLog.retentionHours` (default 72) and `groupLog.maxBytes` (default 5 MiB). Older entries are dropped, and the oldest entries go first when the file is over the cap. New lines are appended; cleanup runs at channel start, at most every 10 minutes, and at once when the file is over the cap, and replaces the file atomically. The file is created with mode 0600. A write failure is logged and never stops the channel. Format, limits, agent tips and privacy notes: docs/GROUP-LOG.md. The bundled operate skill tells the agent to summarize the log for the owner only and never repost it.
+- Optional sender consent for the group log: new `groupLog.respectOkToMqtt` (default false, every admitted text is logged). When true, a text on a channel with the default key or no encryption is logged only when its sender set the firmware's OK to MQTT flag; a message without the flag (firmware before 2.5) counts as not OK, as in the firmware. Channels with your own key are always logged. New `groupLog.ownNodes` lists node ids that are then always logged, for example your own handheld. Details: docs/GROUP-LOG.md.
+- SECURITY.md has a new "Data at rest" section listing where message text and metadata are stored, including OpenClaw's own session transcripts.
+
+Upgrade note
+
+- Digest is the default for every deployment with channel monitoring on. If you used `groupPolicy` `"open"` or `"allowlist"` so that channel messages reach agent sessions, set `groupMonitorMode` to `"session"` after upgrading: `openclaw config set channels.meshtastic.groupMonitorMode '"session"'` with the gateway stopped.
+
 Security
+
+- The plugin no longer decrypts mesh traffic itself (#89). The node already decrypts its own channels and PKI DMs on every transport, so a packet that still arrives encrypted belongs to a channel the node does not carry. The plugin used to decrypt those with a key picked by the channel hash (hash 0 to 7 used as a channel index, anything else as channel 0), wrong nonce bytes and no protobuf parse, and passed the result on as a channel message: noise for other keys, protobuf bytes for same-key channels under another name. They are now dropped. The first drop per connection is logged at gateway level, later ones at debug. Channels and DMs the node decodes are unchanged. Supersedes the key-expansion fix in #88 (#82).
 
 - zod is now 4.6.7, which fixes GHSA-mrhx-c7xc-m3w5 (memory exhaustion while validating oversized collections). zod only validates operator-written config here, never mesh traffic, so exposure was low (#47).
 
 Changed
 
+- The plugin now splits long replies itself instead of letting the OpenClaw host cut them first. The split is the same byte-accurate, grapheme-safe one the plugin already used, so it now covers the whole reply. This is needed for part numbering, since only the plugin knows the final part count.
 - Tapbacks (emoji reactions) no longer start an agent turn (#95). The library drops the emoji flag before its text event, so a thumbs-up on a reply used to reach the agent as plain text and could trigger a reply that costs airtime. The plugin now reads the flag from the raw packet and hands an admitted reaction to the session as a system event ("Meshtastic reaction: ... no reply is expected"), which the agent sees on its next turn. Same identity and access checks as a message, no pairing challenge. Groups only pass on reactions to the agent's own messages. Payloads that are not a short emoji are dropped. See docs/meshtastic.md, Tapbacks.
 - The plugin now builds and typechecks against OpenClaw 2026.12.3, which bundles the same zod. The minimum OpenClaw version stays 2026.10.5, and CI also runs the full test suite on 2026.10.5.
 
@@ -21,6 +36,10 @@ Fixed
 
 - A failed connect handshake no longer leaves a half-open connection behind. If configure() fails, the plugin now closes the device and drops its listeners before the channel restarts. Before, the dead handle could hold the node's single API client slot, and the next send could pick it up.
 - The disconnect timeout timer is cleared once the device closes, so it no longer runs for 5 seconds after every reconnect.
+
+Docs
+
+- New README section "Network exposure": the node's client API has no login on ESP32 boards, so anyone on the LAN can read decrypted traffic and reconfigure the node. It covers isolating the node, managed mode (including its lockout risk) and serial (#92).
 
 ## 2026.12.3 - 2026-12-07
 
