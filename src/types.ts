@@ -107,6 +107,14 @@ export type MeshtasticAccountConfig = {
     /** With respectOkToMqtt on: node ids that are always logged, e.g. your own handhelds. */
     ownNodes?: Array<string | number>;
   };
+  /** Detection-sensor alerts (default off): DETECTION_SENSOR_APP packets from listed nodes become a note in the main agent session. */
+  sensorAlerts?: {
+    enabled?: boolean;
+    /** Node ids whose sensor packets are passed on. Required; there is no wildcard. */
+    allowFrom?: Array<string | number>;
+    /** At most one note per node in this window (default 300000, 5 minutes). */
+    minIntervalMs?: number;
+  };
   groups?: Record<string, MeshtasticGroupConfig>;
   /** Mesh channel indices (0-7) to listen for broadcast messages. */
   channels?: number[];
