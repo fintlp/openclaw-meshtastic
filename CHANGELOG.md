@@ -44,6 +44,7 @@ Fixed
 
 Docs
 
+- The bundled operate skill has a settings guide: a table of every setting with its default, trade-off and risk class (security, airtime, privacy, connection), and a fixed procedure for changes. The agent shows the current value, backs up the config, warns and waits for an explicit yes on any security, airtime or privacy change, applies one change, verifies it and explains how to undo it. The connect skill points to it.
 - New README section "Network exposure": the node's client API has no login on ESP32 boards, so anyone on the LAN can read decrypted traffic and reconfigure the node. It covers isolating the node, managed mode (including its lockout risk) and serial (#92).
 - HTTP transport docs corrected (#92). The firmware web server listens on port 80, and 443 for HTTPS, on ESP32 boards once WiFi is up; there is no setting to enable it. The plugin's built-in HTTP default of 4433 does not match stock firmware, so the docs now say to set `port`. The node decrypts on HTTP just as on TCP. SECURITY.md now points to managed mode as well.
 
