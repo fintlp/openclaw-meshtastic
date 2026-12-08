@@ -28,6 +28,7 @@ import {
   PAIRING_APPROVED_MESSAGE,
   type ChannelPlugin,
 } from "./channel-api.js";
+import { meshtasticAgentPromptAdapter } from "./agent-prompt.js";
 import { MeshtasticChannelConfigSchema } from "./config-schema.js";
 import { startMeshtasticGatewayAccount } from "./gateway.js";
 import { meshtasticMessageAdapter } from "./message-adapter.js";
@@ -171,6 +172,7 @@ export const meshtasticPlugin: ChannelPlugin<ResolvedMeshtasticAccount, Meshtast
         blockStreaming: true,
       },
       reload: { configPrefixes: ["channels.meshtastic"] },
+      agentPrompt: meshtasticAgentPromptAdapter,
       configSchema: MeshtasticChannelConfigSchema,
       config: {
         ...meshtasticConfigAdapter,
