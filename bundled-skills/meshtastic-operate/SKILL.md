@@ -79,6 +79,8 @@ Keys confirmed out of band can be listed in `pkiManuallyVerified`; those pins ar
 | A peer's DM is ignored with `drop DM replay` in the log | The same sender and packet id was already admitted within 30 days: a recorded DM re-sent on air | Expected; a real new message from the sender has a new packet id |
 | After a restart, an old message is not answered | Replays older than one hour are dropped as stale | Expected; the sender resends if it still matters |
 | `openclaw doctor --fix` fails with ENOENT on `@serialport/parser-delimiter` | Plugin older than 2026.12.1 on OpenClaw 12.x | Update the plugin |
+| A tapback (emoji reaction) gets no reply | Tapbacks become a note the agent sees on its next turn, never a turn of their own. In channels only reactions to the agent's own messages are passed on | Expected; nothing is sent |
+| Config refused with `Unrecognized key: "blockStreaming"` | The top-level `blockStreaming` keys are not part of the channel schema | Use `streaming.block.enabled` and `streaming.block.coalesce` |
 
 ## State files (all under `~/.openclaw/state`, all sensitive)
 
