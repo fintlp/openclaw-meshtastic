@@ -2,6 +2,7 @@ import {
   createMessageReceiptFromOutboundResults,
   type MessageReceipt,
 } from "openclaw/plugin-sdk/channel-outbound";
+import { recordSentPacket } from "./tapback.js";
 import { resolveMeshtasticAccount } from "./accounts.js";
 import {
   connectMeshtasticDevice,
@@ -363,19 +364,58 @@ export async function sendTextWithoutBlockingForAck(params: {
     params.channel,
     params.replyId,
   );
-  return await waitForMeshtasticSend({
+  const packetId = await waitForMeshtasticSend({
     send,
     device: params.handle.device as MeshtasticSendDevice,
     timeoutMs: params.ackWaitMs,
   });
+  recordSentPacket(params.handle.accountId, packetId);
+  return packetId;
+}
+
+function prefixBytesForChunkCount(count: number): number {
+  // Worst-case prefix is "[N/N] "; index <= count, so it is never wider.
+  return utf8Bytes(`[${count}/${count}] `);
+}
+
+/**
+ * Chunk text and prepend "[n/N] " to each chunk when numbering is enabled
+ * (port of openclaw-meshcore). The prefix is budgeted inside the byte limit,
+ * and a single-chunk message is never prefixed.
+ * Exported for tests; production callers go through chunkMeshtasticOutboundText.
+ */
+export function chunkUtf8WithNumbering(
+  text: string,
+  limit: number,
+  numberingEnabled: boolean,
+): string[] {
+  let chunks = chunkUtf8(text, limit);
+  if (!numberingEnabled || chunks.length <= 1) {
+    return chunks;
+  }
+  // The prefix width depends on the final count. Re-chunk with the reduced
+  // limit until the count is stable; the worst-case prefix then fits every
+  // chunk. The count only grows, and is bounded by the text length.
+  while (true) {
+    const count = chunks.length;
+    const resized = chunkUtf8(text, Math.max(1, limit - prefixBytesForChunkCount(count)));
+    if (resized.length === count) {
+      return resized.map((chunk, index) => `[${index + 1}/${count}] ${chunk}`);
+    }
+    chunks = resized;
+  }
 }
 
 /** Single source of truth for final outbound packet accounting and the radio send path. */
 export function chunkMeshtasticOutboundText(
   text: string,
-  config: Pick<MeshtasticAccountConfig, "textChunkLimit">,
+  config: Pick<MeshtasticAccountConfig, "textChunkLimit" | "chunkNumbering">,
 ): string[] {
-  return chunkUtf8(text, resolveChunkLimitBytes(config.textChunkLimit));
+  return chunkUtf8WithNumbering(
+    text,
+    resolveChunkLimitBytes(config.textChunkLimit),
+    config.chunkNumbering === true,
+  );
 }
 
 export async function sendMessageMeshtastic(

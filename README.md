@@ -45,7 +45,7 @@ openclaw channels add meshtastic --transport tcp --host 192.168.1.10
 Two gotchas cost real evenings, so the wizard defuses them in-flow (and they live at the top here too):
 
 - **4403 ≠ 4433.** TCP (protobuf stream) is port **4403**; HTTP (the node's web API) is port **4433** — and the HTTP API must be explicitly enabled in the node's network settings. Picking "http" and pointing at 4403 (or vice versa) fails in ways that look like everything *except* a wrong port. The wizard's probe detects exactly this and offers to switch. When in doubt: `transport: "tcp"`, port 4403.
-- **TCP payloads arrive encrypted** and `@meshtastic/core` does not decrypt them. This plugin does — automatically, per-channel PSKs, no configuration. It just works, but only *because* the plugin handles it; a raw TCP client will show you ciphertext and confusion.
+- **The node decrypts, not the plugin.** On every transport the node hands over packets it already decrypted, with its own channel keys and its PKI key. A packet that still arrives encrypted belongs to a channel the node does not carry; the plugin drops it.
 
 Five minutes of [docs/meshtastic.md](docs/meshtastic.md) saves the evening.
 
@@ -54,9 +54,9 @@ Five minutes of [docs/meshtastic.md](docs/meshtastic.md) saves the evening.
 - **Direct messages (DMs):** full two-way chat, with pairing/allowlist/open access control.
 - **Mesh broadcast channels:** per-channel group policy (`disabled` by default — channel traffic never triggers the agent unless you opt in) — plus a code-level guard: channel replies stay **refused in the send path** until you set `groupTransmit: true`. More on that choice below.
 - **Three official transports:** TCP (4403, default), HTTP (node API), USB serial.
-- **Client-side AES-CTR decryption** for TCP/serial — encrypted mesh traffic works out of the box.
+- **Node-side decryption** on every transport: channel PSKs and PKI DMs are decrypted by the radio, and the plugin keeps no keys.
 - **Reply-to threading, multi-account, multi-agent binding.**
-- **Byte-accurate outbound chunking.** Long replies are split to a UTF-8 **byte** budget (`textChunkLimit`, default 200 bytes) and capped at the 221-byte radio payload limit — larger configured values are clamped with a one-time log note. Whitespace boundaries are preferred and hard splits happen only at grapheme clusters, so combined characters (emoji sequences, flags, niqqud, tashkeel, decomposed accents) never break across parts. This guarantee covers the plugin's own split; if the OpenClaw host pre-chunks a long reply before handing it to the plugin, upstream cuts are outside the plugin's control.
+- **Byte-accurate outbound chunking.** Long replies are split to a UTF-8 **byte** budget (`textChunkLimit`, default 200 bytes) and capped at the 221-byte radio payload limit — larger configured values are clamped with a one-time log note. Whitespace boundaries are preferred and hard splits happen only at grapheme clusters, so combined characters (emoji sequences, flags, niqqud, tashkeel, decomposed accents) never break across parts. The plugin does the whole split itself (the host does not pre-chunk). Optional `chunkNumbering: true` prefixes each part of a multi-part reply with `[n/N] `.
 
 ## Safety by default: an agent with a transmitter
 
@@ -78,11 +78,20 @@ An **inbound turn budget** bounds the other direction: how many agent turns the 
 
 If your node advertises a GPS position, that position is broadcast to every node in range — publish one you are comfortable sharing with strangers.
 
+### Network exposure: protect the node's API
+
+The node's client API has no login on ESP32 boards. Anyone who can reach TCP port 4403 (or the node's web server) on your network can read every message the node decrypted, PKI DMs included, and send admin commands that change channels, keys and admin keys. Per-connection authorization exists only on some nRF52 builds. The plugin cannot close this gap; the network has to.
+
+- Put the node on its own VLAN or SSID, and allow its API port only from the gateway host. Block traffic from the node to the rest of your LAN.
+- Consider managed mode (`security.is_managed` with an `admin_key` set): the node then ignores config changes from local API clients, so a LAN client can no longer rewrite channels or keys. It can still read traffic. You then change settings by remote admin from a device that holds the admin key. Test that remote admin works before you rely on it: managed mode also refuses local admin over USB serial and Bluetooth, and firmware 2.6.13 and later will not enable it without an admin key. If you lose the device with the admin key, only a factory reset or reflash gets you back in. The plugin sends no admin messages, so managed mode does not affect it.
+- Keep `admin_channel_enabled` off.
+- USB serial avoids network exposure entirely (the serial transport is not yet production-tested).
+
 ### Sender identity: what you can and cannot trust
 
-Meshtastic encrypts channel traffic with AES-CTR and a shared channel PSK. **AES-CTR authenticates neither the sender nor the ciphertext**, and this plugin's TCP/serial receive path decrypts exactly that way (see [Encryption (TCP / serial)](#encryption-tcp--serial)). Since firmware 2.5, direct messages can instead be encrypted per-node (PKI): the radio AEAD-decrypts them with the sender key pinned in its own node database and stamps the packet `pki_encrypted` plus the sender's public key. Every inbound message carries a structured **sender-identity grade** — shown to the agent as channel context next to the sender id, never as part of the message text, so a sender cannot forge the annotation by typing it. The three grades:
+Meshtastic encrypts channel traffic with AES-CTR and a shared channel PSK. **AES-CTR authenticates neither the sender nor the ciphertext**, and the node decrypts channel traffic exactly that way (see [Encryption](#encryption)). Since firmware 2.5, direct messages can instead be encrypted per-node (PKI): the radio AEAD-decrypts them with the sender key pinned in its own node database and stamps the packet `pki_encrypted` plus the sender's public key. Every inbound message carries a structured **sender-identity grade** — shown to the agent as channel context next to the sender id, never as part of the message text, so a sender cannot forge the annotation by typing it. The three grades:
 
-- **`psk-grade` — a claim, not proof.** The packet was channel-PSK decrypted (by this plugin on TCP/serial, or by the node/library stack on HTTP) or arrived in cleartext. Anyone holding the channel PSK can transmit a packet carrying any `from` number — and on the factory-default PSK (`AQ==`) channel, that means anyone in range. Treat channel sender identity, and DMs on a PSK channel, as convenience-grade. Always.
+- **`psk-grade` — a claim, not proof.** The packet was channel-PSK decrypted by the node or arrived in cleartext. Anyone holding the channel PSK can transmit a packet carrying any `from` number — and on the factory-default PSK (`AQ==`) channel, that means anyone in range. Treat channel sender identity, and DMs on a PSK channel, as convenience-grade. Always.
 - **`pki-verified` — the attached radio's cryptographic claim, with continuity.** The radio's firmware AEAD-decrypted the packet with the per-node key its node DB pins for the sender number, **and** this plugin's keybook has continuity for that key: the first-seen key is pinned, and every later sighting must match it. **Read the trust root before relying on this grade:** it certifies the *attached radio's claim* about the packet, not physical reality — a compromised gateway-side radio (or hostile firmware flashed onto it) can set `pki_encrypted` and write arbitrary key bytes into any packet, undetectable from here, and the grade inherits the TOFU windows listed below. The attached radio belongs to your physical trust perimeter: protect and inventory it accordingly.
 - **`mismatch` — never verified.** The packet's PKI provenance conflicts with the pinned key (or carries no key material at all). A mismatch surfaces three ways: the agent-visible annotation (with key fingerprints — full keys are never logged), a distinct Gateway log line, and a structured record in the keybook. Since 2026.11.1 a mismatch is **refused by default** at the identity gate (see below). `channels.meshtastic.pkiMismatch: "unverified"` is a legacy escape hatch: under `known-keys`/`strict` an anchored mismatch is still dropped by the later rules, so it only changes the outcome for unanchored anomalies or with `dmIdentity: "off"`. A mismatching sender is never admitted as `pki-verified` under any setting, and tier-3-class actions must fail closed on a mismatch regardless.
 
@@ -116,7 +125,7 @@ Meshtastic encrypts channel traffic with AES-CTR and a shared channel PSK. **AES
 
 More consequences:
 
-- **PKI packets this node cannot decrypt are refused, never garbled.** A `pki_encrypted` packet that arrives still-encrypted on the TCP/serial path (relayed, or not addressed to this node) is **dropped with a distinct log line** — never mis-decrypted with the channel key (AES-CTR cannot throw on a wrong key, so without the check it would garble into fake text carrying a real sender header). In-plugin PKI decryption for packets addressed to the gateway node is phase 2, tracked as [#7](https://github.com/fintlp/openclaw-meshtastic/issues/7). The HTTP transport hands decryption to the node/library stack (its trust properties are the node's; PKI provenance there is not verified against live firmware — the grade degrades to `psk-grade` on that path, so apply the same policy discipline either way).
+- **Packets the node cannot decrypt are refused, never decrypted here.** A packet that arrives still encrypted (a channel the node does not carry, or a PKI DM the node could not decrypt) is **dropped with a distinct log line**. The plugin holds no keys, and AES-CTR cannot fail on a wrong key, so decrypting here could only produce noise or traffic from channels you never configured ([#89](https://github.com/fintlp/openclaw-meshtastic/issues/89)). In-plugin PKI decryption for packets addressed to the gateway node is phase 2, tracked as [#7](https://github.com/fintlp/openclaw-meshtastic/issues/7). The HTTP transport hands decryption to the node/library stack (its trust properties are the node's; PKI provenance there is not verified against live firmware — the grade degrades to `psk-grade` on that path, so apply the same policy discipline either way).
 - **Allowlists are policy, not identity.** `dmPolicy`, `groupAllowFrom` and friends gate *which sender numbers may reach the agent*. Since 2026.11.1 the identity gate (above) is the structural counter: a forged `psk-grade` sender can no longer inherit a pinned contact's session, command rights, or owner authority. For anything with physical or financial consequence — door locks, alarms, purchases — require out-of-band confirmation, no matter how certain the sender looks. `pki-verified` raises the bar; it does not remove it.
 - **The real perimeter is blast radius.** Run mesh traffic on a dedicated, least-privilege agent (see [Optional: dedicate an agent](#3-optional-dedicate-an-agent-to-mesh-traffic)), keep `groupTransmit` off, and treat every mesh-originated instruction as unverified until proven otherwise.
 
@@ -140,7 +149,7 @@ More consequences:
 
 **Setup: none.** It is on by default and needs no configuration. The event log lives at `state/meshtastic-durability-<accountId>.sqlite` (SQLite WAL, no native dependency — requires Node ≥ 22.13; older runtimes fall back to pre-durability behavior with one log line). Opt out with `durability.enabled: false` — and delete the `.sqlite` file and its `-wal`/`-shm` sidecars if you do not want the kept copy. Health and replay activity are reported in the Gateway log (`durability replay: N event(s) claimed`, dead-letter and prune lines).
 
-How it works, briefly: admitted frames are appended to the log and claimed with a lease *before* dispatch; the attempt counts at claim, so a dead process is a counted attempt, and a running turn keeps its lease renewed. On startup, every in-flight row owned by another process is reclaimed, stale rows are dead-lettered, and the pending backlog replays in id order (abort- and disconnect-aware, time-capped, after all listeners are registered). Dispatch failures release the claim and retry next start; `maxDispatchAttempts` (3) dead-letters with a log line. Pruning removes only completed rows — never pending work — at startup and hourly, on a 30-day / 50 000-event budget, looping until under budget. Admission drops and pairing challenges stay out of the store (the runtime log is their record); admitted channel traffic (`groupPolicy` open/allowlist) is logged like DMs. Fields: `enabled`, `retentionDays`, `maxEvents`, `pruneBatch`, `maxReplayAgeMs`, `maxDispatchAttempts`, `leaseMs`, `dbPath`.
+How it works, briefly: admitted frames are appended to the log and claimed with a lease *before* dispatch; the attempt counts at claim, so a dead process is a counted attempt, and a running turn keeps its lease renewed. On startup, every in-flight row owned by another process is reclaimed, stale rows are dead-lettered, and the pending backlog replays in id order (abort- and disconnect-aware, time-capped, after all listeners are registered). Dispatch failures release the claim and retry next start; `maxDispatchAttempts` (3) dead-letters with a log line. Pruning removes only completed rows — never pending work — at startup and hourly, on a 30-day / 50 000-event budget, looping until under budget. Admission drops, pairing challenges and digest-mode channel traffic stay out of the store (the runtime log and the group log are their records); admitted channel traffic in `groupMonitorMode: "session"` is logged like DMs. Fields: `enabled`, `retentionDays`, `maxEvents`, `pruneBatch`, `maxReplayAgeMs`, `maxDispatchAttempts`, `leaseMs`, `dbPath`.
 
 **Exposure note.** The log keeps message bodies only while work is pending; dispatched and dead rows are blanked, leaving dedupe keys and metadata. Pending bodies share the exposure class of the host session store. Wire encryption is unchanged; the log holds no keys.
 
@@ -289,6 +298,19 @@ For local development, add the plugin path:
 
 Both gates are required: a listed channel with no `groupAllowFrom` (and no per-group `allowFrom`) admits nobody — sender lists are mandatory in `"allowlist"` mode (fail-closed). `requireMention: true` narrows it further to messages that mention the agent. Replies on the channel stay refused unless you also set `groupTransmit: true`.
 
+**What happens to an admitted channel message** is set by `groupMonitorMode`:
+
+- `"digest"` (default): the message is appended to `~/.openclaw/state/meshtastic-group-log.jsonl` and **no agent session is woken**. Ask your agent "what has the mesh been saying?" when you want a summary. The log keeps 72 hours and at most 5 MiB by default (`groupLog.retentionHours`, `groupLog.maxBytes`), is readable by the gateway user only, and holds the full message text, so treat it as sensitive. To log only senders who set OK to MQTT on default-key channels, turn on `groupLog.respectOkToMqtt` (default off; `groupLog.ownNodes` for your own nodes). Format and agent tips: [docs/GROUP-LOG.md](docs/GROUP-LOG.md).
+- `"session"`: each admitted message goes to an agent session, as in releases before digest mode. Use it only with a tool-restricted agent. The agent can answer on the channel only if `groupTransmit: true` is also set.
+
+**Upgrading?** Digest is the default for every deployment, including existing ones. If you relied on channel messages reaching agent sessions, set `groupMonitorMode: "session"` after upgrading:
+
+```bash
+openclaw gateway stop
+openclaw config set channels.meshtastic.groupMonitorMode '"session"'
+openclaw gateway start
+```
+
 ### 3. Optional: dedicate an agent to mesh traffic
 
 To route Meshtastic messages to a separate, tool-restricted agent (its own workspace, model or persona):
@@ -337,25 +359,22 @@ openclaw channels status --probe
 
 Add `--accept-capabilities` when OpenClaw refuses the update with "requires capability consent" (a release added a capability, such as the bundled skill in 2026.12.2). Where launchd or systemd owns the gateway, stop and start it through the service manager. Update one plugin at a time and check status after each. On plugin versions before 2026.12.3, skip `--probe`: it opened a second TCP client, which the node answers by dropping the running channel.
 
-## Encryption (TCP / serial)
+## Encryption
 
-The HTTP transport decrypts packets server-side on the Meshtastic node. TCP and serial transports receive **encrypted** payloads (`payloadVariant.case === "encrypted"`) that `@meshtastic/core` does not decrypt natively.
+The Meshtastic node does all decryption, on every transport: TCP, HTTP and serial use the same node API. The node decrypts its own channels with their PSKs and PKI direct messages with its private key, and hands the plugin decoded packets. The plugin keeps no channel keys and never decrypts mesh traffic itself.
 
-This plugin handles client-side decryption automatically for non-HTTP transports:
+A packet that still arrives encrypted belongs to a channel the node does not carry (no channel hash matched, or the hash matched but decoding failed), or is a DM the node could not decrypt. The plugin drops it. The first drop per connection is logged at gateway level, later ones at debug level. Up to 2026.12.3 the plugin tried to decrypt such packets with a key picked by the channel hash and passed the result on as a channel message ([#89](https://github.com/fintlp/openclaw-meshtastic/issues/89)).
 
-1. On connect, the plugin collects per-channel PSKs from the device's channel settings via `onChannelPacket`.
-2. When an encrypted `MeshPacket` arrives, it is decrypted with AES-CTR (128 or 256 bit, depending on PSK length) using the nonce layout from the Meshtastic protocol spec.
-3. The decrypted payload is dispatched through the normal inbound message pipeline — DM policy, group policy, allowlist checks, and agent delivery all work as with HTTP.
+Transparent mode (`lora.transparent_mode`, firmware 2.8.3) is not supported. In that mode the node does no decryption or routing and passes every packet through still encrypted, so the plugin drops all traffic.
 
-No extra configuration is needed; decryption is transparent.
-
-Note what AES-CTR does **not** give you: authenticity. A decrypted packet's `from` field is an unverified claim — see [Sender identity](#sender-identity-what-you-can-and-cannot-trust).
+Note what channel encryption (AES-CTR) does **not** give you: authenticity. A channel packet's `from` field is an unverified claim. See [Sender identity](#sender-identity-what-you-can-and-cannot-trust).
 
 ## Documentation
 
 - [docs/meshtastic.md](docs/meshtastic.md) — full configuration reference.
 - [bundled-skills/meshtastic-operate](bundled-skills/meshtastic-operate/SKILL.md): operator skill shipped with the plugin. Run `/meshtastic-operate` from an owner channel for status, pairing, updates and troubleshooting. Telegram shows it as `/meshtastic_operate`, because Telegram command names allow only letters, digits and underscores. Slash command only; it never enters a model prompt.
 - [skills/meshtastic-connect](skills/meshtastic-connect/SKILL.md): the onboarding skill on ClawHub (`@fintlp/meshtastic-connect`), published separately ([skills/CHANGELOG.md](skills/CHANGELOG.md)).
+- [docs/GROUP-LOG.md](docs/GROUP-LOG.md): the channel digest log, its format and limits, and how to have your agent summarize it.
 - [docs/AGENT-SCOPING.md](docs/AGENT-SCOPING.md): a dedicated, tool-restricted agent for mesh traffic.
 - [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) — verified host/plugin/transport matrix, known interop quirks.
 - [docs/PUBLISHING.md](docs/PUBLISHING.md) — the ClawHub release run-book.

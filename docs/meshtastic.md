@@ -104,7 +104,7 @@ Use when the radio exposes Meshtastic's **native TCP protobuf** endpoint (port *
 including bridges such as [go-meshtastic-serial2tcp](https://github.com/skrashevich/go-meshtastic-serial2tcp)
 that forward a USB serial device to TCP.
 
-Packets arrive encrypted; the plugin decrypts them client-side (see [Encryption](#encryption-tcp--serial)).
+The node decrypts packets before they reach the plugin (see [Encryption](#encryption)).
 
 ```json5
 {
@@ -122,7 +122,7 @@ Packets arrive encrypted; the plugin decrypts them client-side (see [Encryption]
 ### Serial (`transport: "serial"`)
 
 Connect the Gateway machine directly to the radio over USB serial.
-Packets arrive encrypted; the plugin decrypts them client-side.
+The node decrypts packets before they reach the plugin.
 
 ```json5
 {
@@ -137,25 +137,22 @@ Packets arrive encrypted; the plugin decrypts them client-side.
 }
 ```
 
-## Encryption (TCP / serial)
+## Encryption
 
-The HTTP transport decrypts packets server-side on the Meshtastic node. TCP and serial
-transports receive **encrypted** payloads (`payloadVariant.case === "encrypted"`) that
-`@meshtastic/core` does not decrypt natively.
+The Meshtastic node does all decryption, on every transport: TCP, HTTP and serial use the
+same node API. The node decrypts its own channels with their PSKs and PKI direct messages
+with its private key, and hands the plugin decoded packets. The plugin keeps no channel keys
+and never decrypts mesh traffic itself.
 
-This plugin handles client-side decryption automatically for non-HTTP transports:
+A packet that still arrives encrypted belongs to a channel the node does not carry (no
+channel hash matched, or the hash matched but decoding failed), or is a DM the node could not
+decrypt. The plugin drops it. The first drop per connection is logged at gateway level, later
+ones at debug level. Up to 2026.12.3 the plugin tried to decrypt such packets with a key picked
+by the channel hash and passed the result on as a channel message (issue #89).
 
-1. **PSK collection** — on connect, the plugin subscribes to `onChannelPacket` events and
-   collects per-channel pre-shared keys from the device's channel settings. Single-byte PSK
-   `0x01` maps to the standard Meshtastic default key; 16-byte and 32-byte PSKs are used as-is.
-2. **Decryption** — when an encrypted `MeshPacket` arrives, the plugin decrypts the payload
-   with AES-CTR (AES-128-CTR for 16-byte PSK, AES-256-CTR for 32-byte PSK) using the nonce
-   layout from the Meshtastic protocol spec (`packetId` + `fromNode` + `channelIndex`, LE).
-3. **Dispatch** — the decrypted payload is fed through the normal inbound message pipeline:
-   DM policy, group policy, allowlist checks, and agent delivery all work identically to HTTP.
-
-No extra configuration is needed; decryption is transparent once the channel PSKs are
-received from the device.
+Transparent mode (`lora.transparent_mode`, firmware 2.8.3) is not supported. In that mode the
+node does no decryption or routing and passes every packet through still encrypted, so the
+plugin drops all traffic.
 
 ### Sender identity (trust model)
 
@@ -184,9 +181,9 @@ context next to the sender id, never part of the message text):
 Keys are learned from NodeInfo adverts (`User.public_key`) and from PKI packet
 provenance, and pinned first-seen in the keybook (see [Node book](#node-book)). A
 legitimate rotation is remediated explicitly via `pkiRepin` — a rotated node otherwise
-stays `mismatch` forever and never auto-heals. PKI packets that arrive still-encrypted
-on the TCP/serial path are dropped with a distinct log line (never mis-decrypted with
-the channel key); in-plugin PKI decryption is phase 2, tracked as issue #7.
+stays `mismatch` forever and never auto-heals. Packets that arrive still encrypted
+are dropped with a distinct log line (the plugin never decrypts); in-plugin PKI decryption
+is phase 2, tracked as issue #7.
 
 - **Allowlists are policy, not identity.** `dmPolicy` / `groupAllowFrom` gate which
   sender numbers may reach the agent; a forged sender number inherits whatever was
@@ -263,6 +260,11 @@ Allowlist entries accept `!hex` node ids or decimal `node:` / numeric forms.
 - **allowlist**: only channels listed in `channels` / `groups` keys receive inbound broadcast traffic, AND only senders named in `groupAllowFrom` (or a per-group `allowFrom`) can trigger the agent. A listed channel with no sender list admits nobody (fail-closed since 2026.10.27); `requireMention: true` narrows it further
 - **open**: all configured mesh channels are accepted (mention rules may still apply)
 
+Admitted channel messages are then handled by `groupMonitorMode`:
+
+- **digest** (default): appended to `~/.openclaw/state/meshtastic-group-log.jsonl`, no agent session is woken. Retention 72 hours and at most 5 MiB by default (`groupLog.retentionHours`, `groupLog.maxBytes`). Optionally, only senders who set OK to MQTT are logged on default-key channels (`groupLog.respectOkToMqtt`, default off; `groupLog.ownNodes`). See [GROUP-LOG.md](GROUP-LOG.md).
+- **session**: each admitted message is routed to an agent session. The per-group `tools`, `toolsBySender`, `systemPrompt`, `skills` and `groupScope` rules below apply to session mode.
+
 Example group config:
 
 ```json5
@@ -302,20 +304,44 @@ With the default `commandIdentity: "verified"`, command-shaped group text cannot
 Inbound mesh text messages expose `packet.id`. Outbound replies can pass `replyId` to
 `sendText` so clients show threaded replies when supported.
 
+## Tapbacks (emoji reactions)
+
+A tapback is a text packet with the emoji flag set and a reply id that names the message it reacts to. @meshtastic/core drops the flag before its typed text event, so the plugin reads it from the raw packet. A tapback never starts an agent turn and never sends anything.
+
+Instead, the agent sees it as a note on its next turn, through the host's system events (the same mechanism Telegram reactions use):
+
+```
+Meshtastic reaction: 👍 from !1234abcd on msg 3141592653. A reaction, not a message: no reply is expected.
+```
+
+Rules:
+
+- Same identity gate and access checks as a message. A reaction from a sender who is not admitted (unpaired, not on the allowlist, dropped by group policy) is dropped. It never triggers a pairing challenge.
+- DMs: every admitted reaction is passed on.
+- Groups: only reactions to the agent's own messages are passed on (the host's "own" mode). The plugin remembers the last 500 packet ids it sent per account; that cache is lost on restart.
+- Only a short, pure-emoji payload counts (at most 32 bytes). A packet with the emoji flag but text in the payload is dropped as malformed, and its content is not logged.
+- One gateway log line per reaction, metadata only, for example `meshtastic: reaction from !1234abcd on packet 3141592653 queued for the session (no agent turn)`.
+
+The agent does not send tapbacks yet.
+
 ## Outbound chunking
 
 Mesh text frames are byte-limited on the radio: the Data payload is at most 233 bytes
 and encrypted DMs lose 12 more to PKC overhead, so **221 bytes** is the hard cap per
 part — oversized parts are refused by the firmware (`Routing_Error.TOO_LARGE`), not
-truncated. OpenClaw splits long agent replies to a UTF-8 **byte** budget
+truncated. The plugin splits long agent replies itself, to a UTF-8 **byte** budget
 (`textChunkLimit`, default 200 bytes; a configured value above 221 is clamped to 221
 with a one-time log note — the schema range 40..500 still validates existing configs).
-Whitespace boundaries are preferred; hard splits (no-space scripts) happen only at
+The OpenClaw host does not pre-chunk Meshtastic replies, so the split covers the whole
+reply. Whitespace boundaries are preferred; hard splits (no-space scripts) happen only at
 grapheme cluster boundaries, so combined characters (emoji sequences, flags, niqqud,
-tashkeel, decomposed accents) never break across parts — this guarantee covers the plugin's own split; the host pre-chunker cuts upstream of it. A radio refusal of a part
-fails the send visibly instead of reporting success. Host pre-chunked 200-character
-pieces are re-split to the byte budget on the way out. Chunk mode can be `length`
-(default) or `newline` (split on paragraph boundaries).
+tashkeel, decomposed accents) never break across parts. A radio refusal of a part
+fails the send visibly instead of reporting success.
+
+With `chunkNumbering: true`, each part of a multi-part reply starts with `[n/N] `
+(for example `[2/3] `), so readers can spot missing or reordered parts. The prefix
+counts against `textChunkLimit` (6 bytes up to 9 parts, 8 bytes from 10 parts), and a
+reply that fits in one part is never prefixed. Off by default to save airtime.
 
 ## Probe and status
 
@@ -467,20 +493,17 @@ both meshes on one map.
 3. For **http**, confirm the node HTTP API is enabled and `tls` matches the node.
 4. For **serial**, check device permissions and the correct `/dev/*` path.
 
-### Encrypted packets not decrypting (TCP / serial)
+### Log line "dropping encrypted packet"
 
-If you see log lines like `no PSK for channel X` or `decrypt failed for packet Y`:
-
-1. The plugin needs to receive channel settings from the device first. Allow a few seconds
-   after connect for PSK collection.
-2. Verify the channel PSK is configured on the Meshtastic device (non-empty, not a custom
-   single-byte index other than `0x01`).
-3. The default channel key (`AQ==` / `0x01`) is supported out of the box.
+The node could not decode that packet: it belongs to a channel the node does not carry, or it
+is a DM the node could not decrypt. This is expected on a busy mesh and needs no action. If
+every packet is dropped, check that the node is not in transparent mode (`lora.transparent_mode`). To
+receive a channel, add it on the node (same name and PSK as the other nodes use).
 
 ### HTTP vs TCP
 
-- **HTTP** (`4433`): request/response API wrapping protobuf (`/api/v1/fromradio`, `/api/v1/toradio`). Packets arrive decrypted.
-- **TCP** (`4403`): continuous protobuf stream — same as Meshtastic Python `TCPInterface`. Packets arrive encrypted; this plugin decrypts them.
+- **HTTP** (`4433`): request/response API wrapping protobuf (`/api/v1/fromradio`, `/api/v1/toradio`). The node decrypts.
+- **TCP** (`4403`): continuous protobuf stream — same as Meshtastic Python `TCPInterface`. The node decrypts, as with HTTP.
 
 This plugin supports both via official transports; you are not limited to a single HTTP wrapper.
 
@@ -506,6 +529,8 @@ This plugin supports both via official transports; you are not limited to a sing
 | `pkiRepin`       | array    | `[]`          | Node ids whose stored key pins are cleared at channel start (rotation remediation; remove after re-pin) |
 | `pkiManuallyVerified` | array | `[]`        | `!id`: trusts the first pinned key (TOFU) + requires PKI continuity and the verified mark; `!id=<base64 32-byte key>`: the only true out-of-band binding — use it for high-value contacts; never evicted |
 | `groupPolicy`    | string   | `"disabled"`  | Broadcast access policy                |
+| `groupMonitorMode` | string | `"digest"` | `digest` writes admitted channel messages to the group log; `session` routes them to agent sessions |
+| `groupLog` | object | `{ retentionHours: 72, maxBytes: 5242880, respectOkToMqtt: false, ownNodes: [] }` | Group log settings: `retentionHours` 1 to 8760, `maxBytes` 65536 to 104857600, `respectOkToMqtt: true` skips default-key channel texts whose sender did not set OK to MQTT, `ownNodes` are always logged |
 | `inboundTurnBudget` | object | on, follows the send limits: 10 per sender, 20 per account / 10 min | Caps admitted agent turns. Default derived from `sessionSendRateLimit` (per sender) and `sendRateLimit` (per account); `perSender`, `perAccount` and `windowMs` can only tighten it. Excess is dropped before routing with one log line per sender and window. Replays are not charged. |
 | `groupAllowFrom` | array    | `[]`          | Allowed broadcast senders (empty + allowlist = nobody admitted, fail-closed) |
 | `groups`         | object   | `{}`          | Per-channel policy (`channel:0`, etc.) |
@@ -517,7 +542,7 @@ This plugin supports both via official transports; you are not limited to a sing
 | `dmHistoryLimit` | integer  | —             | DM history limit                       |
 | `contextVisibility` | string | `"all"`      | `all`, `allowlist`, or `allowlist_quote` |
 | `textChunkLimit` | number   | `200`         | Outbound chunk size in UTF-8 **bytes** (capped at 221, the radio payload limit) |
-| `chunkMode`      | string   | `"length"`    | `length` or `newline`                  |
+| `chunkNumbering` | boolean  | `false`       | Prefix each part of a multi-part reply with `[n/N] `. Costs 6+ bytes per part, counted against `textChunkLimit` |
 | `blockStreaming` | boolean  | —             | Enable streaming block output          |
 | `blockStreamingCoalesce` | object | —     | Streaming coalesce settings            |
 | `responsePrefix` | string   | —             | Prefix for outbound messages           |

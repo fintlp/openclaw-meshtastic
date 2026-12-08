@@ -1,0 +1,143 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  appendGroupLogEntry,
+  appendGroupLogEntryOnce,
+  DEFAULT_GROUP_LOG_MAX_BYTES,
+  DEFAULT_GROUP_LOG_RETENTION_HOURS,
+  GROUP_LOG_PRUNE_INTERVAL_MS,
+  pruneGroupLog,
+  readGroupLogEntries,
+  resetGroupLogStateForTests,
+  resolveGroupLogLimits,
+  setGroupLogPathForTests,
+  type GroupLogEntry,
+} from "./group-log.js";
+
+const HOUR = 3_600_000;
+const NOW = Date.parse("2026-12-07T12:00:00.000Z");
+
+function entry(text: string, at = NOW, extra: Partial<GroupLogEntry> = {}): GroupLogEntry {
+  return { ts: new Date(at).toISOString(), channel: "channel:0", from: "!a1b2c3d4", text, ...extra };
+}
+
+describe("group digest log", () => {
+  let dir: string;
+  let groupLogPath: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "meshtastic-group-log-"));
+    groupLogPath = join(dir, "group-log.jsonl");
+    setGroupLogPathForTests(groupLogPath);
+  });
+
+  afterEach(() => {
+    resetGroupLogStateForTests();
+  });
+
+  it("defaults to 72 hours and 5 MiB", () => {
+    expect(DEFAULT_GROUP_LOG_RETENTION_HOURS).toBe(72);
+    expect(DEFAULT_GROUP_LOG_MAX_BYTES).toBe(5 * 1024 * 1024);
+    expect(resolveGroupLogLimits()).toEqual({ retentionHours: 72, maxBytes: 5 * 1024 * 1024 });
+    expect(resolveGroupLogLimits({ retentionHours: 168 })).toEqual({
+      retentionHours: 168,
+      maxBytes: 5 * 1024 * 1024,
+    });
+  });
+
+  it("appends entries as JSON lines", () => {
+    appendGroupLogEntry(entry("hello group", NOW, { name: "TestNode", packetId: 123456 }), undefined, undefined, NOW);
+    const entries = readGroupLogEntries();
+    expect(entries).toEqual([entry("hello group", NOW, { name: "TestNode", packetId: 123456 })]);
+    expect(readFileSync(groupLogPath, "utf8").endsWith("\n")).toBe(true);
+  });
+
+  it("supports missing optional fields", () => {
+    appendGroupLogEntry(entry("anonymous broadcast"), undefined, undefined, NOW);
+    const [only] = readGroupLogEntries();
+    expect(only?.name).toBeUndefined();
+  });
+
+  it("tags non-default accounts", () => {
+    appendGroupLogEntry(entry("second radio"), "shelf", undefined, NOW);
+    expect(readGroupLogEntries("shelf")[0]?.accountId).toBe("shelf");
+  });
+
+  it("drops entries older than the retention window", () => {
+    const old = JSON.stringify(entry("too old", NOW - 73 * HOUR));
+    const edge = JSON.stringify(entry("just inside", NOW - 71 * HOUR));
+    writeFileSync(groupLogPath, `${old}\n${edge}\n`);
+    appendGroupLogEntry(entry("new"), undefined, undefined, NOW);
+    expect(readGroupLogEntries().map((e) => e.text)).toEqual(["just inside", "new"]);
+  });
+
+  it("honours a custom retention", () => {
+    writeFileSync(groupLogPath, `${JSON.stringify(entry("2h old", NOW - 2 * HOUR))}\n`);
+    appendGroupLogEntry(entry("new"), undefined, { retentionHours: 1, maxBytes: 1_000_000 }, NOW);
+    expect(readGroupLogEntries().map((e) => e.text)).toEqual(["new"]);
+  });
+
+  it("drops the oldest entries when the file is over maxBytes", () => {
+    const limits = { retentionHours: 72, maxBytes: 2_000 };
+    for (let i = 0; i < 40; i++) {
+      appendGroupLogEntry(entry(`msg ${i} ${"x".repeat(60)}`), undefined, limits, NOW);
+    }
+    expect(statSync(groupLogPath).size).toBeLessThanOrEqual(2_000);
+    const texts = readGroupLogEntries().map((e) => e.text);
+    expect(texts.at(-1)).toMatch(/^msg 39 /);
+    expect(texts.length).toBeGreaterThan(5);
+    expect(texts[0]).not.toMatch(/^msg 0 /);
+  });
+
+  it("appends between prune passes and prunes again after the interval", () => {
+    appendGroupLogEntry(entry("first"), undefined, undefined, NOW);
+    // An entry that is already stale, written between passes, stays until the next pass.
+    appendGroupLogEntry(entry("stale", NOW - 100 * HOUR), undefined, undefined, NOW + 1_000);
+    expect(readGroupLogEntries()).toHaveLength(2);
+    appendGroupLogEntry(entry("later"), undefined, undefined, NOW + GROUP_LOG_PRUNE_INTERVAL_MS);
+    expect(readGroupLogEntries().map((e) => e.text)).toEqual(["first", "later"]);
+  });
+
+  it("drops a torn or corrupt line on prune", () => {
+    writeFileSync(groupLogPath, `${JSON.stringify(entry("ok", NOW - HOUR))}\n{"ts":"2026-12-07T11:5`);
+    pruneGroupLog(undefined, resolveGroupLogLimits(), NOW);
+    expect(readFileSync(groupLogPath, "utf8")).toBe(`${JSON.stringify(entry("ok", NOW - HOUR))}\n`);
+  });
+
+  it("drops lines without a valid timestamp on prune", () => {
+    writeFileSync(groupLogPath, `{"channel":"channel:0","text":"no ts"}\n{"ts":"nope","text":"bad"}\n`);
+    pruneGroupLog(undefined, resolveGroupLogLimits(), NOW);
+    expect(readGroupLogEntries()).toEqual([]);
+  });
+
+  it("creates the file readable by the owner only", () => {
+    appendGroupLogEntry(entry("private"), undefined, undefined, NOW);
+    expect(statSync(groupLogPath).mode & 0o777).toBe(0o600);
+    pruneGroupLog(undefined, resolveGroupLogLimits(), NOW + GROUP_LOG_PRUNE_INTERVAL_MS);
+    expect(statSync(groupLogPath).mode & 0o777).toBe(0o600);
+  });
+
+  it("leaves no temp file behind", () => {
+    appendGroupLogEntry(entry("atomic"), undefined, undefined, NOW);
+    pruneGroupLog(undefined, resolveGroupLogLimits(), NOW);
+    expect(readdirSync(dir)).toEqual(["group-log.jsonl"]);
+  });
+
+  it("prune on a missing file is a no-op", () => {
+    expect(() => pruneGroupLog(undefined, resolveGroupLogLimits(), NOW)).not.toThrow();
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it("logs a packet once even if the node delivers it twice", () => {
+    expect(appendGroupLogEntryOnce(entry("dup", NOW, { packetId: 7 }), undefined, undefined, NOW)).toBe(true);
+    expect(appendGroupLogEntryOnce(entry("dup", NOW, { packetId: 7 }), undefined, undefined, NOW)).toBe(false);
+    expect(appendGroupLogEntryOnce(entry("other sender", NOW, { packetId: 7, from: "!00000001" }), undefined, undefined, NOW)).toBe(true);
+    expect(readGroupLogEntries().map((e) => e.text)).toEqual(["dup", "other sender"]);
+  });
+
+  it("returns an empty array when no log exists", () => {
+    expect(readGroupLogEntries()).toEqual([]);
+  });
+});
