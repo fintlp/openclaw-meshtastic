@@ -261,7 +261,7 @@ export const meshtasticSetupAdapter: ChannelSetupAdapter = {
         : undefined;
     const portInput =
       typeof setupInput.port === "number" ? String(setupInput.port) : (setupInput.port ?? "");
-    const portDefault = defaultPortForTransport(transport ?? "http");
+    const portDefault = defaultPortForTransport(transport ?? "http", setupInput.tls === true);
     const baudInput =
       typeof setupInput.baudRate === "number"
         ? String(setupInput.baudRate)
@@ -307,7 +307,7 @@ export const meshtasticSetupContract = defineChannelSetupContract({
       kind: "string",
       cli: {
         flags: "--transport <mode>",
-        description: "tcp (port 4403, recommended), http (4433), or serial",
+        description: "tcp (port 4403, recommended), http (port 80), or serial",
       },
     },
     host: {
