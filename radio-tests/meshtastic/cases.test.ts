@@ -6,7 +6,7 @@ import { PeerAirtimeGuard } from "../core/airtime-guard.js";
 import { GatewayLogTail } from "../core/log-tail.js";
 import { ReplayLedger } from "../core/replay-ledger.js";
 import { SafetyStop } from "../core/util.js";
-import { dmPki, keyBookAnchors, ledgerChargedSince, preflight, replayFresh, replayOld, tapbackIn, weakDm, type MtContext } from "./cases.js";
+import { dmPki, keyBookAnchors, ledgerChargedSince, preflight, replayFresh, replayOld, tapbackIn, weakDm, firmwareRejectsLegacyDm, type MtContext } from "./cases.js";
 import { ConfigSchema } from "./config.js";
 import type { HeardPacket } from "./peer.js";
 
@@ -15,13 +15,13 @@ const PEER = 0x11223344;
 
 type Reaction = (kind: "dm" | "weak", text: string, id: number, opts: { replyId?: number; emoji?: number }) => void;
 
-function setup(react: Reaction, over: Partial<{ anchored: boolean; hold: "hold" | "off" }> = {}) {
+function setup(react: Reaction, over: Partial<{ anchored: boolean; hold: "hold" | "off"; firmware: string }> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "radio-mt-"));
   const logFile = join(dir, "gateway.log");
   writeFileSync(logFile, "");
   const stateDir = join(dir, "state");
   const cfg = ConfigSchema.parse({
-    gateway: { nodeId: "!0a0b0c0d", host: "192.0.2.10", logFile, stateDir },
+    gateway: { nodeId: "!0a0b0c0d", host: "192.0.2.10", logFile, stateDir, firmware: over.firmware },
     peer: { transport: "tcp", host: "192.0.2.40" },
     expect: { weakDmHold: over.hold ?? "hold" },
   });
@@ -143,6 +143,21 @@ describe("meshtastic cases (fake peer, temp gateway.log)", () => {
     const t = setup((_k, text) => t.gatewaySays(nonceOf(text)));
     expect((await weakDm.run(t.ctx)).status).toBe("FAIL");
     const u = setup(() => u.log("meshtastic: held weak-encryption DM from !11223344 (grade=psk-grade code=K7Q2ZP owner notice=session)"));
+    expect((await weakDm.run(u.ctx)).status).toBe("FAIL");
+  });
+
+  it("weak DM with no trace: pass only when the gateway firmware rejects legacy DMs itself", async () => {
+    expect(firmwareRejectsLegacyDm("2.7.15.567b8ea")).toBe(true);
+    expect(firmwareRejectsLegacyDm("2.8.0")).toBe(true);
+    expect(firmwareRejectsLegacyDm("2.7.14")).toBe(false);
+    expect(firmwareRejectsLegacyDm(undefined)).toBe(false);
+    const s = setup(() => undefined, { firmware: "2.7.26" });
+    const r = await weakDm.run(s.ctx);
+    expect(r.status).toBe("PASS");
+    expect(r.summary).toContain("firmware 2.7.26");
+    const t = setup(() => undefined, { firmware: "2.7.14" });
+    expect((await weakDm.run(t.ctx)).status).toBe("INCONCLUSIVE");
+    const u = setup((_k, text) => u.gatewaySays(nonceOf(text)), { firmware: "2.7.26" });
     expect((await weakDm.run(u.ctx)).status).toBe("FAIL");
   });
 

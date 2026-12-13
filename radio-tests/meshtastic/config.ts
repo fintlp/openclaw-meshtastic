@@ -22,6 +22,12 @@ export const ConfigSchema = z.object({
     logFile: z.string().default("~/.openclaw/logs/gateway.log"),
     stateDir: z.string().default("~/.openclaw/state"),
     launchdLabel: z.string().default("ai.openclaw.gateway"),
+    /**
+     * The gateway radio's firmware version, such as "2.7.26". Optional; only used to read the weak-DM
+     * result. From 2.7.15 on (CVE-2025-53627 fix) the firmware itself rejects a channel-key text DM
+     * addressed to the node ("Rejecting legacy DM", outside licensed mode), so it never reaches the plugin.
+     */
+    firmware: z.string().regex(/^\d+\.\d+\.\d+/).optional(),
   }),
   peer: z.object({
     transport: z.enum(["tcp", "serial"]),

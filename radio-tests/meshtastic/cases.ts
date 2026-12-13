@@ -306,6 +306,18 @@ export const chunking: TestCase<MtContext> = {
   },
 };
 
+/**
+ * True when the gateway radio's firmware drops a channel-key text DM to itself before any client
+ * sees it: 2.7.15 and later (CVE-2025-53627 fix, Router.cpp "Rejecting legacy DM"; not in licensed
+ * mode, where there is no PKI at all).
+ */
+export function firmwareRejectsLegacyDm(version: string | undefined): boolean {
+  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(version ?? "");
+  if (!m) return false;
+  const [a, b, c] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  return a > 2 || (a === 2 && (b > 7 || (b === 7 && c >= 15)));
+}
+
 export const weakDm: TestCase<MtContext> = {
   id: "weak-dm",
   title: "Channel-key DM: identity gate or weak-DM hold, never a silent turn",
@@ -327,6 +339,13 @@ export const weakDm: TestCase<MtContext> = {
     await sleep(Math.max(0, ms(ctx, 90_000) - (Date.now() - sentAt)), ctx.signal);
     const hold = line ? holdRe.exec(line) : null;
     const leaked = gatewayTexts(ctx, sentAt);
+    const fw = ctx.cfg.gateway.firmware;
+    if (!line && !leaked.length && firmwareRejectsLegacyDm(fw)) {
+      return {
+        status: "PASS",
+        summary: `no reply; the gateway radio's firmware ${fw} rejects channel-key DMs to itself (2.7.15 and later, CVE-2025-53627 fix), so the plugin's gate and hold are not reachable over the air here (unit tests cover them)`,
+      };
+    }
     if (ctx.state.keyAnchored === undefined) {
       if (leaked.length) return { status: "FAIL", summary: "a channel-key DM was answered", evidence: leaked.map((h) => `packet ${h.id}`) };
       if (line && (gateRe.test(line) || hold)) return { status: "PASS", summary: "stopped before the agent (key book unreadable, so either the gate or the hold was acceptable)", evidence: [line] };

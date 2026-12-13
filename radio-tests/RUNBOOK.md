@@ -58,6 +58,10 @@ The test peer needs:
 
 Firmware 2.7 or 2.8 both work. The weak-DM case builds its channel-key DM
 itself, so it does not depend on the firmware's fallback behaviour.
+Gateway radio firmware 2.7.15 and later (CVE-2025-53627 fix) rejects such a
+DM itself ("Rejecting legacy DM"), so it never reaches the plugin. Set
+`gateway.firmware` (for example "2.7.26") in your config and the weak-DM case
+reads "no trace, no reply" as that firmware rejection instead of INCONCLUSIVE.
 
 ## One-time setup on the gateway host
 
@@ -196,6 +200,10 @@ each test DM. That is expected: test DMs do not ask for an ACK.
 
 ## What this suite cannot show on air
 
+- On gateway firmware 2.7.15 and later the radio drops channel-key DMs to
+  itself before the plugin sees them, so neither the identity gate nor the
+  weak-DM hold can be reached over the air. They still matter for the HTTP
+  transport, older firmware and licensed-mode nodes.
 - The weak-DM hold and approve/deny path needs a sender whose key the gateway
   has not pinned. Every current node announces its key, so with your nodes
   the expected result is the identity-gate drop. The hold path is covered by
