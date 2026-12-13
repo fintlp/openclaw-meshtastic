@@ -6,7 +6,7 @@ This fork (`fintlp/openclaw-meshtastic`) is the maintained line; upstream
 (`skrashevich/openclaw-meshtastic`) has been dormant since May 2026. Fixes
 are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
-## 2026.12.4 - 2026-12-08
+## 2026.12.4 - 2026-12-13
 
 Security and airtime release. New defaults: an airtime budget of 9% of an hour, an inbound turn budget, a hold for weakly encrypted DMs, PKI-only outbound DMs and DM replay protection. Read the upgrade notes before updating. The minimum OpenClaw version stays 2026.10.5.
 
