@@ -48,7 +48,7 @@ function handle() {
   });
   const sendText = vi.fn(async () => 42);
   return {
-    accountId: "default", myNodeNum: 123,
+    accountId: "default", myNodeNum: 123, firmwareVersion: "2.7.15",
     configure: vi.fn().mockResolvedValue(undefined),
     device: {
       sendText,
