@@ -102,6 +102,16 @@ describe("meshtastic cases (fake peer, temp gateway.log)", () => {
     expect((await dmPki.run(t.ctx)).status).toBe("FAIL");
   });
 
+  it("dm-pki spots the host's pairing reply even when the first part lacks the word pairing", async () => {
+    const s = setup(() => {
+      s.gatewaySays("OpenClaw: access not configured.\n\nYour Meshtastic id: !b1c2d3e4");
+      s.gatewaySays("Pairing code:\n```\nK7Q2ZP\n```\n\nAsk the bot owner to approve with:\n```\nopenclaw pairing approve meshtastic K7Q2ZP\n```");
+    });
+    const r = await dmPki.run(s.ctx);
+    expect(r.status).toBe("INCONCLUSIVE");
+    expect(r.summary).toContain("openclaw pairing approve meshtastic K7Q2ZP");
+  });
+
   it("dm-pki reports an unpaired peer with the approve command instead of passing", async () => {
     const s = setup(() => s.gatewaySays("OpenClaw: access not configured. Pairing code: K7Q2ZP. Ask the bot owner to approve with: openclaw pairing approve meshtastic K7Q2ZP"));
     const r = await dmPki.run(s.ctx);

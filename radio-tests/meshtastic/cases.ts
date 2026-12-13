@@ -104,11 +104,17 @@ function gatewayTexts(ctx: MtContext, since: number): HeardPacket[] {
 }
 
 /**
+ * The host's pairing reply starts "OpenClaw: access not configured." and is
+ * split at textChunkLimit, so the first part may not contain the word "pairing".
+ */
+const PAIRING_CHALLENGE = /pairing|access not configured/i;
+
+/**
  * A pairing challenge instead of an agent reply means the peer is not paired
  * yet. Collect the parts for a few seconds and pull out the approve code.
  */
 async function pairingNotice(ctx: MtContext, first: HeardPacket, since: number): Promise<Outcome | undefined> {
-  if (!/pairing/i.test(first.text ?? "")) return undefined;
+  if (!PAIRING_CHALLENGE.test(first.text ?? "")) return undefined;
   await sleep(ms(ctx, 20_000), ctx.signal);
   const all = ctx.peer.textsFrom(gw(ctx), since).map((h) => h.text ?? "").join(" ");
   const code = /pairing approve meshtastic (\S+)/i.exec(all)?.[1] ?? /code:?\s*([A-Z0-9]{4,12})/i.exec(all)?.[1];
