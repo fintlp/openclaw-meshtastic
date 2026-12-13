@@ -179,8 +179,10 @@ the gateway radio has not heard a NodeInfo from therefore fail. A gateway radio 
 before 2.5 does not know the PKI fields and would use the channel key, so the plugin refuses
 all DMs on such a radio before sending and before any send budget is charged. Only the
 attached radio's own DeviceMetadata sets that version; metadata replies from other nodes are
-ignored. If the radio has not reported its firmware version, the plugin sends with the PKI
-request and logs once per connection that the version is unknown. Channel sends are unchanged.
+ignored. The check fails closed: if the radio has not reported its firmware version, a DM
+waits up to 15 seconds for it and is then refused with an error that says the version is
+unknown; nothing is sent. The gateway log names the radio's firmware once per connection.
+Channel sends are unchanged. Which versions to run and why: README, "Versions to run, and why".
 
 ### Sender identity (trust model)
 
