@@ -129,6 +129,14 @@ describe("meshtastic cases (fake peer, temp gateway.log)", () => {
     expect((await tapbackIn.run(t.ctx)).status).toBe("FAIL");
   });
 
+  it("tapback fails when the host ran an agent turn for it, even without a reply", async () => {
+    const s = setup((_k, _t, id) => s.log(`[turn/execution] visible channel turn dispatched with no queued reply payloads: channel=meshtastic messageId=${id} sessionKey=agent:main:meshtastic:direct:x`));
+    s.ctx.state.dm = { id: 1, text: "x", sentAt: Date.now(), replyId: 777 };
+    const r = await tapbackIn.run(s.ctx);
+    expect(r.status).toBe("FAIL");
+    expect(r.summary).toContain("agent turn");
+  });
+
   it("weak DM from an anchored peer: gate drop passes, an answer fails", async () => {
     const s = setup(() => s.log("[default] meshtastic: identity gate drop DM !11223344 (reason=known-key-unverified grade=psk-grade fp=ab12)"));
     expect((await weakDm.run(s.ctx)).status).toBe("PASS");

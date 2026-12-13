@@ -259,12 +259,16 @@ export const tapbackIn: TestCase<MtContext> = {
     if (!dm) return { status: "SKIP", summary: "needs a reply packet from dm-pki" };
     const mark = ctx.tail.mark();
     const sentAt = Date.now();
-    await ctx.peer.sendDm(gw(ctx), "👍", { replyId: dm.replyId, emoji: 1, what: "tapback" });
+    const tapId = await ctx.peer.sendDm(gw(ctx), "👍", { replyId: dm.replyId, emoji: 1, what: "tapback" });
     const line = await ctx.tail.waitFor(mark, new RegExp(`reaction from ${idPattern(peerId(ctx))} on packet ${dm.replyId} queued`, "i"), ms(ctx, 45_000), ctx.signal);
     await sleep(Math.max(0, ms(ctx, 60_000) - (Date.now() - sentAt)), ctx.signal);
     const leaked = silenceOutcome(ctx, sentAt, "tapback");
     if (leaked) return leaked;
-    if (!line) return { status: "INCONCLUSIVE", summary: "no reaction line in gateway.log and no reply (frame not received?)" };
+    // Without tapback handling the host runs a normal agent turn; when the agent stays silent nothing goes on air,
+    // but the host logs the turn with the packet id as messageId. That turn is the failure this case exists to catch.
+    const turn = ctx.tail.find(mark, new RegExp(`turn dispatched.*channel=meshtastic messageId=${tapId}\\b`, "i"));
+    if (turn) return { status: "FAIL", summary: "the tapback started an agent turn (the agent sent no reply)", evidence: [turn.slice(0, 200)] };
+    if (!line) return { status: "INCONCLUSIVE", summary: "no reaction line, no agent turn and no reply (frame not received?)" };
     return { status: "PASS", summary: "reaction queued for the session, no agent turn, no reply on air", evidence: [line] };
   },
 };
