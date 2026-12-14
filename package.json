@@ -34,12 +34,12 @@
   },
   "devDependencies": {
     "@bufbuild/protobuf": "2.8.0",
-    "@types/node": "^25.9.1",
+    "@types/node": "^24.19.5",
     "openclaw": "2026.12.3",
     "tsdown": "0.22.0",
     "tsx": "4.21.0",
     "typescript": "5.9.3",
-    "vitest": "4.1.7"
+    "vitest": "4.1.12"
   },
   "peerDependencies": {
     "openclaw": ">=2026.10.5"
