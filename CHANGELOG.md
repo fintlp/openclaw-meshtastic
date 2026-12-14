@@ -6,6 +6,12 @@ This fork (`fintlp/openclaw-meshtastic`) is the maintained line; upstream
 (`skrashevich/openclaw-meshtastic`) has been dormant since May 2026. Fixes
 are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
+## Unreleased
+
+Changed
+
+- Inbound messages now use the current OpenClaw channel interfaces instead of two deprecated ones (port of openclaw-meshcore #161). The message context is built with runtime.channel.inbound.buildContext instead of runtime.channel.reply.finalizeInboundContext, and the reply turn is handed to the host as a routed turn plan, so the host records the session and dispatches the reply itself instead of receiving recordInboundSession from the plugin. Neither old call had a removal date. The context the agent sees keeps every field and value it had before (a test compares both paths on the real host), including the identity gate's command suppression; the host builder adds a few fields of its own. Both replacements exist in OpenClaw 2026.10.5, so the minimum version stays 2026.10.5.
+
 ## 2026.12.5 - 2026-12-13
 
 Security fix release: outbound DMs now fail closed when the gateway radio has not reported its firmware version. The minimum OpenClaw version stays 2026.10.5.

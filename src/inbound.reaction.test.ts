@@ -1,3 +1,4 @@
+import { buildChannelInboundEventContext } from "openclaw/plugin-sdk/channel-inbound";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResolvedMeshtasticAccount } from "./accounts.js";
 import { handleMeshtasticInbound } from "./inbound.js";
@@ -129,6 +130,7 @@ function installDispatchRuntime(inboundRun: ReturnType<typeof vi.fn>) {
         dispatchReplyWithBufferedBlockDispatcher: vi.fn(),
       },
       inbound: {
+        buildContext: buildChannelInboundEventContext,
         run: inboundRun,
       },
       session: {
