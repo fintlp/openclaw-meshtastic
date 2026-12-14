@@ -6,6 +6,24 @@ This fork (`fintlp/openclaw-meshtastic`) is the maintained line; upstream
 (`skrashevich/openclaw-meshtastic`) has been dormant since May 2026. Fixes
 are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
+## 2026.12.5 - 2026-12-13
+
+Security fix release: outbound DMs now fail closed when the gateway radio has not reported its firmware version. The minimum OpenClaw version stays 2026.10.5.
+
+Security
+
+- DMs are refused while the gateway radio's firmware version is unknown. 2026.12.4 refused DMs on radios before 2.5, which ignore the PKI request and would encrypt with the shared channel key, but a missing or unparseable version was only logged and the DM still went out. Now a DM waits up to 15 seconds for the radio's DeviceMetadata (it normally arrives in the config download at connect; the HTTP transport configures in the background) and is then refused with an error that names the cause. Nothing is sent, and when a connection already exists no send budget is charged. Every part of a multi-part DM is checked. Found by the ClawHub security scan of 2026.12.4. Security-relevant: changes when DMs are sent.
+- The gateway log names the radio's firmware once per connection: meshtastic: gateway radio firmware VERSION.
+
+Docs
+
+- New README section "Versions to run, and why": a table of the minimum radio firmware, OpenClaw and plugin versions, the reason for each and what happens below it (PKI DMs from 2.5, CVE-2025-52464 fixed in 2.6.11, CVE-2025-53627 fixed in 2.7.15, OpenClaw 2026.10.5).
+- The bundled operate skill has the same table and troubleshooting rows for both DM firmware refusals, so the agent can explain them to the owner.
+
+Upgrade note
+
+- If the gateway radio never reports a firmware version, DMs now fail instead of going out with the PKI request only. Check the log for "gateway radio firmware" after a connect. A radio on current firmware over TCP or serial reports it at connect.
+
 ## 2026.12.4 - 2026-12-13
 
 Security and airtime release. New defaults: an airtime budget of 9% of an hour, an inbound turn budget, a hold for weakly encrypted DMs, PKI-only outbound DMs and DM replay protection. Read the upgrade notes before updating. The minimum OpenClaw version stays 2026.10.5.

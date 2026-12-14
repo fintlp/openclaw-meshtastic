@@ -218,8 +218,8 @@ export function parseFirmwareMajorMinor(
 /**
  * True when the radio firmware is known to be older than 2.5, the first
  * release with MeshPacket.pki_encrypted. Unknown or unparseable versions
- * return false: the DM is still sent with PKI requested (see README
- * "Encryption"), and the send path logs the unknown version once.
+ * return false here; the send path refuses those separately (fail closed,
+ * see README "Encryption").
  */
 export function isFirmwareWithoutPki(firmwareVersion: string | null | undefined): boolean {
   const v = parseFirmwareMajorMinor(firmwareVersion);

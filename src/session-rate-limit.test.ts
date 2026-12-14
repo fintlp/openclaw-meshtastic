@@ -36,7 +36,7 @@ function config(overrides: Record<string, unknown> = {}): CoreConfig {
 }
 
 function device(sendText: ReturnType<typeof vi.fn>, accountId = "default") {
-  return { accountId, myNodeNum: 123, device: { sendText, sendRaw: rawSendVia(sendText) } };
+  return { accountId, myNodeNum: 123, firmwareVersion: "2.7.15", device: { sendText, sendRaw: rawSendVia(sendText) } };
 }
 
 async function attempt(params: {

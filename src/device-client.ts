@@ -16,6 +16,8 @@ export type MeshtasticDeviceHandle = {
   firmwareVersion?: string | null;
   /** True while the transport reports DeviceConnected or DeviceConfigured. */
   connected?: boolean;
+  /** Callbacks waiting for the first firmware version (waitForGatewayFirmwareVersion). */
+  firmwareWaiters?: Set<() => void>;
   configure: () => Promise<void>;
 };
 
@@ -118,6 +120,42 @@ export async function createMeshtasticTransport(params: {
   }
 }
 
+function notifyFirmwareWaiters(handle: MeshtasticDeviceHandle): void {
+  const waiters = handle.firmwareWaiters;
+  if (!waiters) {
+    return;
+  }
+  handle.firmwareWaiters = undefined;
+  for (const resolve of waiters) {
+    resolve();
+  }
+}
+
+/**
+ * Resolves once the attached radio has reported a firmware version, or when
+ * timeoutMs passes. Never rejects; the caller decides what an unknown
+ * version means (the DM send path refuses). Right after a (re)connect the
+ * version can still be on its way in the config download, hence the wait.
+ */
+export async function waitForGatewayFirmwareVersion(
+  handle: Pick<MeshtasticDeviceHandle, "firmwareVersion" | "firmwareWaiters">,
+  timeoutMs: number,
+): Promise<void> {
+  if (handle.firmwareVersion || timeoutMs <= 0) {
+    return;
+  }
+  await new Promise<void>((resolve) => {
+    const waiters = (handle.firmwareWaiters ??= new Set());
+    const done = () => {
+      clearTimeout(timer);
+      waiters.delete(done);
+      resolve();
+    };
+    const timer = setTimeout(done, timeoutMs);
+    waiters.add(done);
+  });
+}
+
 export async function connectMeshtasticDevice(params: {
   accountId: string;
   transport: MeshtasticTransport;
@@ -189,7 +227,16 @@ export async function connectMeshtasticDevice(params: {
     }
     const version = meta.data?.firmwareVersion;
     if (typeof version === "string" && version.trim()) {
+      const isFirst = !handle.firmwareVersion;
       handle.firmwareVersion = version.trim();
+      if (isFirst) {
+        // One info line per connection, so the log shows which version the
+        // DM firmware gate works with.
+        console.log(
+          `[${params.accountId}] meshtastic: gateway radio firmware ${handle.firmwareVersion}`,
+        );
+      }
+      notifyFirmwareWaiters(handle);
     }
   });
 
