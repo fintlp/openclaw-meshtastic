@@ -1,4 +1,5 @@
 import { packetsThatFit } from "./airtime.js";
+import { buildMeshtasticInboundContextParams } from "./inbound-context.js";
 import { effectiveSendRateLimitConfig, fullPacketMs, resolveAccountAirtime } from "./airtime-limits.js";
 import { resolveSessionSendRateLimitConfig } from "./session-rate-limit.js";
 import { chargeInboundTurn, resolveTurnBudget, type AirtimeTurnLimits } from "./turn-budget.js";
@@ -784,7 +785,7 @@ export async function handleMeshtasticInbound(params: {
   }
 
   const fromLabel = message.isGroup ? message.target : message.senderId;
-  const { storePath, envelopeOptions, previousTimestamp } =
+  const { envelopeOptions, previousTimestamp } =
     await resolveInboundSessionEnvelopeContextAsync({
       cfg: config as OpenClawConfig,
       agentId: route.agentId,
@@ -868,38 +869,22 @@ export async function handleMeshtasticInbound(params: {
       : []),
   ];
 
-  const ctxPayload = core.channel.reply.finalizeInboundContext({
-    Body: body,
-    RawBody: rawBody,
-    CommandBody: rawBody,
-    From: message.isGroup
-      ? `meshtastic:channel:${message.target}`
-      : `meshtastic:${message.senderId}`,
-    To: `meshtastic:${peerId}`,
-    SessionKey: route.sessionKey,
-    AccountId: route.accountId,
-    ChatType: message.isGroup ? "group" : "direct",
-    ConversationLabel: fromLabel,
-    SenderName: message.senderId,
-    SenderId: message.senderId,
-    GroupSubject: message.isGroup ? message.target : undefined,
-    GroupSystemPrompt: message.isGroup ? groupSystemPrompt : undefined,
-    Provider: CHANNEL_ID,
-    Surface: CHANNEL_ID,
-    WasMentioned: message.isGroup ? wasMentioned : undefined,
-    MessageSid: message.messageId,
-    Timestamp: message.timestamp,
-    OriginatingChannel: CHANNEL_ID,
-    OriginatingTo: `meshtastic:${peerId}`,
-    CommandAuthorized: gate.suppressCommands ? false : commandAuthorized,
-    // #33: when the gate strips command rights, tell the host to skip command
-    // interpretation entirely (OpenClaw >= 2026.10.5 honours the flag; the
-    // a2a channel uses the same mechanism).
-    ...(gate.suppressCommands ? { CommandInterpretationSuppressed: true } : {}),
-    ReplyToId: message.replyToId,
-    ChannelStructuredContext:
-      structuredContext.length > 0 ? structuredContext : undefined,
-  });
+  const ctxPayload = await core.channel.inbound.buildContext(
+    buildMeshtasticInboundContextParams({
+      message,
+      accountId: route.accountId,
+      agentId: route.agentId,
+      sessionKey: route.sessionKey,
+      peerId,
+      body,
+      rawBody,
+      wasMentioned,
+      commandAuthorized,
+      suppressCommands: gate.suppressCommands === true,
+      groupSystemPrompt,
+      channelStructuredContext: structuredContext,
+    }),
+  );
 
   try {
     await core.channel.inbound.run({
@@ -918,16 +903,13 @@ export async function handleMeshtasticInbound(params: {
         kind: "message" as const,
       }),
       resolveTurn: () => ({
+        // Routed turn plan: the host resolves the session store, records the
+        // inbound session and dispatches the reply itself.
         cfg: config as OpenClawConfig,
         channel: CHANNEL_ID,
         accountId: account.accountId,
-        agentId: route.agentId,
-        routeSessionKey: route.sessionKey,
-        storePath,
+        route: { agentId: route.agentId, sessionKey: route.sessionKey },
         ctxPayload,
-        recordInboundSession: core.channel.session.recordInboundSession,
-        dispatchReplyWithBufferedBlockDispatcher:
-          core.channel.reply.dispatchReplyWithBufferedBlockDispatcher,
         delivery: {
           deliver: async (payload) => {
             await deliverMeshtasticReply({
