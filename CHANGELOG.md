@@ -8,6 +8,10 @@ are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
 ## Unreleased
 
+Changed
+
+- Inbound messages now use the current OpenClaw channel interfaces instead of two deprecated ones (port of openclaw-meshcore #161). The message context is built with runtime.channel.inbound.buildContext instead of runtime.channel.reply.finalizeInboundContext, and the reply turn is handed to the host as a routed turn plan, so the host records the session and dispatches the reply itself instead of receiving recordInboundSession from the plugin. Neither old call had a removal date. The context the agent sees keeps every field and value it had before (a test compares both paths on the real host), including the identity gate's command suppression; the host builder adds a few fields of its own. Both replacements exist in OpenClaw 2026.10.5, so the minimum version stays 2026.10.5.
+
 Dependencies
 
 - Development only: vitest 4.1.12 (fixes two vitest advisories), @types/node 24 to match the supported Node lines, non-breaking npm audit fixes in the development tree. CI runs on Node 24 and 26 and uses actions/checkout and actions/setup-node v7 (Node 24 action runtime). No runtime dependency changes.

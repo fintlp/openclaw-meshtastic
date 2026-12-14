@@ -1,3 +1,4 @@
+import { buildChannelInboundEventContext } from "openclaw/plugin-sdk/channel-inbound";
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResolvedMeshtasticAccount } from "./accounts.js";
@@ -129,7 +130,14 @@ function installDispatchRuntime(capture: { ctxPayload?: Record<string, unknown> 
         })),
         dispatchReplyWithBufferedBlockDispatcher: vi.fn(),
       },
-      inbound: { run: inboundRun },
+      inbound: {
+        buildContext: vi.fn((facts: Parameters<typeof buildChannelInboundEventContext>[0]) => {
+          const ctx = buildChannelInboundEventContext(facts) as Record<string, unknown>;
+          capture.ctxPayload = ctx;
+          return ctx;
+        }),
+        run: inboundRun,
+      },
       session: {
         recordInboundSession: vi.fn(),
         resolveStorePath: vi.fn(() => "/tmp/sessions.json"),

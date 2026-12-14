@@ -1,3 +1,4 @@
+import { buildChannelInboundEventContext } from "openclaw/plugin-sdk/channel-inbound";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -140,6 +141,7 @@ function installDispatchRuntime(inboundRun: ReturnType<typeof vi.fn>) {
         dispatchReplyWithBufferedBlockDispatcher: vi.fn(),
       },
       inbound: {
+        buildContext: buildChannelInboundEventContext,
         run: inboundRun,
       },
       session: {
@@ -185,7 +187,11 @@ describe("meshtastic inbound behavior", () => {
     let producingSessionKey: string | undefined;
     const inboundRun = vi.fn(async (params) => {
       const turn = params.adapter.resolveTurn();
-      producingSessionKey = turn.routeSessionKey;
+      // Routed turn plan: the host owns store, session record and dispatch.
+      expect("recordInboundSession" in turn).toBe(false);
+      expect("storePath" in turn).toBe(false);
+      expect(turn.ctxPayload.InboundAccessAuthorized).toBe(true);
+      producingSessionKey = turn.route.sessionKey;
       await turn.delivery.deliver({ text: "automatic reply" });
       return { dispatched: true };
     });
@@ -210,7 +216,11 @@ describe("meshtastic inbound behavior", () => {
     let producingSessionKey: string | undefined;
     const inboundRun = vi.fn(async (params) => {
       const turn = params.adapter.resolveTurn();
-      producingSessionKey = turn.routeSessionKey;
+      // Routed turn plan: the host owns store, session record and dispatch.
+      expect("recordInboundSession" in turn).toBe(false);
+      expect("storePath" in turn).toBe(false);
+      expect(turn.ctxPayload.InboundAccessAuthorized).toBe(true);
+      producingSessionKey = turn.route.sessionKey;
       await turn.delivery.deliver({ text: "automatic reply" });
       return { dispatched: true };
     });
@@ -268,6 +278,7 @@ describe("meshtastic inbound behavior", () => {
           dispatchReplyWithBufferedBlockDispatcher: vi.fn(),
         },
         inbound: {
+          buildContext: buildChannelInboundEventContext,
           run: vi.fn(async () => ({ dispatched: true })),
         },
         session: {

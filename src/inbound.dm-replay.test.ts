@@ -1,3 +1,4 @@
+import { buildChannelInboundEventContext } from "openclaw/plugin-sdk/channel-inbound";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -63,7 +64,7 @@ function installRuntime(run: (args: RunArgs) => Promise<unknown>) {
         })),
         dispatchReplyWithBufferedBlockDispatcher: vi.fn(),
       },
-      inbound: { run: inboundRun },
+      inbound: { buildContext: buildChannelInboundEventContext, run: inboundRun },
       session: {
         recordInboundSession: vi.fn(),
         resolveStorePath: vi.fn(() => "/tmp/sessions.json"),
