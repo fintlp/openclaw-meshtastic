@@ -6,6 +6,12 @@ This fork (`fintlp/openclaw-meshtastic`) is the maintained line; upstream
 (`skrashevich/openclaw-meshtastic`) has been dormant since May 2026. Fixes
 are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
+## Unreleased
+
+Dependencies
+
+- Development only: vitest 4.1.12 (fixes two vitest advisories), @types/node 24 to match the supported Node lines, non-breaking npm audit fixes in the development tree. CI runs on Node 24 and 26 and uses actions/checkout and actions/setup-node v7 (Node 24 action runtime). No runtime dependency changes.
+
 ## 2026.12.5 - 2026-12-13
 
 Security fix release: outbound DMs now fail closed when the gateway radio has not reported its firmware version. The minimum OpenClaw version stays 2026.10.5.
