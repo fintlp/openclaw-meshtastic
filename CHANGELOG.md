@@ -6,7 +6,9 @@ This fork (`fintlp/openclaw-meshtastic`) is the maintained line; upstream
 (`skrashevich/openclaw-meshtastic`) has been dormant since May 2026. Fixes
 are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
-## Unreleased
+## 2026.12.6 - 2026-12-14
+
+Maintenance release: inbound messages use the current OpenClaw channel interfaces, PKI DMs are encoded with the official Meshtastic protobufs 2.8.3, and dependencies are updated. No change to defaults or limits. The minimum OpenClaw version stays 2026.10.5.
 
 Changed
 
