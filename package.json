@@ -23,7 +23,8 @@
     "prepack": "npm run sync-manifest && npm run build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "sdk-deprecations": "node scripts/sdk-deprecations.mjs"
+    "sdk-deprecations": "node scripts/sdk-deprecations.mjs",
+    "licenses": "node scripts/check-licenses.mjs"
   },
   "dependencies": {
     "@bufbuild/protobuf": "2.17.0",

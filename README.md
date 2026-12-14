@@ -483,7 +483,22 @@ The suite includes a self-maintaining **SDK surface guard** (`src/sdk-surface.te
 npm i -D openclaw@<target> && npx vitest run sdk-surface
 ```
 
-## License boundary
+## License
 
-Plugin scaffolding: MIT. This plugin depends on `@meshtastic/core` and official transport
-packages, which are **GPL-3.0-only**. Review GPL obligations before redistribution.
+The plugin's own code is MIT: see `LICENSE`.
+
+It uses the official Meshtastic JavaScript libraries at runtime, and these are licensed under the GPL-3.0:
+
+| Package | Licence |
+| --- | --- |
+| `@meshtastic/core` | GPL-3.0-only |
+| `@meshtastic/transport-node` (TCP) | GPL-3.0-only |
+| `@meshtastic/transport-http` | GPL-3.0-only |
+| `@meshtastic/transport-node-serial` | GPL-3.0-only |
+| `@meshtastic/protobufs` | GPL-3.0 |
+
+The plugin's build does not copy them into `dist`. npm installs them as separate packages next to the plugin, and the plugin imports them at runtime. Everything else the plugin installs uses a permissive licence (MIT, Apache-2.0, BSD-3-Clause).
+
+If you redistribute the plugin together with these packages, for example in a bundle, an image or an appliance, check what the GPL-3.0 requires for that combined distribution. This note is not legal advice.
+
+CI checks the licences on every pull request with `npm run licenses`. The check reads each runtime package in `npm-shrinkwrap.json` and fails when a package brings a licence that is not on the allowed list, has none, or when one of the GPL packages above changes its licence.
