@@ -26,14 +26,15 @@
     "sdk-deprecations": "node scripts/sdk-deprecations.mjs"
   },
   "dependencies": {
+    "@bufbuild/protobuf": "2.17.0",
     "@meshtastic/core": "2.6.7",
+    "@meshtastic/protobufs": "2.8.3",
     "@meshtastic/transport-http": "0.2.5",
     "@meshtastic/transport-node": "0.0.2",
     "@meshtastic/transport-node-serial": "0.0.2",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@bufbuild/protobuf": "2.8.0",
     "@types/node": "^24.19.5",
     "openclaw": "2026.12.3",
     "tsdown": "0.22.0",

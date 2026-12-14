@@ -11,6 +11,10 @@ are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 Changed
 
 - Inbound messages now use the current OpenClaw channel interfaces instead of two deprecated ones (port of openclaw-meshcore #161). The message context is built with runtime.channel.inbound.buildContext instead of runtime.channel.reply.finalizeInboundContext, and the reply turn is handed to the host as a routed turn plan, so the host records the session and dispatches the reply itself instead of receiving recordInboundSession from the plugin. Neither old call had a removal date. The context the agent sees keeps every field and value it had before (a test compares both paths on the real host), including the identity gate's command suppression; the host builder adds a few fields of its own. Both replacements exist in OpenClaw 2026.10.5, so the minimum version stays 2026.10.5.
+- New runtime dependency @meshtastic/protobufs 2.8.3, the official Meshtastic protobufs for firmware 2.8 (with @bufbuild/protobuf 2.17.0, moved from a development to a runtime dependency). @meshtastic/core 2.6.7 stays for the radio link (TCP, HTTP and serial framing and handshake); it is no longer developed upstream and carries protobufs from firmware 2.7.
+- PKI DMs are now encoded with the official ToRadio and MeshPacket schemas instead of a hand-written encoder. The bytes on the wire are unchanged (a test compares both encoders byte for byte).
+- Routing error names (TOO_LARGE, PKI_FAILED and so on) now come from the official Routing.Error enum, so new codes get their names with a protobufs update. The names are the same as before.
+- Licence note: @meshtastic/protobufs is GPL-3, like @meshtastic/core and its transports. The plugin's own code stays MIT and is not bundled with them.
 
 Dependencies
 

@@ -9,14 +9,15 @@
       "version": "2026.12.5",
       "license": "MIT",
       "dependencies": {
+        "@bufbuild/protobuf": "2.17.0",
         "@meshtastic/core": "2.6.7",
+        "@meshtastic/protobufs": "2.8.3",
         "@meshtastic/transport-http": "0.2.5",
         "@meshtastic/transport-node": "0.0.2",
         "@meshtastic/transport-node-serial": "0.0.2",
         "zod": "4.6.7"
       },
       "devDependencies": {
-        "@bufbuild/protobuf": "2.8.0",
         "@types/node": "^24.19.5",
         "openclaw": "2026.12.3",
         "tsdown": "0.22.0",
@@ -338,10 +339,9 @@
       }
     },
     "node_modules/@bufbuild/protobuf": {
-      "version": "2.8.0",
-      "resolved": "https://registry.npmjs.org/@bufbuild/protobuf/-/protobuf-2.8.0.tgz",
-      "integrity": "sha512-r1/0w5C9dkbcdjyxY8ZHsC5AOWg4Pnzhm2zu7LO4UHSounp2tMm6Y+oioV9zlGbLveE7YaWRDUk48WLxRDgoqg==",
-      "dev": true,
+      "version": "2.17.0",
+      "resolved": "https://registry.npmjs.org/@bufbuild/protobuf/-/protobuf-2.17.0.tgz",
+      "integrity": "sha512-hcPkSz6D7MiTU/5VBBhK+kxaYDoOdQ6yJRFJ3kS8Nydp+VZXfg1vrpABKPNod8bXMufsVCmiUJVIKFzCzta4uw==",
       "license": "(Apache-2.0 AND BSD-3-Clause)"
     },
     "node_modules/@clack/core": {
@@ -1022,6 +1022,15 @@
       "license": "GPL-3.0-only",
       "dependencies": {
         "crc": "npm:crc@^4.3.2"
+      }
+    },
+    "node_modules/@meshtastic/protobufs": {
+      "version": "2.8.3",
+      "resolved": "https://registry.npmjs.org/@meshtastic/protobufs/-/protobufs-2.8.3.tgz",
+      "integrity": "sha512-znPrYNK5uG5Xe73GnBgo8vgYZTkBxM8Qlh6kEXIUtLMfNu+VQNvskyIkGM/pR/i6f1lxjYt8JloHUuix8gT8uQ==",
+      "license": "GPLV3",
+      "dependencies": {
+        "@bufbuild/protobuf": "^2.2.3"
       }
     },
     "node_modules/@meshtastic/transport-http": {
