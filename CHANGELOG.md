@@ -6,6 +6,15 @@ This fork (`fintlp/openclaw-meshtastic`) is the maintained line; upstream
 (`skrashevich/openclaw-meshtastic`) has been dormant since May 2026. Fixes
 are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
+## Unreleased
+
+Changed
+
+- New runtime dependency @meshtastic/protobufs 2.8.3, the official Meshtastic protobufs for firmware 2.8 (with @bufbuild/protobuf 2.17.0, moved from a development to a runtime dependency). @meshtastic/core 2.6.7 stays for the radio link (TCP, HTTP and serial framing and handshake); it is no longer developed upstream and carries protobufs from firmware 2.7.
+- PKI DMs are now encoded with the official ToRadio and MeshPacket schemas instead of a hand-written encoder. The bytes on the wire are unchanged (a test compares both encoders byte for byte).
+- Routing error names (TOO_LARGE, PKI_FAILED and so on) now come from the official Routing.Error enum, so new codes get their names with a protobufs update. The names are the same as before.
+- Licence note: @meshtastic/protobufs is GPL-3, like @meshtastic/core and its transports. The plugin's own code stays MIT and is not bundled with them.
+
 ## 2026.12.5 - 2026-12-13
 
 Security fix release: outbound DMs now fail closed when the gateway radio has not reported its firmware version. The minimum OpenClaw version stays 2026.10.5.

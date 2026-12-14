@@ -2,6 +2,7 @@ import {
   createMessageReceiptFromOutboundResults,
   type MessageReceipt,
 } from "openclaw/plugin-sdk/channel-outbound";
+import { Mesh } from "@meshtastic/protobufs";
 import { recordSentPacket } from "./tapback.js";
 import { meshtasticKeyFingerprint } from "./node-book.js";
 import {
@@ -263,31 +264,21 @@ function parseReplyPacketId(replyTo?: string): number | undefined {
 // @meshtastic/core rejects a queued packet with a plain {id, error} object —
 // never an Error — so a routing refusal (e.g. Routing_Error.TOO_LARGE for an
 // oversized part) would escape upstream as an opaque object. Convert it into
-// a named, visible failure instead (issue #17). Codes from meshtastic/protobufs
-// meshtastic/mesh.proto Routing.Error, checked at tag v2.8.3 (issue #91).
-export const ROUTING_ERROR_NAMES: Record<number, string> = {
-  0: "NONE",
-  1: "NO_ROUTE",
-  2: "GOT_NAK",
-  3: "TIMEOUT",
-  4: "NO_INTERFACE",
-  5: "MAX_RETRANSMIT",
-  6: "NO_CHANNEL",
-  7: "TOO_LARGE",
-  8: "NO_RESPONSE",
-  9: "DUTY_CYCLE_LIMIT",
-  32: "BAD_REQUEST",
-  33: "NOT_AUTHORIZED",
-  34: "PKI_FAILED",
-  35: "PKI_UNKNOWN_PUBKEY",
-  36: "ADMIN_BAD_SESSION_KEY",
-  37: "ADMIN_PUBLIC_KEY_UNAUTHORIZED",
-  38: "RATE_LIMIT_EXCEEDED",
-  39: "PKI_SEND_FAIL_PUBLIC_KEY",
-};
+// a named, visible failure instead (issue #17). Names come from the official
+// Routing.Error enum in @meshtastic/protobufs (2.8.x), so codes added by newer
+// firmware get their names with a protobufs update (issue #91).
+export const ROUTING_ERROR_NAMES: Record<number, string> = Object.fromEntries(
+  Object.entries(Mesh.Routing_Error)
+    .filter((entry): entry is [string, number] => typeof entry[1] === "number")
+    .map(([name, code]) => [code, name]),
+);
 
 /** Routing errors that mean "this DM could not be PKI-encrypted" (#91). */
-const PKI_REFUSAL_CODES = new Set([34, 35, 39]);
+const PKI_REFUSAL_CODES = new Set<number>([
+  Mesh.Routing_Error.PKI_FAILED,
+  Mesh.Routing_Error.PKI_UNKNOWN_PUBKEY,
+  Mesh.Routing_Error.PKI_SEND_FAIL_PUBLIC_KEY,
+]);
 
 type DmSendContext = {
   accountId: string;
