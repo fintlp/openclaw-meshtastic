@@ -107,6 +107,16 @@ export type MeshtasticAccountConfig = {
     /** With respectOkToMqtt on: node ids that are always logged, e.g. your own handhelds. */
     ownNodes?: Array<string | number>;
   };
+  /** Keyword alerts on monitored channels (default off): logged group texts that match a keyword go to the alert feed. */
+  groupAlerts?: {
+    enabled?: boolean;
+    /** Words or phrases, matched case-insensitively as whole words in the message text only. */
+    keywords?: string[];
+    /** Mesh channel indices (0-7) to watch; empty or missing means every monitored channel. */
+    channels?: number[];
+    /** At most this many alerts per rolling hour (default 6); further matches are counted, not written. */
+    maxPerHour?: number;
+  };
   /** Detection-sensor alerts (default off): DETECTION_SENSOR_APP packets from listed nodes become a note in the main agent session. */
   sensorAlerts?: {
     enabled?: boolean;

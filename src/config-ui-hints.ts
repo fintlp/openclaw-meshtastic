@@ -57,6 +57,10 @@ export const meshtasticChannelConfigUiHints = {
     label: "Meshtastic Group Log Limits",
     help: "Digest log limits. retentionHours (default 72) drops older entries; maxBytes (default 5242880, 5 MiB) drops the oldest entries when the file grows past it. The log keeps full message text on disk, readable by the gateway user only. respectOkToMqtt (default false) set to true logs a text on a default-key channel only when its sender set OK to MQTT; channels with your own key are always logged. ownNodes lists node ids that are then always logged, e.g. your own handhelds.",
   },
+  groupAlerts: {
+    label: "Meshtastic Keyword Alerts",
+    help: "Default off. When enabled, a group text that was written to the group log and contains one of keywords (case-insensitive, whole words, message text only) is also appended to state/meshtastic-group-alerts.jsonl. An OpenClaw automation can follow that file and forward hits to the owner's chat; the plugin itself sends nothing and starts no agent turn. channels limits it to some mesh channel indices. maxPerHour (default 6) caps alerts per rolling hour; held-back matches are counted on the next alert. Needs digest mode and a groupPolicy that admits channel traffic.",
+  },
   sensorAlerts: {
     label: "Meshtastic Sensor Alerts",
     help: "Default off. When enabled, detection-sensor packets (DETECTION_SENSOR_APP) from the node ids in allowFrom become a note in the main agent session: no agent turn, no reply, nothing transmitted. There is no wildcard. minIntervalMs (default 300000, 5 minutes) allows at most one note per node in that window. Sensor packets are unverified; anyone with the channel key can send one.",
