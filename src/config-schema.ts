@@ -139,6 +139,15 @@ const MeshtasticAccountSchemaBase = z
       })
       .strict()
       .optional(),
+    groupAlerts: z
+      .object({
+        enabled: z.boolean().optional(),
+        keywords: z.array(z.string().trim().min(2).max(64)).max(50).optional(),
+        channels: z.array(z.number().int().min(0).max(7)).optional(),
+        maxPerHour: z.number().int().min(1).max(60).optional(),
+      })
+      .strict()
+      .optional(),
     sensorAlerts: z
       .object({
         enabled: z.boolean().optional(),
