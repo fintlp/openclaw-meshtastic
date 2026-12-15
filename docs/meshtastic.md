@@ -457,6 +457,19 @@ Fields worth knowing:
   it (from tens of metres at 19 bits to about 3 km at 13 and over 20 km at
   10): treat it as an area, not a point.
 - `viaMqtt: true`: heard through an MQTT bridge, not over the air.
+- `deviceMetrics`: the node's last reported battery (`batteryLevel` in
+  percent, 101 = external power), `voltage`, `channelUtilization`,
+  `airUtilTx`, `uptimeSeconds`. From the radio's node database on connect
+  (no time) or from live device telemetry, then with `at` (epoch seconds of
+  receipt). A live sample is never replaced by the older stored one.
+  Telemetry from other nodes is unverified input: anyone with the channel key
+  can send it under any node number. Out-of-range values are dropped.
+- `localStats` (own node only): the firmware's local counters, which it sends
+  to the connected client about every 15 minutes: packets sent, received,
+  received with errors, relayed, relay cancelled, dropped and duplicates,
+  nodes online and total, noise floor (dBm), channel and airtime use, uptime,
+  and `at`. Accepted only from the gateway's own radio. Counters restart at 0
+  when the radio reboots.
 - `role` / `hwModel`: lower-case enum names. Hardware newer than the bundled
   Meshtastic library shows as `model_<n>` (the Heltec V4 does with
   @meshtastic/core 2.6.7), an unknown role as `role_<n>`.

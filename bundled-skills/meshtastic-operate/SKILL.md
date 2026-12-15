@@ -161,7 +161,12 @@ Decide first which kind of question the owner asks, because the answer comes fro
 - How many hops away is a node, and how good is the signal (`snr`)?
 - Which nodes are routers, which came only via MQTT, which share a position?
 
-The plugin does not store other nodes' battery or voltage, or the own radio's packet counters. Say that they are not available rather than guessing. For the gateway's own connection and firmware use `openclaw channels status --probe`.
+Station health is in the same file:
+
+- `deviceMetrics` on any node: `batteryLevel` (percent, 101 = on external power), `voltage`, `channelUtilization`, `airUtilTx` (percent), `uptimeSeconds`, and `at` (epoch seconds) when the gateway received them live. Without `at` they came from the radio's stored database and may be old. Telemetry from other nodes is unverified: anyone with the channel key can send it under any node number.
+- `localStats` on the gateway's own node (`self: true`): `numPacketsTx`, `numPacketsRx`, `numPacketsRxBad`, `numTxRelay`, `numTxRelayCanceled`, `numTxDropped`, `numRxDupe`, `numOnlineNodes`, `numTotalNodes`, `noiseFloor` (dBm), `channelUtilization`, `airUtilTx`, `uptimeSeconds`, `at`. The radio sends them about every 15 minutes while the gateway is connected. Counters restart at 0 when the radio reboots (compare `uptimeSeconds`).
+
+Useful answers: lowest batteries, nodes on external power, the own radio's packet error share (`numPacketsRxBad / numPacketsRx`), how busy the channel is. Say how old a value is. For the gateway's own connection and firmware use `openclaw channels status --probe`.
 
 **History: only what OpenClaw recorded.** The radio keeps the current state and no message archive. Anything over time (messages per hour, the busiest sender this week, stations seen per day, trends) needs a record kept by OpenClaw:
 
