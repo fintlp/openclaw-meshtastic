@@ -12,6 +12,7 @@ import {
   recordMeshPacket,
   recordNodeInfo,
   recordPosition,
+  recordTelemetry,
   recordUser,
   resetNodeBookForTests,
   setNodeBookPathForTests,
@@ -427,5 +428,73 @@ describe("subscribeNodeBook", () => {
     expect(() => handlers.onNodeInfoPacket(hostile)).not.toThrow();
     handlers.onNodeInfoPacket({ num: 42, user: { longName: "After" } });
     expect(node(42)).toBeDefined();
+  });
+});
+
+describe("station statistics (B-48)", () => {
+  const tel = (from: number, kind: string, value: Record<string, unknown>) => ({
+    from,
+    data: { variant: { case: kind, value } },
+  });
+
+  it("keeps device metrics from the connect replay without a time", () => {
+    recordNodeInfo(ACCT, {
+      num: 7,
+      user: { longName: "Hilltop", shortName: "HILL" },
+      deviceMetrics: { batteryLevel: 87, voltage: 4.012345, channelUtilization: 12.345, airUtilTx: 1.5, uptimeSeconds: 3600 },
+    });
+    expect(node(7)?.deviceMetrics).toEqual({
+      batteryLevel: 87,
+      voltage: 4.01,
+      channelUtilization: 12.35,
+      airUtilTx: 1.5,
+      uptimeSeconds: 3600,
+    });
+  });
+
+  it("stores live device telemetry with the receive time and drops out-of-range values", () => {
+    recordTelemetry(ACCT, tel(7, "deviceMetrics", { batteryLevel: 250, voltage: 3.9, airUtilTx: Number.NaN }), 1_790_000_000);
+    expect(node(7)?.deviceMetrics).toEqual({ voltage: 3.9, at: 1_790_000_000 });
+  });
+
+  it("does not let a later connect replay overwrite a live sample", () => {
+    recordTelemetry(ACCT, tel(7, "deviceMetrics", { batteryLevel: 50 }), 1_790_000_000);
+    recordNodeInfo(ACCT, { num: 7, deviceMetrics: { batteryLevel: 99 } });
+    expect(node(7)?.deviceMetrics).toEqual({ batteryLevel: 50, at: 1_790_000_000 });
+  });
+
+  it("accepts LocalStats only from the gateway's own radio", () => {
+    setNodeBookSelf(ACCT, 12);
+    recordTelemetry(ACCT, tel(7, "localStats", { numPacketsTx: 5 }), 1_790_000_000);
+    expect(node(7)?.localStats).toBeUndefined();
+    recordTelemetry(
+      ACCT,
+      tel(12, "localStats", { numPacketsTx: 40, numPacketsRx: 900, numOnlineNodes: 23, noiseFloor: -112, numTotalNodes: -1 }),
+      1_790_000_100,
+    );
+    expect(node(12)?.localStats).toEqual({
+      numPacketsTx: 40,
+      numPacketsRx: 900,
+      numOnlineNodes: 23,
+      noiseFloor: -112,
+      at: 1_790_000_100,
+    });
+  });
+
+  it("ignores other telemetry kinds, empty values and invalid senders", () => {
+    recordTelemetry(ACCT, tel(7, "environmentMetrics", { temperature: 21 }));
+    recordTelemetry(ACCT, tel(7, "deviceMetrics", {}));
+    recordTelemetry(ACCT, tel(0xffffffff, "deviceMetrics", { batteryLevel: 10 }));
+    recordTelemetry(ACCT, null);
+    expect(buildNodeBook(ACCT).totalNodes).toBe(0);
+  });
+
+  it("is wired through subscribeNodeBook", () => {
+    let handler: ((p: unknown) => void) | undefined;
+    subscribeNodeBook(ACCT, {
+      onTelemetryPacket: { subscribe: (fn: (p: unknown) => void) => { handler = fn; return () => {}; } },
+    });
+    handler!(tel(9, "deviceMetrics", { batteryLevel: 77 }));
+    expect(node(9)?.deviceMetrics?.batteryLevel).toBe(77);
   });
 });

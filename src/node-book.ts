@@ -57,6 +57,47 @@ export type MeshtasticNodeRecord = {
   keyFirstSeenAt?: number;
   /** True when the operator confirmed this key out-of-band (pkiManuallyVerified). */
   keyManuallyVerified?: boolean;
+  /**
+   * Last device metrics the node reported (B-48): from the radio's node
+   * database on connect, or from a live device telemetry packet. Unverified:
+   * any holder of the channel key can send telemetry under any node number.
+   */
+  deviceMetrics?: MeshtasticDeviceMetrics;
+  /** Own radio only: the firmware's local counters (LocalStats), sent to the client about every 15 minutes. */
+  localStats?: MeshtasticLocalStats;
+};
+
+export type MeshtasticDeviceMetrics = {
+  /** Battery percent; 101 means powered without a battery reading. */
+  batteryLevel?: number;
+  /** Battery voltage in volts. */
+  voltage?: number;
+  /** Channel utilization percent seen by the node. */
+  channelUtilization?: number;
+  /** The node's own transmit share of the last hour, percent. */
+  airUtilTx?: number;
+  uptimeSeconds?: number;
+  /** Epoch seconds the gateway received these live; missing when they came from the connect replay. */
+  at?: number;
+};
+
+export type MeshtasticLocalStats = {
+  uptimeSeconds?: number;
+  channelUtilization?: number;
+  airUtilTx?: number;
+  numPacketsTx?: number;
+  numPacketsRx?: number;
+  numPacketsRxBad?: number;
+  numOnlineNodes?: number;
+  numTotalNodes?: number;
+  numRxDupe?: number;
+  numTxRelay?: number;
+  numTxRelayCanceled?: number;
+  numTxDropped?: number;
+  /** Average noise floor in dBm. */
+  noiseFloor?: number;
+  /** Epoch seconds the gateway received them. */
+  at: number;
 };
 
 export type MeshtasticNodeBookFile = {
@@ -524,7 +565,93 @@ export function recordNodeInfo(accountId: string, info: unknown): void {
   if (finite(n.snr) && n.snr !== 0) state.snr = n.snr;
   if (finite(n.hopsAway)) state.hopsAway = n.hopsAway;
   if (typeof n.viaMqtt === "boolean") state.viaMqtt = n.viaMqtt;
+  // The radio's stored metrics have no timestamp. Never let them replace a
+  // live sample the gateway received itself.
+  const metrics = decodeDeviceMetrics(n.deviceMetrics);
+  if (metrics && state.deviceMetrics?.at === undefined) state.deviceMetrics = metrics;
   markChanged(accountId);
+}
+
+const METRIC_RANGES: Record<keyof Omit<MeshtasticDeviceMetrics, "at">, [number, number]> = {
+  batteryLevel: [0, 101],
+  voltage: [0, 100],
+  channelUtilization: [0, 100],
+  airUtilTx: [0, 100],
+  uptimeSeconds: [0, 0xffffffff],
+};
+
+const LOCAL_STATS_KEYS = [
+  "uptimeSeconds",
+  "channelUtilization",
+  "airUtilTx",
+  "numPacketsTx",
+  "numPacketsRx",
+  "numPacketsRxBad",
+  "numOnlineNodes",
+  "numTotalNodes",
+  "numRxDupe",
+  "numTxRelay",
+  "numTxRelayCanceled",
+  "numTxDropped",
+  "noiseFloor",
+] as const;
+
+/** Finite, in-range numbers only; anything else from the radio is dropped. */
+function decodeDeviceMetrics(value: unknown): Omit<MeshtasticDeviceMetrics, "at"> | null {
+  if (!value || typeof value !== "object") return null;
+  const v = value as Record<string, unknown>;
+  const out: Omit<MeshtasticDeviceMetrics, "at"> = {};
+  for (const [key, [min, max]] of Object.entries(METRIC_RANGES)) {
+    const n = v[key];
+    if (finite(n) && n >= min && n <= max) {
+      out[key as keyof typeof out] = Math.round(n * 100) / 100;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+function decodeLocalStats(value: unknown): Omit<MeshtasticLocalStats, "at"> | null {
+  if (!value || typeof value !== "object") return null;
+  const v = value as Record<string, unknown>;
+  const out: Omit<MeshtasticLocalStats, "at"> = {};
+  for (const key of LOCAL_STATS_KEYS) {
+    const n = v[key];
+    if (!finite(n)) continue;
+    if (key === "noiseFloor" ? n < -200 || n > 0 : n < 0 || n > 0xffffffff) continue;
+    out[key] = key === "channelUtilization" || key === "airUtilTx" ? Math.round(n * 100) / 100 : n;
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+/**
+ * PacketMetadata<Telemetry> (B-48). Device metrics from any node update that
+ * node's entry; LocalStats are accepted only from this gateway's own radio,
+ * which sends them to the connected client (never over the air).
+ */
+export function recordTelemetry(accountId: string, packet: unknown, nowSeconds?: number): void {
+  if (!packet || typeof packet !== "object") return;
+  const p = packet as { from?: unknown; data?: { variant?: { case?: unknown; value?: unknown } } };
+  if (!validNodeNum(p.from)) return;
+  const variant = p.data?.variant;
+  const now = nowSeconds ?? Math.floor(Date.now() / 1000);
+  if (variant?.case === "deviceMetrics") {
+    const metrics = decodeDeviceMetrics(variant.value);
+    if (!metrics) return;
+    const state = upsert(accountId, p.from);
+    if (!state) return;
+    state.deviceMetrics = { ...metrics, at: now };
+    markChanged(accountId);
+    return;
+  }
+  if (variant?.case === "localStats") {
+    if (p.from !== selfNums.get(accountId)) return;
+    const stats = decodeLocalStats(variant.value);
+    if (!stats) return;
+    const state = upsert(accountId, p.from);
+    if (!state) return;
+    state.localStats = { ...stats, at: now };
+    markChanged(accountId);
+  }
 }
 
 /** PacketMetadata<User>. rxTime is ignored: on replay it is "now". */
@@ -1222,6 +1349,8 @@ export function buildNodeBook(accountId: string): MeshtasticNodeBookFile {
     }
     if (state.snr !== undefined) record.snr = state.snr;
     if (state.hopsAway !== undefined) record.hopsAway = state.hopsAway;
+    if (state.deviceMetrics) record.deviceMetrics = { ...state.deviceMetrics };
+    if (state.localStats && state.num === self) record.localStats = { ...state.localStats };
     // Key pins live in their own store (they must survive name-book
     // eviction); surface them onto the record for the operator-facing file.
     const pin = pinsFor(accountId).get(state.num);
@@ -1439,6 +1568,7 @@ export function subscribeNodeBook(
   hook("onUserPacket", (p) => recordUser(accountId, p));
   hook("onPositionPacket", (p) => recordPosition(accountId, p));
   hook("onMeshPacket", (p) => recordMeshPacket(accountId, p));
+  hook("onTelemetryPacket", (p) => recordTelemetry(accountId, p));
   hook("onMyNodeInfo", (p) =>
     setNodeBookSelf(accountId, (p as { myNodeNum?: number } | undefined)?.myNodeNum),
   );

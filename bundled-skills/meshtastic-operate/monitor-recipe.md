@@ -153,7 +153,7 @@ Clearing also empties the alert feed. `groupLog.retentionHours` (default 72) sta
 
 When the owner asks for a dashboard or overview:
 
-- **Current state** from `meshtastic-nodes.json`: stations heard in the last hour and day, by role and hops, SNR, MQTT vs radio, nodes with a position.
+- **Current state** from `meshtastic-nodes.json`: stations heard in the last hour and day, by role and hops, SNR, MQTT vs radio, nodes with a position, battery levels (`deviceMetrics`), and the own radio's packet counters and noise floor (`localStats`).
 - **History** from the group log only: messages per hour and per channel, most active senders, keyword hits. Say when the log is off or shorter than the period asked.
 - In the Control UI or the OpenClaw apps, show it with `show_widget` (charts and tables; pin it only when the owner asks). On WhatsApp, Telegram and other chats, send a short text overview instead.
 - Positions of other people's nodes are personal data: show them only to the owner, coarse unless asked, and never put them on a public page.
