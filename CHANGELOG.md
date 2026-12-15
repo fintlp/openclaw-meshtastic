@@ -17,6 +17,7 @@ Added
 
 Docs
 
+- README licence section lists the GPL-3.0 Meshtastic libraries the plugin uses at runtime and explains that they are installed as separate packages, not bundled. CONTRIBUTING: contributions are accepted under the MIT licence. CI now checks the licence of every runtime dependency (npm run licenses).
 - The bundled operate skill explains which mesh questions it can answer from the radio's current node database (stations, last heard, SNR, hops, positions) and which need a record kept over time (the opt-in group log for channel messages; station history is not recorded). For trends it tells the agent to say what is missing and to offer a daily count snapshot only with the owner's explicit yes.
 
 ## 2026.12.6 - 2026-12-14
@@ -34,10 +35,6 @@ Changed
 Dependencies
 
 - Development only: vitest 4.1.12 (fixes two vitest advisories), @types/node 24 to match the supported Node lines, non-breaking npm audit fixes in the development tree. CI runs on Node 24 and 26 and uses actions/checkout and actions/setup-node v7 (Node 24 action runtime). No runtime dependency changes.
-
-Docs
-
-- README licence section lists the GPL-3.0 Meshtastic libraries the plugin uses at runtime and explains that they are installed as separate packages, not bundled. CONTRIBUTING: contributions are accepted under the MIT licence. CI now checks the licence of every runtime dependency (npm run licenses).
 
 ## 2026.12.5 - 2026-12-13
 
