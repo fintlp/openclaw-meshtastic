@@ -10,6 +10,8 @@ import {
 import { isOutboundEcho, rememberOutboundEcho } from "./echo-dedupe.js";
 import {
   appendGroupAlert,
+  GROUP_ALERT_MAX_AGE_MS,
+  GROUP_ALERT_MIN_VALID_TIME_MS,
   GroupAlertGate,
   pruneGroupAlertFeed,
   resolveGroupAlertPolicy,
@@ -636,6 +638,15 @@ export function monitorMeshtasticProvider(
         if (Date.now() - lastAlertFeedPrune >= GROUP_LOG_PRUNE_INTERVAL_MS) {
           pruneAlertFeed();
         }
+        // Stored messages the radio hands over on connect are logged, but an
+        // alert is for news: skip texts the radio received more than 10
+        // minutes ago (rxTime from the radio; 0 or a missing clock counts as
+        // now). They would otherwise use up the hourly cap at every connect.
+        const rxAt = admitted.timestamp;
+        if (Number.isFinite(rxAt) && rxAt > GROUP_ALERT_MIN_VALID_TIME_MS && Date.now() - rxAt > GROUP_ALERT_MAX_AGE_MS) {
+          logger.debug?.(`[${account.accountId}] group alert for packet ${admitted.messageId}: stale (stored message)`);
+          return;
+        }
         const { decision, keywords } = groupAlertGate.decide(admitted.meshChannel, admitted.text);
         if (decision.action !== "write") {
           if (decision.reason !== "no-match") {
@@ -1031,12 +1042,19 @@ export function monitorMeshtasticProvider(
     );
 
     try {
-      await handle.configure();
+      // Abortable: a gateway stop or config reload during the connect must
+      // not wait for the library's 60 s configure timeout.
+      await handle.configure(opts.abortSignal);
     } catch (error) {
       // Release listeners and the node's single API client slot before the
       // lifecycle rejects; the health monitor restarts the account.
       doCleanup();
       throw error;
+    }
+    if (opts.abortSignal?.aborted) {
+      runtime.log?.(`[${account.accountId}] stop requested during connect; releasing the radio`);
+      doCleanup();
+      return { stop: () => {} };
     }
 
     // Operator manual-verification marks (issue #7), applied AFTER the

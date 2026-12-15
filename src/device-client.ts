@@ -18,7 +18,13 @@ export type MeshtasticDeviceHandle = {
   connected?: boolean;
   /** Callbacks waiting for the first firmware version (waitForGatewayFirmwareVersion). */
   firmwareWaiters?: Set<() => void>;
-  configure: () => Promise<void>;
+  /**
+   * Ask the radio for its configuration. Resolves when the radio reports the
+   * config complete (configCompleteId), when the library's own 60 s queue
+   * timeout passes (the wantConfigId request is never acknowledged), or
+   * resolves early when `signal` aborts, so a gateway stop is not held up.
+   */
+  configure: (signal?: AbortSignal) => Promise<void>;
 };
 
 const devices = new Map<string, MeshtasticDeviceHandle>();
@@ -156,6 +162,49 @@ export async function waitForGatewayFirmwareVersion(
   });
 }
 
+/**
+ * The library's configure() sends wantConfigId and then waits for an ACK that
+ * the radio never sends for this request, so it only resolves after its 60 s
+ * queue timeout. The radio signals the real end of the config dump with
+ * configCompleteId (status DeviceConfigured). Finish on whichever comes
+ * first, or on abort. A rejection of configure() still fails the connect
+ * while it is the first outcome; later rejections are swallowed so they can
+ * never surface as an unhandled rejection in the gateway.
+ */
+async function waitForConfigure(device: MeshDevice, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return;
+  }
+  const request = device.configure();
+  request.catch(() => undefined);
+  let unsubscribe: (() => void) | undefined;
+  let onAbort: (() => void) | undefined;
+  const configured = new Promise<void>((resolve) => {
+    const sub = (device.events.onDeviceStatus as {
+      subscribe: (fn: (status: unknown) => void) => unknown;
+    }).subscribe((status: unknown) => {
+      if (status === Types.DeviceStatusEnum.DeviceConfigured) {
+        resolve();
+      }
+    });
+    if (typeof sub === "function") {
+      unsubscribe = sub as () => void;
+    }
+  });
+  const aborted = new Promise<void>((resolve) => {
+    onAbort = () => resolve();
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    await Promise.race([request.then(() => undefined), configured, aborted]);
+  } finally {
+    unsubscribe?.();
+    if (onAbort) {
+      signal?.removeEventListener("abort", onAbort);
+    }
+  }
+}
+
 export async function connectMeshtasticDevice(params: {
   accountId: string;
   transport: MeshtasticTransport;
@@ -178,13 +227,16 @@ export async function connectMeshtasticDevice(params: {
     device,
     myNodeNum: null,
     firmwareVersion: null,
-    configure: async () => {
+    configure: async (signal?: AbortSignal) => {
       if (params.transport === "http") {
         // HTTP transport starts receiving immediately; configure() waits up to ~60s for
         // routing ACKs that often never arrive over HTTP, which blocks inbound subscribe.
         void device.configure().catch(() => undefined);
       } else {
-        await device.configure();
+        await waitForConfigure(device, signal);
+      }
+      if (signal?.aborted) {
+        return;
       }
       device.setHeartbeatInterval(30_000);
     },
