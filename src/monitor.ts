@@ -8,7 +8,18 @@ import {
   type MeshtasticDeviceHandle,
 } from "./device-client.js";
 import { isOutboundEcho, rememberOutboundEcho } from "./echo-dedupe.js";
-import { appendGroupLogEntryOnce, pruneGroupLog, resolveGroupLogLimits } from "./group-log.js";
+import {
+  appendGroupAlert,
+  GroupAlertGate,
+  pruneGroupAlertFeed,
+  resolveGroupAlertPolicy,
+} from "./group-alerts.js";
+import {
+  appendGroupLogEntryOnce,
+  GROUP_LOG_PRUNE_INTERVAL_MS,
+  pruneGroupLog,
+  resolveGroupLogLimits,
+} from "./group-log.js";
 import { handleMeshtasticInbound } from "./inbound.js";
 import { ChannelKeyTable, formatPublicChannelWarning } from "./channel-key.js";
 import { mayLogGroupText, resolveOkToMqttPolicy } from "./ok-to-mqtt.js";
@@ -598,6 +609,62 @@ export function monitorMeshtasticProvider(
         );
       }
     }
+    // Keyword alerts (#133), off by default: a logged group text that matches
+    // a keyword is appended to the alert feed for an owner automation to
+    // forward. Nothing is sent from here. Errors stay here.
+    const groupAlertPolicy = resolveGroupAlertPolicy(account.config.groupAlerts);
+    const groupAlertGate = groupAlertPolicy.enabled ? new GroupAlertGate(groupAlertPolicy) : undefined;
+    let lastAlertFeedPrune = 0;
+    const pruneAlertFeed = () => {
+      try {
+        pruneGroupAlertFeed(account.accountId, groupLogLimits.retentionHours);
+      } catch (err) {
+        logger.debug?.(
+          `[${account.accountId}] group alert feed prune failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+      lastAlertFeedPrune = Date.now();
+    };
+    if (groupMonitorMode === "digest") {
+      pruneAlertFeed();
+    }
+    const groupAlertHook = (admitted: MeshtasticInboundMessage, ts: string, name?: string) => {
+      if (!groupAlertGate) {
+        return;
+      }
+      try {
+        if (Date.now() - lastAlertFeedPrune >= GROUP_LOG_PRUNE_INTERVAL_MS) {
+          pruneAlertFeed();
+        }
+        const { decision, keywords } = groupAlertGate.decide(admitted.meshChannel, admitted.text);
+        if (decision.action !== "write") {
+          if (decision.reason !== "no-match") {
+            logger.debug?.(`[${account.accountId}] group alert for packet ${admitted.messageId}: ${decision.reason}`);
+          }
+          return;
+        }
+        appendGroupAlert(
+          {
+            ts,
+            channel: admitted.target,
+            from: admitted.senderId,
+            ...(name ? { name } : {}),
+            keywords,
+            text: admitted.text,
+            ...(decision.suppressedBefore > 0 ? { suppressed: decision.suppressedBefore } : {}),
+          },
+          account.accountId,
+        );
+        console.log(
+          `[${account.accountId}] group alert written for packet ${admitted.messageId} on ${admitted.target} (keywords: ${keywords.length})`,
+        );
+      } catch (err) {
+        console.error(
+          `[${account.accountId}] meshtastic group alert write failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    };
+
     const groupDigestHook = (admitted: MeshtasticInboundMessage) => {
       try {
         const packetId = Number(admitted.messageId);
@@ -618,9 +685,10 @@ export function monitorMeshtasticProvider(
           return;
         }
         const name = getNodeLongName(account.accountId, admitted.senderNodeNum);
-        appendGroupLogEntryOnce(
+        const ts = new Date().toISOString();
+        const written = appendGroupLogEntryOnce(
           {
-            ts: new Date().toISOString(),
+            ts,
             channel: admitted.target,
             from: admitted.senderId,
             ...(name ? { name } : {}),
@@ -630,6 +698,9 @@ export function monitorMeshtasticProvider(
           account.accountId,
           groupLogLimits,
         );
+        if (written) {
+          groupAlertHook(admitted, ts, name);
+        }
       } catch (err) {
         console.error(
           `[${account.accountId}] meshtastic group digest write failed: ${err instanceof Error ? err.message : String(err)}`,

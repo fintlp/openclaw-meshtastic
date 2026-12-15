@@ -8,6 +8,21 @@ are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
 ## Unreleased
 
+Added
+
+- Channel monitor (#133). New groupAlerts setting, off by default: a group text that was written to the group log and contains one of the configured keywords (whole words, any case, message text only, optional channel list) is also appended to an alert feed, state/meshtastic-group-alerts.jsonl (mode 0600). At most maxPerHour alerts per rolling hour (default 6); held-back matches are counted on the next alert, and the same text within 10 minutes counts once. The feed is only appended to and is deleted and restarted at 256 KiB or when its oldest entry passes groupLog.retentionHours, so an OpenClaw stream automation can follow it with tail -F. The plugin sends nothing and starts no agent turn.
+- New owner command /meshtastic_log_clear: without arguments it shows how many group log messages are stored and their time range; "until <ISO time>" deletes messages received at or before that time (UTC unless the time has an offset); "all" deletes everything. It also empties the alert feed. Owner only (commands.ownerAllowFrom), never from a mesh channel. groupLog.retentionHours stays the hard limit.
+- The bundled operate skill has a step-by-step recipe (monitor-recipe.md) for periodic summaries (isolated agent turn limited to reading files), keyword alerts (stream automation with a script, no model call), a reminder to clear the log, email delivery through the agent's mail tool, a dashboard on request (show_widget in the Control UI and apps, text elsewhere), and how to change or remove each part. Destinations are the owner's own chats only. Uses OpenClaw automation features that exist in 2026.10.5, so the minimum version stays 2026.10.5.
+- Station statistics on request (#135, read-only). The node book (state/meshtastic-nodes.json) now also keeps each node's last reported device metrics (battery, voltage, channel and airtime use, uptime), from the radio's node database on connect and from live device telemetry (with the receive time; a live sample is never replaced by the older stored one), and the own radio's LocalStats counters (packets sent, received, bad, relayed, dropped, duplicates, nodes online and total, noise floor), which the firmware sends to the connected client. LocalStats are accepted only from the gateway's own radio; out-of-range values are dropped. Nothing is transmitted and nothing new is configured. The operate skill explains how to answer station questions from the file and how old each value is.
+
+Docs
+
+- The bundled operate skill explains which mesh questions it can answer from the radio's current node database (stations, last heard, SNR, hops, positions) and which need a record kept over time (the opt-in group log for channel messages; station history is not recorded). For trends it tells the agent to say what is missing and to offer a daily count snapshot only with the owner's explicit yes.
+
+## 2026.12.6 - 2026-12-14
+
+Maintenance release: inbound messages use the current OpenClaw channel interfaces, PKI DMs are encoded with the official Meshtastic protobufs 2.8.3, and dependencies are updated. No change to defaults or limits. The minimum OpenClaw version stays 2026.10.5.
+
 Changed
 
 - Inbound messages now use the current OpenClaw channel interfaces instead of two deprecated ones (port of openclaw-meshcore #161). The message context is built with runtime.channel.inbound.buildContext instead of runtime.channel.reply.finalizeInboundContext, and the reply turn is handed to the host as a routed turn plan, so the host records the session and dispatches the reply itself instead of receiving recordInboundSession from the plugin. Neither old call had a removal date. The context the agent sees keeps every field and value it had before (a test compares both paths on the real host), including the identity gate's command suppression; the host builder adds a few fields of its own. Both replacements exist in OpenClaw 2026.10.5, so the minimum version stays 2026.10.5.

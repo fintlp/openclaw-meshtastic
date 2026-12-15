@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +8,7 @@ import {
   resetGroupLogStateForTests,
   setGroupLogPathForTests,
 } from "./group-log.js";
+import { setGroupAlertFeedPathForTests } from "./group-alerts.js";
 import { monitorMeshtasticProvider } from "./monitor.js";
 import type { CoreConfig, MeshtasticInboundMessage } from "./types.js";
 
@@ -226,5 +227,70 @@ describe("Meshtastic digest mode (groupMonitorMode)", () => {
     const params = await runOnce({ id: 80, type: "broadcast", data: "cannot be written" });
     await expect(Promise.resolve(params.onAdmittedGroup!(params.message))).resolves.toBeUndefined();
     expect(error).toHaveBeenCalledWith(expect.stringContaining("group digest write failed"));
+  });
+});
+
+describe("Meshtastic keyword alerts (groupAlerts)", () => {
+  let feed: string;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clearOutboundEchoCache();
+    resetGroupLogStateForTests();
+    const dir = mkdtempSync(join(tmpdir(), "meshtastic-alerts-"));
+    setGroupLogPathForTests(join(dir, "group-log.jsonl"));
+    feed = join(dir, "alerts.jsonl");
+    setGroupAlertFeedPathForTests(feed);
+    getRuntimeMock.mockReturnValue(runtime());
+    disconnectMock.mockResolvedValue(undefined);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    resetGroupLogStateForTests();
+    setGroupAlertFeedPathForTests(undefined);
+    vi.restoreAllMocks();
+  });
+
+  it("off by default: a matching text is logged but no alert is written", async () => {
+    resolveAccountMock.mockReturnValue(account());
+    const params = await runOnce({ id: 90, type: "broadcast", data: "repeater is down" });
+    await params.onAdmittedGroup!(params.message);
+    expect(readGroupLogEntries()).toHaveLength(1);
+    expect(existsSync(feed)).toBe(false);
+  });
+
+  it("writes one alert for a matching text, also when the packet arrives twice", async () => {
+    resolveAccountMock.mockReturnValue(account({ groupAlerts: { enabled: true, keywords: ["Repeater"] } }));
+    const params = await runOnce({ id: 91, type: "broadcast", data: "The repeater is down" });
+    await params.onAdmittedGroup!(params.message);
+    await params.onAdmittedGroup!(params.message);
+    const lines = readFileSync(feed, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({
+      channel: "channel:0",
+      from: "!00000002",
+      keywords: ["repeater"],
+      text: "The repeater is down",
+    });
+    expect(lines[0].ts).toBe(readGroupLogEntries()[0]!.ts);
+  });
+
+  it("writes no alert for a text that was not logged (respectOkToMqtt)", async () => {
+    resolveAccountMock.mockReturnValue(
+      account({ groupLog: { respectOkToMqtt: true }, groupAlerts: { enabled: true, keywords: ["repeater"] } }),
+    );
+    const params = await runOnce({ id: 92, type: "broadcast", data: "repeater down" }, { bitfield: 0 });
+    await params.onAdmittedGroup!(params.message);
+    expect(readGroupLogEntries()).toEqual([]);
+    expect(existsSync(feed)).toBe(false);
+  });
+
+  it("an alert write failure is contained and the log entry stays", async () => {
+    resolveAccountMock.mockReturnValue(account({ groupAlerts: { enabled: true, keywords: ["repeater"] } }));
+    setGroupAlertFeedPathForTests(mkdtempSync(join(tmpdir(), "meshtastic-alerts-blocked-")));
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const params = await runOnce({ id: 93, type: "broadcast", data: "repeater down" });
+    await expect(Promise.resolve(params.onAdmittedGroup!(params.message))).resolves.toBeUndefined();
+    expect(readGroupLogEntries()).toHaveLength(1);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("group alert write failed"));
   });
 });

@@ -458,6 +458,19 @@ Fields worth knowing:
   it (from tens of metres at 19 bits to about 3 km at 13 and over 20 km at
   10): treat it as an area, not a point.
 - `viaMqtt: true`: heard through an MQTT bridge, not over the air.
+- `deviceMetrics`: the node's last reported battery (`batteryLevel` in
+  percent, 101 = external power), `voltage`, `channelUtilization`,
+  `airUtilTx`, `uptimeSeconds`. From the radio's node database on connect
+  (no time) or from live device telemetry, then with `at` (epoch seconds of
+  receipt). A live sample is never replaced by the older stored one.
+  Telemetry from other nodes is unverified input: anyone with the channel key
+  can send it under any node number. Out-of-range values are dropped.
+- `localStats` (own node only): the firmware's local counters, which it sends
+  to the connected client about every 15 minutes: packets sent, received,
+  received with errors, relayed, relay cancelled, dropped and duplicates,
+  nodes online and total, noise floor (dBm), channel and airtime use, uptime,
+  and `at`. Accepted only from the gateway's own radio. Counters restart at 0
+  when the radio reboots.
 - `role` / `hwModel`: lower-case enum names. Hardware newer than the bundled
   Meshtastic library shows as `model_<n>` (the Heltec V4 does with
   @meshtastic/core 2.6.7), an unknown role as `role_<n>`.
@@ -593,6 +606,7 @@ This plugin supports both via official transports; you are not limited to a sing
 | `groupTransmit`  | boolean  | `false`       | Channel transmit switch. `false` refuses every channel-addressed send in the send path. `true` lets the agent send on channels, within `sendRateLimit.groupMaxSends`. The broadcast address (`!ffffffff`, `^all`) is refused in every configuration. Separate from `groupPolicy`, which only decides inbound admission |
 | `groupLog` | object | `{ retentionHours: 72, maxBytes: 5242880, respectOkToMqtt: false, ownNodes: [] }` | Group log settings: `retentionHours` 1 to 8760, `maxBytes` 65536 to 104857600, `respectOkToMqtt: true` skips default-key channel texts whose sender did not set OK to MQTT, `ownNodes` are always logged |
 | `inboundTurnBudget` | object | on, follows the send limits: 10 per sender, 26 per account / 10 min on LongFast | Caps admitted agent turns. Default derived from `sessionSendRateLimit` (per sender) and the effective `sendRateLimit` (per account, follows `airtimeBudget`); `perSender`, `perAccount` and `windowMs` can only tighten it. Excess is dropped before routing with one log line per sender and window. Replays are not charged. |
+| `groupAlerts` | object | `{ enabled: false, keywords: [], maxPerHour: 6 }` | Keyword alerts: logged group texts that contain a keyword (whole word, any case, text only) are appended to `state/meshtastic-group-alerts.jsonl` for an owner automation. Up to 50 keywords of 2 to 64 characters, optional `channels` (0 to 7), `maxPerHour` 1 to 60. Nothing on air, no agent turn. See [GROUP-LOG.md](GROUP-LOG.md) |
 | `sensorAlerts` | object | `{ enabled: false, allowFrom: [], minIntervalMs: 300000 }` | Detection-sensor packets from the listed node ids become a note in the main agent session (no agent turn, nothing on air). No wildcard; one note per node per `minIntervalMs` (min 10000). Packets are unverified. See README "Sensor alerts". |
 | `groupAllowFrom` | array    | `[]`          | Allowed broadcast senders (empty + allowlist = nobody admitted, fail-closed) |
 | `groups`         | object   | `{}`          | Per-channel policy (`channel:0`, etc.) |
