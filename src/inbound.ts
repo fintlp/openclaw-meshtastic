@@ -654,7 +654,7 @@ export async function handleMeshtasticInbound(params: {
     if (!budgetDecision.allowed) {
       if (budgetDecision.log) {
         runtime.log?.(
-          `meshtastic: drop inbound turn (${budgetDecision.scope} budget) account=${account.accountId} sender ${message.senderId} retryAfterMs=${budgetDecision.retryAfterMs} (further drops for this sender are not logged in this window)`,
+          `meshtastic: drop inbound turn (${budgetDecision.scope} budget) account=${account.accountId} sender ${message.senderId} retryAfterMs=${budgetDecision.retryAfterMs} (${budgetDecision.scope === "account" ? "further account budget drops are not logged in this window" : "further drops for this sender are not logged in this window"})`,
         );
       }
       return;
