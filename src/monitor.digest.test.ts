@@ -284,6 +284,26 @@ describe("Meshtastic keyword alerts (groupAlerts)", () => {
     expect(existsSync(feed)).toBe(false);
   });
 
+  it("logs a stored message handed over on connect but writes no alert for it", async () => {
+    resolveAccountMock.mockReturnValue(account({ groupAlerts: { enabled: true, keywords: ["repeater"] } }));
+    const params = await runOnce({
+      id: 94,
+      type: "broadcast",
+      data: "repeater down",
+      rxTime: new Date(Date.now() - 2 * 3_600_000),
+    });
+    await params.onAdmittedGroup!(params.message);
+    expect(readGroupLogEntries()).toHaveLength(1);
+    expect(existsSync(feed)).toBe(false);
+  });
+
+  it("alerts when the radio had no clock (rxTime 0 counts as now)", async () => {
+    resolveAccountMock.mockReturnValue(account({ groupAlerts: { enabled: true, keywords: ["repeater"] } }));
+    const params = await runOnce({ id: 95, type: "broadcast", data: "repeater down", rxTime: new Date(0) });
+    await params.onAdmittedGroup!(params.message);
+    expect(readFileSync(feed, "utf8").trim().split("\n")).toHaveLength(1);
+  });
+
   it("an alert write failure is contained and the log entry stays", async () => {
     resolveAccountMock.mockReturnValue(account({ groupAlerts: { enabled: true, keywords: ["repeater"] } }));
     setGroupAlertFeedPathForTests(mkdtempSync(join(tmpdir(), "meshtastic-alerts-blocked-")));

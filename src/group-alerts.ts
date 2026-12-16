@@ -21,6 +21,10 @@ import { pluginStateDir } from "./state-dir.js";
 const GROUP_ALERT_BASENAME = "meshtastic-group-alerts";
 
 export const DEFAULT_GROUP_ALERT_MAX_PER_HOUR = 6;
+/** Texts the radio received longer ago than this (stored messages handed over on connect) are logged but never alerted. */
+export const GROUP_ALERT_MAX_AGE_MS = 10 * 60_000;
+/** A radio receive time before 2020 means the radio had no clock: treat it as now. */
+export const GROUP_ALERT_MIN_VALID_TIME_MS = Date.UTC(2020, 0, 1);
 /** The feed is a hand-off queue, not an archive: start a new file past this size. */
 export const GROUP_ALERT_FEED_MAX_BYTES = 256 * 1024;
 const DUPLICATE_WINDOW_MS = 10 * 60_000;
