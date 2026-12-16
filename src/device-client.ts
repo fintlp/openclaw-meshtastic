@@ -307,6 +307,7 @@ export async function connectMeshtasticDevice(params: {
     }
   });
 
+  let uptimeLogged = false;
   // The node's own airtime measurements. With a client connected the firmware
   // sends its own device metrics to the client about once a minute
   // (DeviceTelemetryModule, phone-only), plus LocalStats every 15 minutes.
@@ -321,7 +322,17 @@ export async function connectMeshtasticDevice(params: {
         if (variant?.case !== "deviceMetrics" && variant?.case !== "localStats") {
           return;
         }
-        const value = variant.value as { airUtilTx?: number; channelUtilization?: number } | undefined;
+        const value = variant.value as
+          | { airUtilTx?: number; channelUtilization?: number; uptimeSeconds?: number }
+          | undefined;
+        // One line per connection with the radio's uptime, so a log shows
+        // whether the radio rebooted while the link was down.
+        if (!uptimeLogged && typeof value?.uptimeSeconds === "number" && value.uptimeSeconds > 0) {
+          uptimeLogged = true;
+          console.log(
+            `[${params.accountId}] meshtastic: gateway radio uptime ${Math.round(value.uptimeSeconds)} s`,
+          );
+        }
         setNodeAirtime(params.accountId, {
           at: Date.now(),
           txPercent: value?.airUtilTx,

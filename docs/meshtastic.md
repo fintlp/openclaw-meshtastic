@@ -632,6 +632,7 @@ This plugin supports both via official transports; you are not limited to a sing
 | `responsePrefix` | string   | - | Prefix for outbound messages           |
 | `mediaMaxMb`     | number   | - | Max media size in MB                   |
 | `logInboundMessageContent` | boolean | `false` | `true` adds up to 80 characters of message text to inbound log lines. Off: metadata only |
+| `linkWatchdogSeconds` | integer | `300` | Rebuilds the connection when no data at all comes from the radio for this many seconds while the socket stays open. The radio answers the local 30 s heartbeat, so a healthy link never stays silent that long. Nothing is sent on air. `0` turns it off, otherwise 60 to 3600 |
 | `durability`     | object   | on            | Inbound at-least-once delivery across restarts: `enabled` (true), `retentionDays` (30, 1 to 365), `maxEvents` (50000), `pruneBatch` (1000), `maxReplayAgeMs` (3600000; older pending messages are dead-lettered, not replayed), `maxDispatchAttempts` (3, 1 to 10), `leaseMs` (300000), `dbPath` (default `state/meshtastic-durability-<accountId>.sqlite`). See README "Inbound durability" |
 | `name`           | string   | - | Display name of the account            |
 | `accounts`       | object   | - | Multi-account configuration            |

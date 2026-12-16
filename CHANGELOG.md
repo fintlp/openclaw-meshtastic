@@ -10,6 +10,13 @@ are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
 Fixed
 
+- A connection that stays open while the radio sends nothing is now noticed. Once it was seen for 32 minutes with no error: the library's 30 s heartbeat writes kept the socket's idle timeout from firing, so only the host's 30 minute stale-socket check caught it. A link watchdog now ends the connection when no data at all has come from the radio for 300 seconds, and the host reconnects. The radio answers the local heartbeat, which never goes on air, so a healthy link is never that quiet. New setting `linkWatchdogSeconds` (default 300, 0 = off, 60 to 3600).
+- Heartbeat replies now count as transport activity for the host's health check, at most once every 30 s. Before, only mesh packets did, so on a very quiet mesh the host could restart a healthy link every 30 minutes.
+
+Added
+
+- One log line per connect with the gateway radio's uptime, so a log shows whether the radio rebooted while the link was down.
+
 - Inbound turn budget: when the account cap was reached, every refused message remembered its sender id for the log throttle and never let it go, so a flood of messages with made-up sender ids grew the gateway's memory until a restart, and each new id wrote a log line. Account-cap drops are now logged once per account and window and keep no per-sender state; only admitted senders are tracked (at most 1,000 per account, as before). Present since 2026.12.4. Found by the ClawHub security scan of openclaw-meshtastic 2026.12.7.
 
 ## 2026.12.7 - 2026-12-16
