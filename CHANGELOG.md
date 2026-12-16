@@ -17,6 +17,7 @@ Added
 
 Fixed
 
+- Owner commands (/meshtastic_log_clear, /meshtastic_approve and /meshtastic_deny) now work from the Control UI, the terminal UI and the CLI. They are registered with the operator.admin scope, so OpenClaw checks the owner itself: a Gateway client needs the admin scope, a chat sender must be a configured command owner (commands.ownerAllowFrom). Mesh channels stay refused in every case. Before, the plugin never saw the owner flag for these clients and refused the owner without a hint. Security-relevant: reviewed as an owner-check change.
 - A gateway stop or config reload during the first minute after a Meshtastic connect no longer hangs. The library's configure request is never acknowledged by the radio and only ended after a 60 second timeout, and a stop in that window was not noticed (up to about a minute, once over five minutes with a forced kill). The plugin now finishes the connect when the radio reports its configuration complete, and a stop during the connect releases the radio at once. Also affects 2026.12.6 and earlier.
 - Keyword alerts skip stored messages the radio hands over on connect (received more than 10 minutes ago by the radio's clock). They are still written to the group log. Before, they could use up the hourly alert cap at every connect.
 - The alert script in the monitor recipe also strips the line and paragraph separators (U+2028, U+2029) and other invisible marks, so a channel text cannot fake a second line in an alert.

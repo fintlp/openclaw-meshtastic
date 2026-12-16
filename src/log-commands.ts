@@ -1,6 +1,6 @@
 import { removeGroupAlertFeeds } from "./group-alerts.js";
 import { clearGroupLogFile, describeGroupLogFile, listGroupLogPaths } from "./group-log.js";
-import { isWeakDmApprover, weakDmRefusal } from "./weak-dm-commands.js";
+import { isWeakDmApprover, OWNER_COMMAND_SCOPE, weakDmRefusal } from "./weak-dm-commands.js";
 
 /**
  * Owner command to clear the group log after reading a summary (#133):
@@ -22,6 +22,7 @@ type CommandApi = {
     description: string;
     acceptsArgs?: boolean;
     requireAuth?: boolean;
+    requiredScopes?: Array<typeof OWNER_COMMAND_SCOPE>;
     handler: (ctx: CommandContext) => CommandResult | Promise<CommandResult>;
   }) => void;
 };
@@ -121,6 +122,7 @@ export function registerLogCommands(api: CommandApi): void {
     description: "Owner only: show or delete stored Meshtastic group log messages (until <time> | all)",
     acceptsArgs: true,
     requireAuth: true,
+    requiredScopes: [OWNER_COMMAND_SCOPE],
     handler: handleLogClear,
   });
 }
