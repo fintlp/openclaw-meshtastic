@@ -6,7 +6,9 @@ This fork (`fintlp/openclaw-meshtastic`) is the maintained line; upstream
 (`skrashevich/openclaw-meshtastic`) has been dormant since May 2026. Fixes
 are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
-## Unreleased
+## 2026.12.7 - 2026-12-16
+
+Feature release: channel monitor (keyword alerts and periodic summaries to the owner's own chat), owner command to clear the group log, read-only station statistics, a faster and stoppable connect, and owner commands from the Control UI. Security-relevant: owner-check change for plugin commands. The minimum OpenClaw version stays 2026.10.5.
 
 Added
 
