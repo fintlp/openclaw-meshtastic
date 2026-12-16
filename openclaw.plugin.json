@@ -1344,5 +1344,14 @@
       }
     }
   },
-  "name": "Meshtastic"
+  "name": "Meshtastic",
+  "dashboard": {
+    "dataBindings": [
+      {
+        "id": "dashboard.snapshot",
+        "method": "meshtastic.dashboard.snapshot",
+        "description": "Read-only Meshtastic station overview: own radio, stations heard, airtime, and group-log activity per hour. No positions, keys or message text."
+      }
+    ]
+  }
 }
