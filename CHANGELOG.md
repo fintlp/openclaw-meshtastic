@@ -6,9 +6,11 @@ This fork (`fintlp/openclaw-meshtastic`) is the maintained line; upstream
 (`skrashevich/openclaw-meshtastic`) has been dormant since May 2026. Fixes
 are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
-## Unreleased
+## 2026.12.8 - 2026-12-16
 
-Fixed
+Security fix release on top of 2026.12.7 (channel monitor, station statistics, owner commands from the Control UI; see below): an inbound flood with made-up sender ids can no longer grow the gateway's memory while the account turn budget is used up. No change to defaults or limits. The minimum OpenClaw version stays 2026.10.5.
+
+Security
 
 - Inbound turn budget: when the account cap was reached, every refused message remembered its sender id for the log throttle and never let it go, so a flood of messages with made-up sender ids grew the gateway's memory until a restart, and each new id wrote a log line. Account-cap drops are now logged once per account and window and keep no per-sender state; only admitted senders are tracked (at most 1,000 per account, as before). Present since 2026.12.4. Found by the ClawHub security scan of openclaw-meshtastic 2026.12.7.
 
