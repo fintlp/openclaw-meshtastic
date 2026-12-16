@@ -6,9 +6,11 @@ This fork (`fintlp/openclaw-meshtastic`) is the maintained line; upstream
 (`skrashevich/openclaw-meshtastic`) has been dormant since May 2026. Fixes
 are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
-## Unreleased
+## 2026.12.8 - 2026-12-16
 
-Fixed
+Security fix release on top of 2026.12.7 (channel monitor, station statistics, owner commands from the Control UI; see below): an inbound flood with made-up sender ids can no longer grow the gateway's memory while the account turn budget is used up. No change to defaults or limits. The minimum OpenClaw version stays 2026.10.5.
+
+Security
 
 - A connection that stays open while the radio sends nothing is now noticed. Once it was seen for 32 minutes with no error: the library's 30 s heartbeat writes kept the socket's idle timeout from firing, so only the host's 30 minute stale-socket check caught it. A link watchdog now ends the connection when no data at all has come from the radio for 300 seconds, and the host reconnects. The radio answers the local heartbeat, which never goes on air, so a healthy link is never that quiet. New setting `linkWatchdogSeconds` (default 300, 0 = off, 60 to 3600).
 - Heartbeat replies now count as transport activity for the host's health check, at most once every 30 s. Before, only mesh packets did, so on a very quiet mesh the host could restart a healthy link every 30 minutes.
