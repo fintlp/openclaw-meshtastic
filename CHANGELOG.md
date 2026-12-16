@@ -6,6 +6,19 @@ This fork (`fintlp/openclaw-meshtastic`) is the maintained line; upstream
 (`skrashevich/openclaw-meshtastic`) has been dormant since May 2026. Fixes
 are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
+## Unreleased
+
+Fixes from a stress test with simulated nodes (thousands of senders, long runtimes). No memory leak was found in the monitor, the diagnostics or the station statistics.
+
+Security
+
+- The list of senders whose key conflicts with the stored one is now limited to 20,000 per account, so a flood of made-up senders cannot grow it without end. It fails closed: past the limit no sender on that account is shown as signed until the Gateway restarts, and one log line says so. The signed label is information only and grants no access.
+
+Fixed
+
+- Group log (port of the openclaw-meshcore fix): once the log had reached groupLog.maxBytes, every further message rewrote the whole file (about 20 ms of blocked gateway and 5 MB of disk writes per message at the default size). An over-size log is now cut back to 90% of maxBytes, so a rewrite is rare.
+- A full key store logged one line for every evicted key. Now one line every 10 minutes is logged, with the number of further evictions.
+
 ## 2026.12.8 - 2026-12-16
 
 Security fix release on top of 2026.12.7 (channel monitor, station statistics, owner commands from the Control UI; see below): an inbound flood with made-up sender ids can no longer grow the gateway's memory while the account turn budget is used up. No change to defaults or limits. The minimum OpenClaw version stays 2026.10.5.

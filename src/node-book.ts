@@ -278,6 +278,30 @@ const NODE_DB_KEY_SOURCES: ReadonlySet<NodeKeySource> = new Set(["nodeinfo", "pk
  * for that sender is never shown as signed.
  */
 const signedSuspect = new Map<string, Set<number>>();
+/**
+ * Cap on the suspect set: senders with made-up node numbers must not grow it
+ * without limit. It fails closed. Once an account is over the cap, individual
+ * senders are no longer tracked and NO signature claim is shown as signed for
+ * that account until the Gateway restarts.
+ */
+export const SIGNED_SUSPECT_MAX = 20000;
+const signedSuspectOverflow = new Set<string>();
+
+function markSignedSuspect(accountId: string, num: number): void {
+  if (signedSuspectOverflow.has(accountId)) {
+    return;
+  }
+  const set = suspectSetFor(accountId);
+  set.add(num);
+  if (set.size > SIGNED_SUSPECT_MAX) {
+    signedSuspectOverflow.add(accountId);
+    signedSuspect.delete(accountId);
+    emitKeyEvent(
+      `[${accountId}] more than ${SIGNED_SUSPECT_MAX} senders with conflicting keys: signatures ` +
+        `are not shown as signed for any sender on this account until the Gateway restarts`,
+    );
+  }
+}
 
 function suspectSetFor(accountId: string): Set<number> {
   let set = signedSuspect.get(accountId);
@@ -919,6 +943,30 @@ export function setKeyEventSink(sink: ((line: string) => void) | null): void {
   keyEventSink = sink;
 }
 
+/**
+ * A full pin store evicts one pin per new sender. One log line each would let
+ * a flood of made-up senders fill the Gateway log, so after the first line in
+ * a window the rest are counted and reported with the next line.
+ */
+export const EVICTION_LOG_INTERVAL_MS = 10 * 60 * 1000;
+const evictionLog = new Map<string, { at: number; suppressed: number }>();
+
+function logPinEviction(accountId: string, num: number): void {
+  const now = Date.now();
+  const last = evictionLog.get(accountId);
+  if (last && now >= last.at && now - last.at < EVICTION_LOG_INTERVAL_MS) {
+    last.suppressed += 1;
+    return;
+  }
+  evictionLog.set(accountId, { at: now, suppressed: 0 });
+  emitKeyEvent(
+    `[${accountId}] pki pin store full — evicted pin for ${formatMeshtasticNodeId(num)} ` +
+      `(least recently seen); the same key re-verifies on return, a different key stays ` +
+      `unverified until an operator re-pin (pkiRepin)` +
+      (last?.suppressed ? `; ${last.suppressed} more evictions since the last line` : ""),
+  );
+}
+
 function evictPinIfNeeded(accountId: string, pins: Map<number, KeyPin>): boolean {
   if (pins.size < KEY_BOOK_MAX_PINS) {
     return true;
@@ -953,11 +1001,7 @@ function evictPinIfNeeded(accountId: string, pins: Map<number, KeyPin>): boolean
     candidate.publicKey,
     bytes ? meshtasticKeyFingerprint(bytes) : "unknown",
   );
-  emitKeyEvent(
-    `[${accountId}] pki pin store full — evicted pin for ${formatMeshtasticNodeId(candidate.num)} ` +
-      `(least recently seen); the same key re-verifies on return, a different key stays ` +
-      `unverified until an operator re-pin (pkiRepin)`,
-  );
+  logPinEviction(accountId, candidate.num);
   return true;
 }
 
@@ -975,10 +1019,10 @@ export function observeNodeKey(
   const observation = observeNodeKeyAgainstPin(accountId, num, publicKey, source);
   if (observation) {
     if (observation.status === "mismatch") {
-      suspectSetFor(accountId).add(num);
+      markSignedSuspect(accountId, num);
     } else if (source === "nodeinfo") {
       // A clean NodeInfo replay from the node database clears the suspicion.
-      suspectSetFor(accountId).delete(num);
+      signedSuspect.get(accountId)?.delete(num);
     }
     if (NODE_DB_KEY_SOURCES.has(source)) {
       rememberObservedKey(accountId, num, {
@@ -1229,6 +1273,12 @@ export function senderIdentityFromSignedClaim(
 ): MeshtasticSenderIdentity {
   if (!validNodeNum(num)) {
     return { grade: "psk-grade" };
+  }
+  if (signedSuspectOverflow.has(accountId)) {
+    return {
+      grade: "psk-grade",
+      detail: "signature not shown: too many senders with conflicting keys since the Gateway started",
+    };
   }
   if (signedSuspect.get(accountId)?.has(num)) {
     return {
@@ -1608,6 +1658,8 @@ export function resetNodeBookForTests(): void {
   lastMismatchTriple.clear();
   observedKeys.clear();
   signedSuspect.clear();
+  signedSuspectOverflow.clear();
+  evictionLog.clear();
   keyEventSink = null;
   keyTestPath = undefined;
   pending.clear();
