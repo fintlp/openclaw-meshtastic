@@ -24,6 +24,7 @@ Fixed
 
 Docs
 
+- README licence section lists the GPL-3.0 Meshtastic libraries the plugin uses at runtime and explains that they are installed as separate packages, not bundled. CONTRIBUTING: contributions are accepted under the MIT licence. CI now checks the licence of every runtime dependency (npm run licenses).
 - README: how to switch the operate skill back on when `openclaw doctor --fix` ran before the channel was configured.
 - The bundled operate skill explains which mesh questions it can answer from the radio's current node database (stations, last heard, SNR, hops, positions) and which need a record kept over time (the opt-in group log for channel messages; station history is not recorded). For trends it tells the agent to say what is missing and to offer a daily count snapshot only with the owner's explicit yes.
 

@@ -49,9 +49,10 @@ Restart the Gateway after installing or enabling plugins.
 
 ## GPL dependency note
 
-This plugin depends on `@meshtastic/core` and official transport packages, which are
-**GPL-3.0-only**. The plugin package isolates that dependency; review GPL obligations
-before redistribution.
+This plugin depends on `@meshtastic/core`, the official transport packages and
+`@meshtastic/protobufs`, which are **GPL-3.0**. They are installed as separate npm
+packages and not bundled into the plugin's build. See the README section "License" for
+the full list and what to check before redistribution.
 
 ## Privacy and logging
 

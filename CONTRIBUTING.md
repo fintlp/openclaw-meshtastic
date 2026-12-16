@@ -1,6 +1,6 @@
 # Contributing
 
-Issues and pull requests are welcome. Run `npm ci`, `npm run typecheck` and `npm test` on Node 24 before you open a pull request.
+Issues and pull requests are welcome. By opening a pull request you agree that your contribution is licensed under the MIT licence of this repository (see `LICENSE`). New runtime dependencies must use a permissive licence, or be added to the reviewed exceptions in `scripts/check-licenses.mjs` with a README note; `npm run licenses` checks this. Run `npm ci`, `npm run typecheck` and `npm test` on Node 24 before you open a pull request.
 
 ## Use placeholder data
 
