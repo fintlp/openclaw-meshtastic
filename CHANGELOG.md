@@ -11,6 +11,7 @@ are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 Added
 
 - Live station dashboard (read-only). New gateway method meshtastic.dashboard.snapshot (operator.read scope), declared as a dashboard data binding in openclaw.plugin.json, returns one bounded overview: own radio (battery, channel use, own TX, LocalStats), stations heard in 1 h and 24 h by role and hops with SNR range, the bot's airtime budget use, group messages per hour (from the group log, up to 168 h), per channel and the five most active senders, and the 50 most recently heard stations. No positions, keys or message text. The bundled operate skill ships a widget template (dashboard-widget.html) that the agent pins to a Control UI dashboard; it refreshes every 60 seconds without a model turn after the owner approves the feed. Nothing is transmitted and nothing new is configured. The minimum OpenClaw version stays 2026.10.5.
+- Dashboard report for chats and email. New gateway method meshtastic.dashboard.report (operator.write) writes the same overview as one static HTML file (inline charts, no scripts, no external resources, mode 0600) to the plugin's state folder, replacing the previous one, and returns its path. The operate skill sends it on request as a file or, where the browser tool is available, as a screenshot image. Only to the owner's own chats.
 
 ## 2026.12.8 - 2026-12-16
 
