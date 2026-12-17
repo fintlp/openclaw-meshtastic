@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { evaluateIdentityGate } from "./identity-gate.js";
 import {
   KEY_BOOK_MAX_PINS,
+  SIGNED_SUSPECT_MAX,
   clearNodeKeyPin,
   getKeyTombstone,
   markNodeKeyManuallyVerified,
@@ -14,6 +15,7 @@ import {
   revalidateSignedIdentity,
   senderIdentityFromSignedClaim,
   setKeyBookPathForTests,
+  setKeyEventSink,
   setNodeBookPathForTests,
 } from "./node-book.js";
 import type { CoreConfig, MeshtasticSenderIdentity } from "./types.js";
@@ -93,6 +95,29 @@ describe("senderIdentityFromSignedClaim (#90)", () => {
     const id = senderIdentityFromSignedClaim("default", NUM);
     expect(id.grade).toBe("psk-grade");
     expect(id.keyFp).not.toBeDefined();
+  });
+
+  it("a flood of conflicting senders fails closed: no sender is shown as signed", () => {
+    observeNodeKey("default", NUM, KEY_A, "nodeinfo");
+    const stored = senderIdentityFromSignedClaim("default", NUM);
+    expect(stored.grade).toBe("signed");
+    expect(revalidateSignedIdentity("default", NUM, stored)).toEqual(stored);
+    const lines: string[] = [];
+    setKeyEventSink((line) => lines.push(line));
+    for (let i = 0; i <= SIGNED_SUSPECT_MAX; i++) {
+      observeNodeKey("default", 0x30000000 + i, KEY_A, "user-packet");
+      observeNodeKey("default", 0x30000000 + i, KEY_B, "user-packet");
+    }
+    expect(senderIdentityFromSignedClaim("default", NUM).grade).toBe("psk-grade");
+    expect(lines.filter((l) => l.includes("not shown as signed for any sender"))).toHaveLength(1);
+    // Stored signed annotations are not shown as signed on replay either.
+    expect(revalidateSignedIdentity("default", NUM, stored).grade).toBe("psk-grade");
+    // A clean node database replay does not lift it: the individual marks are gone.
+    observeNodeKey("default", NUM, KEY_A, "nodeinfo");
+    expect(senderIdentityFromSignedClaim("default", NUM).grade).toBe("psk-grade");
+    // Other accounts are not affected.
+    observeNodeKey("other", NUM, KEY_A, "nodeinfo");
+    expect(senderIdentityFromSignedClaim("other", NUM).grade).toBe("signed");
   });
 
   it("review fix: a mismatch from a mesh advert blocks signed until the next clean node DB replay", () => {
