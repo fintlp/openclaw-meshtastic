@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  EVICTION_LOG_INTERVAL_MS,
   KEY_BOOK_MAX_PINS,
   NODE_BOOK_MAX_NODES,
   buildNodeBook,
@@ -342,6 +343,21 @@ describe("pin store bound", () => {
     expect(obs?.status).toBe("pinned");
     expect(getNodeKeyPin(ACCT, 0x02000000)?.publicKey).toBe(Buffer.from(evictVictimBytes).toString("base64"));
     expect(sink).toHaveBeenCalledWith(expect.stringContaining("evicted pin for"));
+
+    // A flood of new senders gets one line per window, with the count of the rest.
+    const evictionLines = () => sink.mock.calls.filter(([l]) => String(l).includes("evicted pin for"));
+    for (let i = 1; i <= 100; i++) {
+      const bytes = key(0xf1);
+      bytes[0] = i;
+      observeNodeKey(ACCT, 0x02000000 + i, Buffer.from(bytes).toString("base64"), "nodeinfo");
+    }
+    expect(evictionLines()).toHaveLength(1);
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now + EVICTION_LOG_INTERVAL_MS);
+    observeNodeKey(ACCT, 0x03000000, Buffer.from(key(0xf2)).toString("base64"), "nodeinfo");
+    clock.mockRestore();
+    expect(evictionLines()).toHaveLength(2);
+    expect(String(evictionLines()[1]?.[0])).toContain("; 100 more evictions since the last line");
   }, 20000);
 });
 
