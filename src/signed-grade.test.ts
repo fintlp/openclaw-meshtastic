@@ -99,7 +99,9 @@ describe("senderIdentityFromSignedClaim (#90)", () => {
 
   it("a flood of conflicting senders fails closed: no sender is shown as signed", () => {
     observeNodeKey("default", NUM, KEY_A, "nodeinfo");
-    expect(senderIdentityFromSignedClaim("default", NUM).grade).toBe("signed");
+    const stored = senderIdentityFromSignedClaim("default", NUM);
+    expect(stored.grade).toBe("signed");
+    expect(revalidateSignedIdentity("default", NUM, stored)).toEqual(stored);
     const lines: string[] = [];
     setKeyEventSink((line) => lines.push(line));
     for (let i = 0; i <= SIGNED_SUSPECT_MAX; i++) {
@@ -108,6 +110,8 @@ describe("senderIdentityFromSignedClaim (#90)", () => {
     }
     expect(senderIdentityFromSignedClaim("default", NUM).grade).toBe("psk-grade");
     expect(lines.filter((l) => l.includes("not shown as signed for any sender"))).toHaveLength(1);
+    // Stored signed annotations are not shown as signed on replay either.
+    expect(revalidateSignedIdentity("default", NUM, stored).grade).toBe("psk-grade");
     // A clean node database replay does not lift it: the individual marks are gone.
     observeNodeKey("default", NUM, KEY_A, "nodeinfo");
     expect(senderIdentityFromSignedClaim("default", NUM).grade).toBe("psk-grade");

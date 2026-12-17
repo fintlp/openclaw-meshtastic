@@ -1357,6 +1357,13 @@ export function revalidateSignedIdentity(
   if (identity.grade !== "signed") {
     return identity;
   }
+  if (signedSuspectOverflow.has(accountId)) {
+    return {
+      grade: "psk-grade",
+      ...(identity.keyFp ? { keyFp: identity.keyFp } : {}),
+      detail: "too many senders with conflicting keys on this account",
+    };
+  }
   const pin = validNodeNum(num) ? pinsFor(accountId).get(num) : undefined;
   const pinBytes = pin ? base64ToKeyBytes(pin.publicKey) : null;
   const pinDigest = pinBytes ? createHash("sha256").update(pinBytes).digest("hex") : undefined;

@@ -12,7 +12,7 @@ Fixes from a stress test with simulated nodes (thousands of senders, long runtim
 
 Security
 
-- The list of senders whose key conflicts with the stored one is now limited to 20,000 per account, so a flood of made-up senders cannot grow it without end. It fails closed: past the limit no sender on that account is shown as signed until the Gateway restarts, and one log line says so. The signed label is information only and grants no access.
+- The list of senders whose key conflicts with the stored one is now limited to 20,000 per account, so a flood of made-up senders cannot grow it without end. It fails closed: past the limit no sender on that account is shown as signed, stored messages included, until the Gateway restarts, and one log line says so. The signed label is information only and grants no access.
 
 Fixed
 
