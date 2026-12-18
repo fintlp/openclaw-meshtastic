@@ -193,6 +193,7 @@ const MeshtasticAccountSchemaBase = z
       .strict()
       .optional(),
     logInboundMessageContent: z.boolean().optional(),
+    linkWatchdogSeconds: z.union([z.literal(0), z.number().int().min(60).max(3_600)]).optional(),
     dmIdentity: z.enum(["known-keys", "strict", "off"]).optional(),
     commandIdentity: z.enum(["verified", "policy"]).optional(),
     pairingIdentity: z.enum(["verified", "any"]).optional(),

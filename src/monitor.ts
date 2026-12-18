@@ -68,6 +68,7 @@ import { installUnknownVariantGuard } from "./unknown-variant-guard.js";
 import { formatMeshtasticEndpoint } from "./transport.js";
 import type { RuntimeEnv } from "./runtime-api.js";
 import { getMeshtasticRuntime } from "./runtime.js";
+import { resolveLinkWatchdogMs, startLinkWatchdog } from "./link-watchdog.js";
 import { TapbackMarks, isReactionEmoji, tapbackFromDecoded } from "./tapback.js";
 import {
   clearChannelInfo,
@@ -1057,6 +1058,58 @@ export function monitorMeshtasticProvider(
       runtime.log?.(`[${account.accountId}] stop requested during connect; releasing the radio`);
       doCleanup();
       return { stop: () => {} };
+    }
+
+    // Link watchdog: a connection can stay open while the radio sends nothing
+    // (seen once for 32 min, no socket error). Any frame from the radio counts,
+    // including the queue-status reply to the library's 30 s heartbeat, which
+    // never goes on air. Started only after configure() so it never races the
+    // connect phase; stopped by doCleanup() through the unsubscribers list.
+    const linkWatchdogMs = resolveLinkWatchdogMs(account.config.linkWatchdogSeconds);
+    const linkWatchdog = startLinkWatchdog({
+      timeoutMs: linkWatchdogMs,
+      onActivity: (at) => {
+        opts.statusSink?.({ lastTransportActivityAt: at });
+      },
+      onSilent: (silentMs) => {
+        if (settled || opts.abortSignal?.aborted) {
+          return;
+        }
+        const seconds = Math.round(silentMs / 1_000);
+        // Cleanup and the reconnect first: a throwing log or status sink must
+        // never leave the dead link in place.
+        doCleanup();
+        rejectLifecycle?.(new Error(`Meshtastic link silent for ${seconds} s`));
+        try {
+          console.log(
+            `[${account.accountId}] meshtastic: no data from the radio for ${seconds} s although the connection is open; reconnecting (linkWatchdogSeconds ${linkWatchdogMs / 1_000})`,
+          );
+          opts.statusSink?.({
+            connected: false,
+            lastError: `link silent for ${seconds} s`,
+            lastEventAt: Date.now(),
+          });
+        } catch {
+          // status reporting is best effort
+        }
+      },
+    });
+    unsubscribers.push(linkWatchdog.stop);
+    const fromRadioEvent = (handle.device.events as unknown as Record<string, unknown>).onFromRadio as
+      | { subscribe?: (fn: (frame: unknown) => void) => unknown }
+      | undefined;
+    const unsubscribeFromRadio = fromRadioEvent?.subscribe?.(() => {
+      linkWatchdog.touch();
+    });
+    if (typeof unsubscribeFromRadio === "function") {
+      unsubscribers.push(unsubscribeFromRadio as () => void);
+    } else if (fromRadioEvent?.subscribe === undefined && linkWatchdogMs > 0) {
+      // Without the frame event nothing would feed the watchdog and a healthy
+      // link would reconnect every timeout. Switch it off and say so once.
+      linkWatchdog.stop();
+      console.log(
+        `[${account.accountId}] meshtastic: link watchdog off: the radio library has no frame event to watch`,
+      );
     }
 
     // Operator manual-verification marks (issue #7), applied AFTER the
