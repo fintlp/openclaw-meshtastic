@@ -234,6 +234,11 @@ export function monitorMeshtasticProvider(
   const logMessageContent = account.config.logInboundMessageContent === true;
 
   // --- Start the async work and return a promise that settles on disconnect / abort ---
+  // Set once the connection exists. A throw anywhere later in startup (after
+  // the link watchdog and the listeners are live) must release them and the
+  // node's client slot, or an orphaned watchdog could later end the next,
+  // healthy connection.
+  let cleanupOnStartupError: (() => void) | null = null;
   return (async () => {
     const handle = await connectMeshtasticDevice({
       accountId: account.accountId,
@@ -1003,8 +1008,9 @@ export function monitorMeshtasticProvider(
       }
       // Persist the node book now instead of losing up to one throttle window.
       flushNodeBookWrites();
-      void disconnectMeshtasticDevice(account.accountId);
+      void disconnectMeshtasticDevice(account.accountId, handle);
     };
+    cleanupOnStartupError = doCleanup;
 
     unsubscribers.push(
       handle.device.events.onDeviceStatus.subscribe((status: unknown) => {
@@ -1291,5 +1297,8 @@ export function monitorMeshtasticProvider(
         reject(new Error("Meshtastic device disconnected during startup"));
       }
     });
-  })();
+  })().catch((error: unknown) => {
+    cleanupOnStartupError?.();
+    throw error;
+  });
 }

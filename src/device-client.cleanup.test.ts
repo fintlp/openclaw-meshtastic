@@ -84,6 +84,18 @@ describe("connectMeshtasticDevice cleanup", () => {
     expect(getMeshtasticDevice(params.accountId)).toBe(handle);
   });
 
+  it("a cleanup of an older connection leaves the current one alone", async () => {
+    const current = await connectMeshtasticDevice(params);
+    const older = { ...current } as typeof current;
+    const before = state.disconnects;
+    await disconnectMeshtasticDevice(params.accountId, older);
+    expect(getMeshtasticDevice(params.accountId)).toBe(current);
+    expect(state.disconnects).toBe(before);
+    await disconnectMeshtasticDevice(params.accountId, current);
+    expect(getMeshtasticDevice(params.accountId)).toBeUndefined();
+    expect(state.disconnects).toBe(before + 1);
+  });
+
   it("clears the disconnect timeout timer when disconnect resolves", async () => {
     await connectMeshtasticDevice({ ...params, autoConfigure: false });
     vi.useFakeTimers();

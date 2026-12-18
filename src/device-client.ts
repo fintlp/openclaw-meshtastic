@@ -387,9 +387,17 @@ export function forceCloseTransport(device: MeshDevice): void {
   }
 }
 
-export async function disconnectMeshtasticDevice(accountId: string): Promise<void> {
+/**
+ * Ends the account's connection. With `expected`, only when that handle is
+ * still the account's current one: a late cleanup of an older connection must
+ * never end a newer, healthy one.
+ */
+export async function disconnectMeshtasticDevice(
+  accountId: string,
+  expected?: MeshtasticDeviceHandle,
+): Promise<void> {
   const handle = devices.get(accountId);
-  if (!handle) {
+  if (!handle || (expected !== undefined && handle !== expected)) {
     return;
   }
   // Remove from map immediately so reconnect attempts don't deadlock on

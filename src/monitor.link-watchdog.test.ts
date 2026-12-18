@@ -169,7 +169,7 @@ describe("monitorMeshtasticProvider link watchdog", () => {
     expect(await stateOf(monitorPromise)).toBe("pending");
     vi.advanceTimersByTime(30_000);
     expect(await stateOf(monitorPromise)).toMatch(/^rejected:Meshtastic link silent for 300 s/);
-    expect(disconnectMeshtasticDeviceMock).toHaveBeenCalledWith("default");
+    expect(disconnectMeshtasticDeviceMock).toHaveBeenCalledWith("default", expect.anything());
     expect(logSpy.mock.calls.some((c) => String(c[0]).includes("no data from the radio for 300 s"))).toBe(true);
   });
 
@@ -234,7 +234,33 @@ describe("monitorMeshtasticProvider link watchdog", () => {
     });
     vi.advanceTimersByTime(300_000);
     expect(await stateOf(monitorPromise)).toMatch(/^rejected:Meshtastic link silent for 300 s/);
-    expect(disconnectMeshtasticDeviceMock).toHaveBeenCalledWith("default");
+    expect(disconnectMeshtasticDeviceMock).toHaveBeenCalledWith("default", expect.anything());
+  });
+
+  it("a throw later in startup releases the watchdog and only its own connection", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const { handle } = createHandle();
+    connectMeshtasticDeviceMock.mockResolvedValue(handle);
+    const brokenStore = {
+      sweepStale: () => {
+        throw new Error("SQLITE_BUSY");
+      },
+    } as never;
+    const monitorPromise = monitorMeshtasticProvider({
+      config: { channels: { meshtastic: { host: "192.0.2.10" } } } as CoreConfig,
+      runtime: { log: vi.fn(), error: vi.fn() } as never,
+      abortSignal: new AbortController().signal,
+      durability: brokenStore,
+    });
+    monitorPromise.catch(() => undefined);
+    await vi.waitFor(async () => {
+      expect(await stateOf(monitorPromise)).toBe("rejected:SQLITE_BUSY");
+    });
+    expect(disconnectMeshtasticDeviceMock).toHaveBeenCalledTimes(1);
+    expect(disconnectMeshtasticDeviceMock).toHaveBeenCalledWith("default", handle);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(3_600_000);
+    expect(disconnectMeshtasticDeviceMock).toHaveBeenCalledTimes(1);
   });
 
   it("does not run while configure() is still pending", async () => {
