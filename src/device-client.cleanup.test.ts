@@ -1,12 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const { state } = vi.hoisted(() => ({
-  state: { configureError: null as Error | null, disconnects: 0, disconnectNever: false },
+  state: {
+    configureError: null as Error | null,
+    disconnects: 0,
+    disconnectNever: false,
+    socketDestroys: 0,
+    transportDisconnects: 0,
+  },
 }));
 
 vi.mock("@meshtastic/core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@meshtastic/core")>();
   class FakeMeshDevice {
+    constructor(public transport: unknown) {}
     events = {
       onDeviceStatus: { subscribe: () => () => undefined },
       onMyNodeInfo: { subscribe: () => () => undefined },
@@ -24,7 +31,18 @@ vi.mock("@meshtastic/core", async (importOriginal) => {
 });
 
 vi.mock("@meshtastic/transport-node", () => ({
-  TransportNode: { create: vi.fn(async () => ({})) },
+  TransportNode: {
+    create: vi.fn(async () => ({
+      socket: {
+        destroy: () => {
+          state.socketDestroys += 1;
+        },
+      },
+      disconnect: async () => {
+        state.transportDisconnects += 1;
+      },
+    })),
+  },
 }));
 
 import {
@@ -48,6 +66,8 @@ describe("connectMeshtasticDevice cleanup", () => {
     state.configureError = null;
     state.disconnectNever = false;
     state.disconnects = 0;
+    state.socketDestroys = 0;
+    state.transportDisconnects = 0;
     vi.useRealTimers();
     await disconnectMeshtasticDevice(params.accountId);
   });
@@ -80,5 +100,23 @@ describe("connectMeshtasticDevice cleanup", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     await expect(done).resolves.toBeUndefined();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("destroys the socket when disconnect() hangs, so no stale connection stays open", async () => {
+    await connectMeshtasticDevice({ ...params, autoConfigure: false });
+    state.disconnectNever = true;
+    vi.useFakeTimers();
+    const done = disconnectMeshtasticDevice(params.accountId);
+    expect(state.socketDestroys).toBe(0);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await done;
+    expect(state.socketDestroys).toBe(1);
+    expect(state.transportDisconnects).toBe(1);
+  });
+
+  it("does not touch the socket when disconnect() finishes in time", async () => {
+    await connectMeshtasticDevice({ ...params, autoConfigure: false });
+    await disconnectMeshtasticDevice(params.accountId);
+    expect(state.socketDestroys).toBe(0);
   });
 });

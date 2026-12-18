@@ -364,6 +364,29 @@ export async function connectMeshtasticDevice(params: {
 
 const DISCONNECT_TIMEOUT_MS = 5_000;
 
+type ClosableTransport = {
+  socket?: { destroy?: () => void };
+  disconnect?: () => Promise<void>;
+};
+
+/** Best effort, never throws: destroy the TCP socket and end the transport. */
+export function forceCloseTransport(device: MeshDevice): void {
+  const transport = (device as unknown as { transport?: ClosableTransport }).transport;
+  if (!transport) {
+    return;
+  }
+  try {
+    transport.socket?.destroy?.();
+  } catch {
+    // Already gone.
+  }
+  try {
+    void transport.disconnect?.().catch(() => undefined);
+  } catch {
+    // Already gone.
+  }
+}
+
 export async function disconnectMeshtasticDevice(accountId: string): Promise<void> {
   const handle = devices.get(accountId);
   if (!handle) {
@@ -391,6 +414,11 @@ export async function disconnectMeshtasticDevice(accountId: string): Promise<voi
     if (!(error instanceof Error) || !error.message.includes("Invalid state")) {
       // Non-fatal: device already gone from map.
     }
+    // The library's disconnect() first waits for the outgoing stream to
+    // close, which can hang on a link that went silent; it then never gets
+    // to destroy the socket. Close the transport directly so no stale
+    // connection keeps the node's single client slot.
+    forceCloseTransport(handle.device);
   } finally {
     clearTimeout(timer);
   }
