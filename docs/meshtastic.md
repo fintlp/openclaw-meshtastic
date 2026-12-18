@@ -423,6 +423,12 @@ The plugin keeps a list of every node the radio knows and writes it to
 - Between connects, live traffic keeps it current: any packet from a node
   updates `lastHeard`, SNR and hop count; position and user packets update
   position and names.
+- Nodes not heard for `nodeBookExpiryDays` (default 30) are removed when the
+  file is next written. The gateway's own node and nodes whose last-heard time
+  is unknown (or comes from a radio without a clock) stay. Key pins live in
+  their own store and are not removed, so identity continuity is unchanged. A
+  removed node comes back with its next packet. The book also keeps at most
+  500 nodes; past that the least recently heard one makes room.
 
 Writes are throttled to one per minute and flushed when the channel stops.
 The list is capped at 500 nodes (least recently heard dropped first, never
@@ -598,6 +604,7 @@ This plugin supports both via official transports; you are not limited to a sing
 | `commandIdentity`  | string   | `"verified"`   | Command authority: `"verified"` only from a PKI-verified DM with continuity, `"policy"` restores 2026.10.35 |
 | `pairingIdentity`  | string   | `"verified"`   | Pairing challenges: `"verified"` only from a PKI-verified DM (forged senders get no reply/request); `"any"` legacy, replies still capped at 3 per 10 minutes per account |
 | `weakDmHold`       | string   | `"hold"`       | DMs that did not arrive PKI-encrypted: `"hold"` keeps them from the agent, tells the owner in the main session without the text, and releases one message only on `/meshtastic_approve <code>` from an owner on a non-mesh channel; `"off"` admits them as before |
+| `nodeBookExpiryDays` | number | `30` | Nodes not heard for this many days leave the node book (0 = never, max 3650). The gateway's own node and nodes with an unknown last-heard time are kept; key pins are kept |
 | `pkiMismatch`    | string   | `"drop"` | Key-mismatch admission: `"drop"` refuses, `"unverified"` admits marked (legacy; an anchored mismatch is dropped under `known-keys`/`strict` anyway) |
 | `pkiRepin`       | array    | `[]`          | Node ids whose stored key pins are cleared at channel start (rotation remediation; remove after re-pin) |
 | `pkiManuallyVerified` | array | `[]`        | `!id`: trusts the first pinned key (TOFU) + requires PKI continuity and the verified mark; `!id=<base64 32-byte key>`: the only true out-of-band binding, use it for high-value contacts; never evicted |

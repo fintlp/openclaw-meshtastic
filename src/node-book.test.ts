@@ -11,6 +11,11 @@ import {
   readNodeBook,
   recordMeshPacket,
   recordNodeInfo,
+  observeNodeKey,
+  getNodeKeyPin,
+  setKeyBookPathForTests,
+  setNodeBookExpiryDays,
+  expireNodeBook,
   recordPosition,
   recordTelemetry,
   recordUser,
@@ -193,6 +198,8 @@ describe("deduplication (#20)", () => {
 
   it("persists no duplicate node ids — one row per node in the written file", () => {
     setNodeBookPathForTests(join(dir, "meshtastic-nodes.json"));
+    // Fixed past timestamps: switch the age limit off for this test.
+    setNodeBookExpiryDays(ACCT, 0);
     recordNodeInfo(ACCT, { num: 1, user: { longName: "One" } });
     recordNodeInfo(ACCT, { num: 1, user: { longName: "One" } });
     recordNodeInfo(ACCT, { num: 2, user: { longName: "Two" } });
@@ -498,3 +505,48 @@ describe("station statistics (B-48)", () => {
     expect(node(9)?.deviceMetrics?.batteryLevel).toBe(77);
   });
 });
+
+describe("node book age limit (nodeBookExpiryDays)", () => {
+  const NOW_S = 1_800_000_000;
+  const DAY = 86_400;
+
+  afterEach(() => resetNodeBookForTests());
+
+  it("removes nodes not heard for 30 days by default, keeps self and unknown times", () => {
+    recordNodeInfo(ACCT, { num: 1, user: { longName: "Recent" }, lastHeard: NOW_S - 2 * DAY });
+    recordNodeInfo(ACCT, { num: 2, user: { longName: "Old" }, lastHeard: NOW_S - 31 * DAY });
+    recordNodeInfo(ACCT, { num: 3, user: { longName: "Unknown" } });
+    recordNodeInfo(ACCT, { num: 4, user: { longName: "Radio clock unset" }, lastHeard: 1_000 });
+    recordNodeInfo(ACCT, { num: 5, user: { longName: "Self" }, lastHeard: NOW_S - 400 * DAY });
+    setNodeBookSelf(ACCT, 5);
+    expect(expireNodeBook(ACCT, NOW_S)).toBe(1);
+    expect(buildNodeBook(ACCT).nodes.map((n) => n.num).sort()).toEqual([1, 3, 4, 5]);
+  });
+
+  it("honours a configured limit and 0 = never", () => {
+    recordNodeInfo(ACCT, { num: 1, lastHeard: NOW_S - 8 * DAY });
+    setNodeBookExpiryDays(ACCT, 0);
+    expect(expireNodeBook(ACCT, NOW_S)).toBe(0);
+    setNodeBookExpiryDays(ACCT, 7);
+    expect(expireNodeBook(ACCT, NOW_S)).toBe(1);
+    expect(buildNodeBook(ACCT).nodes).toHaveLength(0);
+  });
+
+  it("falls back to the default for invalid values", () => {
+    recordNodeInfo(ACCT, { num: 1, lastHeard: NOW_S - 31 * DAY });
+    setNodeBookExpiryDays(ACCT, -3);
+    expect(expireNodeBook(ACCT, NOW_S)).toBe(1);
+  });
+
+  it("keeps the key pin of an expired node", () => {
+    setKeyBookPathForTests(join(dir, "meshtastic-keys.json"));
+    const key = Buffer.alloc(32, 0x42).toString("base64");
+    recordNodeInfo(ACCT, { num: 9, lastHeard: NOW_S - 60 * DAY });
+    observeNodeKey(ACCT, 9, key, "nodeinfo");
+    expect(getNodeKeyPin(ACCT, 9)?.publicKey).toBe(key);
+    expect(expireNodeBook(ACCT, NOW_S)).toBe(1);
+    expect(buildNodeBook(ACCT).nodes).toHaveLength(0);
+    expect(getNodeKeyPin(ACCT, 9)?.publicKey).toBe(key);
+  });
+});
+

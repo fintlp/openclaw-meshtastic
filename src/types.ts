@@ -186,6 +186,8 @@ export type MeshtasticAccountConfig = {
    * that one message. "off": such DMs go to the agent as before.
    */
   weakDmHold?: "hold" | "off";
+  /** Nodes not heard for this many days leave the node book (default 30, 0 = never). Key pins are kept. */
+  nodeBookExpiryDays?: number;
   /**
    * Pairing challenge gate (issue #33, B1). "verified" (default): pairing
    * challenges are issued only to pki-verified DMs — forged channel-PSK
