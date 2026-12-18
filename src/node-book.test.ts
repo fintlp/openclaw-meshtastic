@@ -510,7 +510,15 @@ describe("node book age limit (nodeBookExpiryDays)", () => {
   const NOW_S = 1_800_000_000;
   const DAY = 86_400;
 
-  afterEach(() => resetNodeBookForTests());
+  // recordNodeInfo clamps lastHeard to the wall clock, so pin it to NOW_S.
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW_S * 1000);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    resetNodeBookForTests();
+  });
 
   it("removes nodes not heard for 30 days by default, keeps self and unknown times", () => {
     recordNodeInfo(ACCT, { num: 1, user: { longName: "Recent" }, lastHeard: NOW_S - 2 * DAY });
@@ -536,6 +544,12 @@ describe("node book age limit (nodeBookExpiryDays)", () => {
     recordNodeInfo(ACCT, { num: 1, lastHeard: NOW_S - 31 * DAY });
     setNodeBookExpiryDays(ACCT, -3);
     expect(expireNodeBook(ACCT, NOW_S)).toBe(1);
+  });
+
+  it("clamps a NodeInfo lastHeard from a future radio clock, so the entry still ages", () => {
+    recordNodeInfo(ACCT, { num: 7, lastHeard: NOW_S + 365 * DAY }, NOW_S);
+    expect(buildNodeBook(ACCT).nodes[0]?.lastHeard).toBe(NOW_S + 300);
+    expect(expireNodeBook(ACCT, NOW_S + 31 * DAY)).toBe(1);
   });
 
   it("keeps the key pin of an expired node", () => {

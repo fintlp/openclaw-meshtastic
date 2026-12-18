@@ -621,7 +621,7 @@ function markChanged(accountId: string): void {
 // ---------------------------------------------------------------------------
 
 /** FromRadio NodeInfo: the radio's node database, replayed on every connect. */
-export function recordNodeInfo(accountId: string, info: unknown): void {
+export function recordNodeInfo(accountId: string, info: unknown, nowSeconds?: number): void {
   if (!info || typeof info !== "object") return;
   const n = info as Record<string, unknown>;
   if (!validNodeNum(n.num)) return;
@@ -630,7 +630,13 @@ export function recordNodeInfo(accountId: string, info: unknown): void {
   applyUser(state, n.user);
   observeAdvertKey(accountId, n.num, n.user, "nodeinfo");
   applyPosition(state, n.position);
-  if (finite(n.lastHeard) && n.lastHeard > state.lastHeard) state.lastHeard = n.lastHeard;
+  if (finite(n.lastHeard)) {
+    // Same clamp as live packets: a radio clock far in the future must not pin
+    // the entry as "heard forever" and keep it out of the age limit.
+    const now = nowSeconds ?? Math.floor(Date.now() / 1000);
+    const heard = Math.min(n.lastHeard, now + 300);
+    if (heard > state.lastHeard) state.lastHeard = heard;
+  }
   if (finite(n.snr) && n.snr !== 0) state.snr = n.snr;
   if (finite(n.hopsAway)) state.hopsAway = n.hopsAway;
   if (typeof n.viaMqtt === "boolean") state.viaMqtt = n.viaMqtt;
