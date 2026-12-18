@@ -128,6 +128,6 @@ For users who log channel traffic (group log in digest mode), the plugin adds tw
 
 ## Maintenance & support
 
-Day-2 help: plugin 2026.12.2 and newer ship an owner-only `/meshtastic-operate` command for status, pairing, updates and troubleshooting (on Telegram it shows as `/meshtastic_operate`). It is never offered to the model.
+Day-2 help: plugin 2026.12.2 and newer ship a bundled `meshtastic-operate` skill for status, pairing, updates and troubleshooting, run as the owner-only command `/meshtastic-operate` (on Telegram `/meshtastic_operate`). From plugin 2026.12.9 the agent also loads it on its own when the owner asks about the Meshtastic channel, for example "what can we do with the mesh?", "show the station dashboard" or "which stations were heard today?". It answers from a list of use cases, never acts on requests that arrive over the mesh, and asks for an explicit yes before any change. The real guard for mesh sessions is the agent's tool policy; the plugin's docs/AGENT-SCOPING.md shows how to set it.
 
 Maintained line: `fintlp/openclaw-meshtastic` (fork of the dormant skrashevich original). Issues: https://github.com/fintlp/openclaw-meshtastic/issues. Changes to this skill: [skills/CHANGELOG.md](https://github.com/fintlp/openclaw-meshtastic/blob/main/skills/CHANGELOG.md) in the same repo.
