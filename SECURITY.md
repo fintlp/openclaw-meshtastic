@@ -139,7 +139,12 @@ rather than instructional:
   exactly like `psk-grade`, and a signature whose key conflicts with the pin
   is not shown as signed. The bundled protobufs do not know the field yet, so
   it is read from the raw packet's unknown fields; malformed data reads as
-  unsigned.
+  unsigned. The list of senders whose key conflicts with the pin is capped
+  at 20,000 per account. Past the cap it fails closed: no sender on that
+  account is shown as signed, stored annotations included, until the
+  Gateway restarts, and one log line says so. A stranger who sends adverts
+  for tens of thousands of made-up nodes can force this. It only removes the
+  display label and grants nothing; restart the Gateway to reset it.
 - **Cautious access defaults:** `dmPolicy: "pairing"` (every new contact needs
   your approval) and `groupPolicy: "disabled"` (channel traffic never triggers
   the agent until you opt in).

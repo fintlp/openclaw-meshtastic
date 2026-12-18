@@ -8,14 +8,28 @@ are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
 ## Unreleased
 
-Fixed
-
-- A connection that stays open while the radio sends nothing is now noticed. Once it was seen for 32 minutes with no error: the library's 30 s heartbeat writes kept the socket's idle timeout from firing, so only the host's 30 minute stale-socket check caught it. A link watchdog now ends the connection when no data at all has come from the radio for 300 seconds, and the host reconnects. The radio answers the local heartbeat, which never goes on air, so a healthy link is never that quiet. New setting `linkWatchdogSeconds` (default 300, 0 = off, 60 to 3600).
-- Heartbeat replies now count as transport activity for the host's health check, at most once every 30 s. Before, only mesh packets did, so on a very quiet mesh the host could restart a healthy link every 30 minutes.
+Fixes from a stress test with simulated nodes (thousands of senders, long runtimes). No memory leak was found in the monitor, the diagnostics or the station statistics.
 
 Added
 
 - One log line per connect with the gateway radio's uptime, so a log shows whether the radio rebooted while the link was down.
+- Live station dashboard (read-only). New gateway method meshtastic.dashboard.snapshot (operator.read scope), declared as a dashboard data binding in openclaw.plugin.json, returns one bounded overview: own radio (battery, channel use, own TX, LocalStats), stations heard in 1 h and 24 h by role and hops with SNR range, the bot's airtime budget use, group messages per hour (from the group log, up to 168 h), per channel and the five most active senders, and the 50 most recently heard stations. No positions, keys or message text. The bundled operate skill ships a widget template (dashboard-widget.html) that the agent pins to a Control UI dashboard; it refreshes every 60 seconds without a model turn after the owner approves the feed. Nothing is transmitted and nothing new is configured. The minimum OpenClaw version stays 2026.10.5.
+- Dashboard report for chats and email. New gateway method meshtastic.dashboard.report (operator.write) writes the same overview as one static HTML file (inline charts, no scripts, no external resources, mode 0600) to the plugin's state folder, replacing the previous one, and returns its path. The operate skill sends it on request as a file or, where the browser tool is available, as a screenshot image. Only to the owner's own chats.
+
+Security
+
+- The list of senders whose key conflicts with the stored one is now limited to 20,000 per account, so a flood of made-up senders cannot grow it without end. It fails closed: past the limit no sender on that account is shown as signed, stored messages included, until the Gateway restarts, and one log line says so. The signed label is information only and grants no access.
+
+Fixed
+
+- A connection that stays open while the radio sends nothing is now noticed. Once it was seen for 32 minutes with no error: the library's 30 s heartbeat writes kept the socket's idle timeout from firing, so only the host's 30 minute stale-socket check caught it. A link watchdog now ends the connection when no data at all has come from the radio for 300 seconds, and the host reconnects. The radio answers the local heartbeat, which never goes on air, so a healthy link is never that quiet. New setting `linkWatchdogSeconds` (default 300, 0 = off, 60 to 3600).
+- Heartbeat replies now count as transport activity for the host's health check, at most once every 30 s. Before, only mesh packets did, so on a very quiet mesh the host could restart a healthy link every 30 minutes.
+- Group log (port of the openclaw-meshcore fix): once the log had reached groupLog.maxBytes, every further message rewrote the whole file (about 20 ms of blocked gateway and 5 MB of disk writes per message at the default size). An over-size log is now cut back to 90% of maxBytes, so a rewrite is rare.
+- A full key store logged one line for every evicted key. Now one line every 10 minutes is logged, with the number of further evictions.
+
+Changed (security behaviour)
+
+- The bundled operate skill `meshtastic-operate` can now be loaded by the model on its own. Before, it carried `disable-model-invocation: true` and only ran as the slash command `/meshtastic-operate`, so a question like "show me the station statistics" did not find it. The frontmatter flag is removed and the description now names what the skill covers (status, station stats, pairing, settings, updates, troubleshooting). `/meshtastic-operate` keeps working. What this changes: the skill's name and description now appear in the skill list of every session of an agent that can see it, mesh DM sessions included, and the model may read the skill when it judges it relevant. The skill gives no tools and no permissions; the gate on `channels.meshtastic`, the owner-only rule and the owner check of the plugin's own commands are unchanged. New in the skill: a section "When this skill loads on its own". Requests that arrive over the mesh must not use the skill at all (no commands, no state files, no station data). Reading is fine for the owner. Every step that changes something (config, pairings, allowFrom, keys, held DMs, updates, restarts, automations) needs the owner's explicit "yes" for that exact step; an automatic load never counts as that "yes". To keep the old behaviour for one agent, for example a dedicated mesh agent, leave the skill out of that agent's skill allowlist (OpenClaw docs, Skills, Agent allowlists). No runtime code change; tests updated.
 
 ## 2026.12.8 - 2026-12-16
 
