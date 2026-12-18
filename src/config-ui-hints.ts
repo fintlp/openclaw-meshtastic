@@ -93,6 +93,10 @@ export const meshtasticChannelConfigUiHints = {
     label: "Log Inbound Message Content",
     help: "When true, Gateway logs include up to 80 characters of inbound mesh text. Default is false (metadata only: sender, target, message id, length).",
   },
+  linkWatchdogSeconds: {
+    label: "Link Watchdog (seconds)",
+    help: "Rebuilds the connection when the radio sends no data for this many seconds although the socket is still open. Default 300, minimum 60, 0 turns it off. Uses the local heartbeat between gateway and radio; nothing is sent on air.",
+  },
   dmIdentity: {
     label: "DM Sender Identity",
     help: "Who may DM the agent (2026.11.1 identity gate): known-keys (default) requires a PKI-verified DM from every number the keybook anchors; strict requires PKI verification from every DM; off restores 2026.10.35 behaviour (forged senders admitted — not recommended).",
