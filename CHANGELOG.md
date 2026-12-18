@@ -6,9 +6,9 @@ This fork (`fintlp/openclaw-meshtastic`) is the maintained line; upstream
 (`skrashevich/openclaw-meshtastic`) has been dormant since May 2026. Fixes
 are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
-## Unreleased
+## 2026.12.9 - 2026-12-18
 
-Fixes from a stress test with simulated nodes (thousands of senders, long runtimes). No memory leak was found in the monitor, the diagnostics or the station statistics.
+Feature and security release, in step with openclaw-meshcore 2026.12.9: the bundled operate skill can load on its own when the owner asks about the channel, a "what can we do" use-case list in the skill, a read-only live station dashboard and an HTML report, a 30-day age limit for the node book, and fixes from a stress test with simulated nodes. Security-relevant: the operate skill is now visible to the model (it still refuses mesh-originated requests and every change needs the owner's explicit yes), and the key-conflict list is capped. The minimum OpenClaw version stays 2026.10.5.
 
 Added
 
@@ -20,6 +20,8 @@ Added
 Security
 
 - The list of senders whose key conflicts with the stored one is now limited to 20,000 per account, so a flood of made-up senders cannot grow it without end. It fails closed: past the limit no sender on that account is shown as signed, stored messages included, until the Gateway restarts, and one log line says so. The signed label is information only and grants no access.
+
+Fixes from a stress test with simulated nodes (thousands of senders, long runtimes). No memory leak was found in the monitor, the diagnostics or the station statistics.
 
 Fixed
 
