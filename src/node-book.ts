@@ -496,6 +496,51 @@ function evictOldestNonSelf(book: Map<number, NodeState>, accountId: string): bo
   return true;
 }
 
+/** Default age limit for the node book, in days (nodeBookExpiryDays). */
+export const DEFAULT_NODE_BOOK_EXPIRY_DAYS = 30;
+const DAY_SECONDS = 86_400;
+/**
+ * lastHeard values below this (2020-09-13) are treated as unknown: a radio
+ * without a time source can report small or zero epochs, and those must
+ * never make a node look ancient.
+ */
+const MIN_PLAUSIBLE_EPOCH_S = 1_600_000_000;
+const expiryDaysByAccount = new Map<string, number>();
+
+/** Set the age limit for one account (0 = never). Invalid values fall back to the default. */
+export function setNodeBookExpiryDays(accountId: string, days: number | undefined): void {
+  const value =
+    typeof days === "number" && Number.isInteger(days) && days >= 0 && days <= 3650
+      ? days
+      : DEFAULT_NODE_BOOK_EXPIRY_DAYS;
+  expiryDaysByAccount.set(accountId, value);
+}
+
+/**
+ * Remove nodes not heard for the account's expiry period. Never removes the
+ * gateway's own node or a node whose last-heard time is unknown or not a
+ * plausible epoch. Key pins live in their own store and are not touched.
+ * Returns the number of removed nodes.
+ */
+export function expireNodeBook(accountId: string, nowSeconds = Math.floor(Date.now() / 1000)): number {
+  const days = expiryDaysByAccount.get(accountId) ?? DEFAULT_NODE_BOOK_EXPIRY_DAYS;
+  if (days === 0) return 0;
+  const book = books.get(accountId);
+  if (!book) return 0;
+  const cutoff = nowSeconds - days * DAY_SECONDS;
+  const self = selfNums.get(accountId);
+  let removed = 0;
+  for (const [num, state] of book) {
+    if (num === self) continue;
+    if (state.lastHeard < MIN_PLAUSIBLE_EPOCH_S) continue;
+    if (state.lastHeard < cutoff) {
+      book.delete(num);
+      removed += 1;
+    }
+  }
+  return removed;
+}
+
 function upsert(accountId: string, num: number): NodeState | null {
   const book = bookFor(accountId);
   const existing = book.get(num);
@@ -576,7 +621,7 @@ function markChanged(accountId: string): void {
 // ---------------------------------------------------------------------------
 
 /** FromRadio NodeInfo: the radio's node database, replayed on every connect. */
-export function recordNodeInfo(accountId: string, info: unknown): void {
+export function recordNodeInfo(accountId: string, info: unknown, nowSeconds?: number): void {
   if (!info || typeof info !== "object") return;
   const n = info as Record<string, unknown>;
   if (!validNodeNum(n.num)) return;
@@ -585,7 +630,13 @@ export function recordNodeInfo(accountId: string, info: unknown): void {
   applyUser(state, n.user);
   observeAdvertKey(accountId, n.num, n.user, "nodeinfo");
   applyPosition(state, n.position);
-  if (finite(n.lastHeard) && n.lastHeard > state.lastHeard) state.lastHeard = n.lastHeard;
+  if (finite(n.lastHeard)) {
+    // Same clamp as live packets: a radio clock far in the future must not pin
+    // the entry as "heard forever" and keep it out of the age limit.
+    const now = nowSeconds ?? Math.floor(Date.now() / 1000);
+    const heard = Math.min(n.lastHeard, now + 300);
+    if (heard > state.lastHeard) state.lastHeard = heard;
+  }
   if (finite(n.snr) && n.snr !== 0) state.snr = n.snr;
   if (finite(n.hopsAway)) state.hopsAway = n.hopsAway;
   if (typeof n.viaMqtt === "boolean") state.viaMqtt = n.viaMqtt;
@@ -1576,6 +1627,11 @@ export function flushNodeBookWrites(): void {
   }
   for (const accountId of pending) {
     try {
+      expireNodeBook(accountId);
+    } catch {
+      // best-effort: expiry must never block the write
+    }
+    try {
       writeNodeBook(accountId);
     } catch {
       // best-effort: a failed write must not break other accounts or the channel
@@ -1654,6 +1710,7 @@ export function setNodeBookThrottleMsForTests(ms: number): void {
 /** @internal Clears in-memory state; does not delete any file. */
 export function resetNodeBookForTests(): void {
   books.clear();
+  expiryDaysByAccount.clear();
   selfNums.clear();
   recentEvictions.clear();
   keyPins.clear();

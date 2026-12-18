@@ -53,6 +53,7 @@ import {
   senderIdentityFromSignedClaim,
   setKeyEventSink,
   setRepinMarker,
+  setNodeBookExpiryDays,
   subscribeNodeBook,
   type NodeKeyObservation,
 } from "./node-book.js";
@@ -276,6 +277,7 @@ export function monitorMeshtasticProvider(
 
     // Node book (#15): passive, zero airtime. Subscribed before configure()
     // so the node database the radio replays on connect is captured.
+    setNodeBookExpiryDays(account.accountId, account.config.nodeBookExpiryDays);
     unsubscribers.push(
       ...subscribeNodeBook(
         account.accountId,
