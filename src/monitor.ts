@@ -1074,16 +1074,22 @@ export function monitorMeshtasticProvider(
           return;
         }
         const seconds = Math.round(silentMs / 1_000);
-        console.log(
-          `[${account.accountId}] meshtastic: no data from the radio for ${seconds} s although the connection is open; reconnecting (linkWatchdogSeconds ${linkWatchdogMs / 1_000})`,
-        );
-        opts.statusSink?.({
-          connected: false,
-          lastError: `link silent for ${seconds} s`,
-          lastEventAt: Date.now(),
-        });
+        // Cleanup and the reconnect first: a throwing log or status sink must
+        // never leave the dead link in place.
         doCleanup();
         rejectLifecycle?.(new Error(`Meshtastic link silent for ${seconds} s`));
+        try {
+          console.log(
+            `[${account.accountId}] meshtastic: no data from the radio for ${seconds} s although the connection is open; reconnecting (linkWatchdogSeconds ${linkWatchdogMs / 1_000})`,
+          );
+          opts.statusSink?.({
+            connected: false,
+            lastError: `link silent for ${seconds} s`,
+            lastEventAt: Date.now(),
+          });
+        } catch {
+          // status reporting is best effort
+        }
       },
     });
     unsubscribers.push(linkWatchdog.stop);
@@ -1095,6 +1101,13 @@ export function monitorMeshtasticProvider(
     });
     if (typeof unsubscribeFromRadio === "function") {
       unsubscribers.push(unsubscribeFromRadio as () => void);
+    } else if (fromRadioEvent?.subscribe === undefined && linkWatchdogMs > 0) {
+      // Without the frame event nothing would feed the watchdog and a healthy
+      // link would reconnect every timeout. Switch it off and say so once.
+      linkWatchdog.stop();
+      console.log(
+        `[${account.accountId}] meshtastic: link watchdog off: the radio library has no frame event to watch`,
+      );
     }
 
     // Operator manual-verification marks (issue #7), applied AFTER the

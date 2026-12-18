@@ -220,9 +220,21 @@ describe("monitorMeshtasticProvider link watchdog", () => {
     const { monitorPromise, abortController } = await startMonitor();
     abortController.abort();
     expect(await stateOf(monitorPromise)).toBe("resolved");
+    // The watchdog interval is gone, not only muted by the settled guard.
+    expect(vi.getTimerCount()).toBe(0);
     const calls = disconnectMeshtasticDeviceMock.mock.calls.length;
     vi.advanceTimersByTime(3_600_000);
     expect(disconnectMeshtasticDeviceMock.mock.calls.length).toBe(calls);
+  });
+
+  it("still reconnects when the log line throws", async () => {
+    const { monitorPromise, logSpy } = await startMonitor();
+    logSpy.mockImplementation((line: unknown) => {
+      if (String(line).includes("no data from the radio")) throw new Error("log sink broken");
+    });
+    vi.advanceTimersByTime(300_000);
+    expect(await stateOf(monitorPromise)).toMatch(/^rejected:Meshtastic link silent for 300 s/);
+    expect(disconnectMeshtasticDeviceMock).toHaveBeenCalledWith("default");
   });
 
   it("does not run while configure() is still pending", async () => {
