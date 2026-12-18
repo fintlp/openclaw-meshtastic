@@ -496,6 +496,51 @@ function evictOldestNonSelf(book: Map<number, NodeState>, accountId: string): bo
   return true;
 }
 
+/** Default age limit for the node book, in days (nodeBookExpiryDays). */
+export const DEFAULT_NODE_BOOK_EXPIRY_DAYS = 30;
+const DAY_SECONDS = 86_400;
+/**
+ * lastHeard values below this (2020-09-13) are treated as unknown: a radio
+ * without a time source can report small or zero epochs, and those must
+ * never make a node look ancient.
+ */
+const MIN_PLAUSIBLE_EPOCH_S = 1_600_000_000;
+const expiryDaysByAccount = new Map<string, number>();
+
+/** Set the age limit for one account (0 = never). Invalid values fall back to the default. */
+export function setNodeBookExpiryDays(accountId: string, days: number | undefined): void {
+  const value =
+    typeof days === "number" && Number.isInteger(days) && days >= 0 && days <= 3650
+      ? days
+      : DEFAULT_NODE_BOOK_EXPIRY_DAYS;
+  expiryDaysByAccount.set(accountId, value);
+}
+
+/**
+ * Remove nodes not heard for the account's expiry period. Never removes the
+ * gateway's own node or a node whose last-heard time is unknown or not a
+ * plausible epoch. Key pins live in their own store and are not touched.
+ * Returns the number of removed nodes.
+ */
+export function expireNodeBook(accountId: string, nowSeconds = Math.floor(Date.now() / 1000)): number {
+  const days = expiryDaysByAccount.get(accountId) ?? DEFAULT_NODE_BOOK_EXPIRY_DAYS;
+  if (days === 0) return 0;
+  const book = books.get(accountId);
+  if (!book) return 0;
+  const cutoff = nowSeconds - days * DAY_SECONDS;
+  const self = selfNums.get(accountId);
+  let removed = 0;
+  for (const [num, state] of book) {
+    if (num === self) continue;
+    if (state.lastHeard < MIN_PLAUSIBLE_EPOCH_S) continue;
+    if (state.lastHeard < cutoff) {
+      book.delete(num);
+      removed += 1;
+    }
+  }
+  return removed;
+}
+
 function upsert(accountId: string, num: number): NodeState | null {
   const book = bookFor(accountId);
   const existing = book.get(num);
@@ -1576,6 +1621,11 @@ export function flushNodeBookWrites(): void {
   }
   for (const accountId of pending) {
     try {
+      expireNodeBook(accountId);
+    } catch {
+      // best-effort: expiry must never block the write
+    }
+    try {
       writeNodeBook(accountId);
     } catch {
       // best-effort: a failed write must not break other accounts or the channel
@@ -1654,6 +1704,7 @@ export function setNodeBookThrottleMsForTests(ms: number): void {
 /** @internal Clears in-memory state; does not delete any file. */
 export function resetNodeBookForTests(): void {
   books.clear();
+  expiryDaysByAccount.clear();
   selfNums.clear();
   recentEvictions.clear();
   keyPins.clear();
