@@ -130,6 +130,7 @@ const MeshtasticAccountSchemaBase = z
     groupAllowFrom: z.array(z.union([z.string(), z.number()])).optional(),
     groupTransmit: z.boolean().optional(),
     groupMonitorMode: z.enum(["digest", "session"]).optional(),
+    reportFooter: z.boolean().optional(),
     groupLog: z
       .object({
         retentionHours: z.number().int().min(1).max(8760).optional(),

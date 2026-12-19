@@ -53,6 +53,10 @@ export const meshtasticChannelConfigUiHints = {
     label: "Meshtastic Group Monitor Mode",
     help: '"digest" (default) writes admitted channel messages to state/meshtastic-group-log.jsonl without waking an agent session. "session" routes each one to an agent session. Only applies when groupPolicy admits channel traffic (default "disabled").',
   },
+  reportFooter: {
+    label: "Meshtastic Report Footer",
+    help: 'Default true. Station reports, the dashboard widget and station maps end with one small line, "Generated with openclaw-meshtastic v<version> for OpenClaw by fintlp", linking the GitHub repository. Set false to leave it out. The line holds no data about your mesh.',
+  },
   groupLog: {
     label: "Meshtastic Group Log Limits",
     help: "Digest log limits. retentionHours (default 72) drops older entries; maxBytes (default 5242880, 5 MiB) drops the oldest entries when the file grows past it. The log keeps full message text on disk, readable by the gateway user only. respectOkToMqtt (default false) set to true logs a text on a default-key channel only when its sender set OK to MQTT; channels with your own key are always logged. ownNodes lists node ids that are then always logged, e.g. your own handhelds.",

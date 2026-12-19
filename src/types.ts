@@ -96,6 +96,8 @@ export type MeshtasticAccountConfig = {
   };
   /** Channel monitoring mode. "digest" (default) appends admitted channel messages to a JSONL log without waking sessions. "session" routes them to agent sessions. */
   groupMonitorMode?: "digest" | "session";
+  /** Footer credit line on reports, the widget and maps (default true). */
+  reportFooter?: boolean;
   /** Digest log limits (digest mode only). Defaults: 72 hours, 5 MiB per account file. */
   groupLog?: {
     /** Drop entries older than this many hours (default 72). */

@@ -527,12 +527,18 @@ for strangers (see "Multi-agent setup" for a restricted mesh agent).
 
 ### Recipe: node map on demand
 
-Ask your agent "show me the mesh" on WhatsApp or Telegram and get back a link
-that opens a map of all positioned nodes. For maximum privacy the
-FeatureCollection can be written to a local file and opened in an offline
-viewer: nothing leaves the machine. The zero-airtime default is a link whose
-map is drawn by [geojson.io](https://geojson.io) in the browser; no new
-modules, no image rendering.
+Ask your agent "show me the mesh" on WhatsApp or Telegram and get back a map
+of all positioned nodes. The default is offline: the bundled operate skill
+ships `station-map.py` (Python standard library only), which reads the node
+book and writes one static HTML file to `<state dir>/reports/meshtastic-map.html`
+(mode 0600): the gateway in the centre, north up, distance rings and bearings,
+colour by last heard, a triangle for reduced position precision, far stations
+on the edge ring, and a table sorted by distance. No map tiles, no scripts, no
+network; the agent sends the file or a screenshot of it. Nothing leaves the
+machine except what the agent sends to the owner.
+
+For an interactive web map, the agent can instead build a link whose map is
+drawn by [geojson.io](https://geojson.io) in the browser:
 
 1. Read `meshtastic-nodes.json` for the account.
 2. Keep nodes that have `lat` and `lon`.
@@ -605,6 +611,7 @@ This plugin supports both via official transports; you are not limited to a sing
 | `pairingIdentity`  | string   | `"verified"`   | Pairing challenges: `"verified"` only from a PKI-verified DM (forged senders get no reply/request); `"any"` legacy, replies still capped at 3 per 10 minutes per account |
 | `weakDmHold`       | string   | `"hold"`       | DMs that did not arrive PKI-encrypted: `"hold"` keeps them from the agent, tells the owner in the main session without the text, and releases one message only on `/meshtastic_approve <code>` from an owner on a non-mesh channel; `"off"` admits them as before |
 | `nodeBookExpiryDays` | number | `30` | Nodes not heard for this many days leave the node book (0 = never, max 3650). The gateway's own node and nodes with an unknown last-heard time are kept; key pins are kept |
+| `reportFooter` | boolean | `true` | Station reports, the dashboard widget and station maps end with one small line, "Generated with openclaw-meshtastic v<version> for OpenClaw by fintlp", linking the GitHub repository. `false` leaves it out. The line holds no data about your mesh |
 | `pkiMismatch`    | string   | `"drop"` | Key-mismatch admission: `"drop"` refuses, `"unverified"` admits marked (legacy; an anchored mismatch is dropped under `known-keys`/`strict` anyway) |
 | `pkiRepin`       | array    | `[]`          | Node ids whose stored key pins are cleared at channel start (rotation remediation; remove after re-pin) |
 | `pkiManuallyVerified` | array | `[]`        | `!id`: trusts the first pinned key (TOFU) + requires PKI continuity and the verified mark; `!id=<base64 32-byte key>`: the only true out-of-band binding, use it for high-value contacts; never evicted |
