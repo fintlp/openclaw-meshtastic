@@ -1,8 +1,9 @@
 import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { handleDashboardRequest } from "./dashboard-method.js";
+import { dashboardAccountsFromConfig, handleDashboardRequest } from "./dashboard-method.js";
 import {
   buildDashboardSnapshot,
   dashboardGroupLogReadsForTests,
@@ -140,11 +141,33 @@ describe("static HTML report", () => {
     const { renderDashboardHtml } = await import("./dashboard-report.js");
     recordNodeInfo(ACCT, { num: 9, user: { longName: "<img src=x onerror=alert(1)>", shortName: "\"><b>" }, lastHeard: NOW_S, position: { latitudeI: 514779000, longitudeI: -15000 } });
     const html = renderDashboardHtml(buildDashboardSnapshot([{ accountId: ACCT }], { now: NOW_MS }));
-    expect(html).not.toMatch(/<script|<img|https?:\/\/(?!www\.w3\.org)/i);
+    expect(html).not.toMatch(/<script|<img|https?:\/\/(?!www\.w3\.org|github\.com\/fintlp\/openclaw-meshtastic")/i);
     expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
     expect(html).toContain("default-src 'none'");
     expect(html).not.toContain("51.47");
     expect(Buffer.byteLength(html)).toBeLessThan(60_000);
+  });
+
+  it("ends with the credit footer by default, with the installed version", async () => {
+    const { renderDashboardHtml } = await import("./dashboard-report.js");
+    const { pluginVersion } = await import("./credit.js");
+    const pkg = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "package.json"), "utf8")) as { version: string };
+    expect(pluginVersion()).toBe(pkg.version);
+    const snap = buildDashboardSnapshot([{ accountId: ACCT }], { now: NOW_MS });
+    expect(snap.credit).toEqual({ plugin: "openclaw-meshtastic", version: pkg.version, url: "https://github.com/fintlp/openclaw-meshtastic" });
+    const html = renderDashboardHtml(snap);
+    expect(html).toContain(
+      `<footer>Generated with <a href="https://github.com/fintlp/openclaw-meshtastic">openclaw-meshtastic v${pkg.version}</a> for OpenClaw by fintlp</footer>`,
+    );
+  });
+
+  it("leaves the footer out when reportFooter is false", async () => {
+    const { renderDashboardHtml } = await import("./dashboard-report.js");
+    const snap = buildDashboardSnapshot([{ accountId: ACCT, reportFooter: false }], { now: NOW_MS });
+    expect(snap.credit).toBeUndefined();
+    expect(renderDashboardHtml(snap)).not.toContain("<footer");
+    const viaConfig = dashboardAccountsFromConfig({ channels: { meshtastic: { host: "192.0.2.10", reportFooter: false } } } as never);
+    expect(viaConfig[0]?.reportFooter).toBe(false);
   });
 
   it("writes one 0600 file per configured account selection and replaces it", async () => {

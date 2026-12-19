@@ -108,6 +108,9 @@
               "session"
             ]
           },
+          "reportFooter": {
+            "type": "boolean"
+          },
           "groupLog": {
             "type": "object",
             "properties": {
@@ -728,6 +731,9 @@
                     "session"
                   ]
                 },
+                "reportFooter": {
+                  "type": "boolean"
+                },
                 "groupLog": {
                   "type": "object",
                   "properties": {
@@ -1310,6 +1316,10 @@
         "groupMonitorMode": {
           "label": "Meshtastic Group Monitor Mode",
           "help": "\"digest\" (default) writes admitted channel messages to state/meshtastic-group-log.jsonl without waking an agent session. \"session\" routes each one to an agent session. Only applies when groupPolicy admits channel traffic (default \"disabled\")."
+        },
+        "reportFooter": {
+          "label": "Meshtastic Report Footer",
+          "help": "Default true. Station reports, the dashboard widget and station maps end with one small line, \"Generated with openclaw-meshtastic v<version> for OpenClaw by fintlp\", linking the GitHub repository. Set false to leave it out. The line holds no data about your mesh."
         },
         "groupLog": {
           "label": "Meshtastic Group Log Limits",
