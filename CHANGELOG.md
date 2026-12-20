@@ -14,6 +14,10 @@ Added
 - Offline station map. The bundled operate skill ships station-map.py (Python standard library only). It reads the node book and writes one static HTML file to the state folder (mode 0600): the gateway in the centre, north up, distance rings and bearings, colour by last heard, a triangle for reduced position precision, a ring for direct stations, far stations marked on the edge ring, and a table sorted by distance. No map tiles, no scripts, no network. It shows positions, so the skill makes it only on the owner's explicit request and sends it only to the owner.
 - Footer credit: reports, the widget and maps end with one small line, "Generated with openclaw-meshtastic v<version> for OpenClaw by fintlp", linking the GitHub repository. The version is read from the installed package. New setting reportFooter (default true); false leaves the line out. The dashboard feed carries it as credit. The operate skill also describes the shared look for other graphics the agent draws on request.
 
+Changed
+
+- CI: the workflow token is now read-only (permissions: contents: read) for every CI job. The manual npm publish workflow is removed: the plugin is distributed through ClawHub only (publishToNpm false), so a workflow that could publish to npm with a stored token was an unneeded way in.
+
 Fixed
 
 - A direct message the agent had already answered could be answered again after a Gateway restart. The hook that marks a message as done was attached where OpenClaw does not call it, so every direct message stayed open in the durability store, with its text, until it was replayed or expired. A restart within one hour of the message (durability.maxReplayAgeMs) handed it to the agent once more. Answered messages are now marked as done and their stored text is cleared at once. On the first start with this version, messages less than one hour old that an older version left open are replayed one last time. openclaw-meshcore is not affected.

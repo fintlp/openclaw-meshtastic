@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,6 +43,7 @@ describe.skipIf(!hasPython)("station-map.py", () => {
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
     expect(html).toContain("default-src 'none'");
     expect(html).toContain("1 station(s) beyond 4.0 km");
+    expect(html).toContain('<td class="num">1</td><td>client</td>');
     expect(html).toMatch(/<footer>Generated with <a href="https:\/\/github\.com\/fintlp\/openclaw-meshtastic">openclaw-meshtastic v[\d.]+<\/a> for OpenClaw by fintlp<\/footer>/);
   });
 
@@ -51,10 +52,57 @@ describe.skipIf(!hasPython)("station-map.py", () => {
     expect(readFileSync(join(dir, "map.html"), "utf8")).not.toContain("<footer");
   });
 
+  it("measures across the 180th meridian and keeps a station with a clock ahead", () => {
+    const nodes = [
+      node("!gw", "Gateway", 10, 179.99, { self: true }),
+      node("!b1", "Across", 10, -179.99, { lastHeard: NOW + 86400 }),
+    ];
+    writeFileSync(join(dir, "meshtastic-nodes.json"), JSON.stringify({ nodes }));
+    const r = run();
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/1 of 1 stations mapped, 0 heard in 24 h, 0 direct, farthest 2\.2 km/);
+  });
+
+  it("reads a named account's file under the plugin's account id", () => {
+    writeFileSync(join(dir, "meshtastic-nodes.ops-team.json"), JSON.stringify({ nodes: [node("!c1", "Ops station", 51.5, -0.12)] }));
+    const r = run("--account", "Ops Team");
+    expect(r.status).toBe(0);
+    expect(readFileSync(join(dir, "map.html"), "utf8")).toContain("Ops station");
+    expect(run("--account", "../../etc/x").stderr).toContain("meshtastic-nodes.etc-x.json");
+  });
+
+  it("rejects bad arguments and hostile files with a message, not a traceback", () => {
+    for (const args of [["--range", "nan"], ["--range", "inf"], ["--rows", "-1"], ["--stale-days", "-3"]]) {
+      const r = run(...args);
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).not.toContain("Traceback");
+    }
+    writeFileSync(join(dir, "meshtastic-nodes.json"), "[".repeat(100_000) + "]".repeat(100_000));
+    // Python builds differ: one refuses this nesting depth, another parses it. Both must end cleanly.
+    const deep = run();
+    expect(deep.signal).toBeNull();
+    expect(deep.stderr).not.toContain("Traceback");
+    if (deep.status !== 0) expect(deep.stderr).toContain("cannot read the station list");
+    writeFileSync(join(dir, "meshtastic-nodes.json"), `{"nodes":[{"name":"Big","lat":1${"0".repeat(400)},"lon":1,"lastHeard":"x","hopsAway":{}}, 7, null]}`);
+    expect(run().status).toBe(0);
+    const out = spawnSync("python3", [SCRIPT, "--state", dir, "--out", join(dir, "missing", "map.html")], { encoding: "utf8" });
+    expect(out.stderr).toContain("cannot write the map");
+    expect(out.stderr).not.toContain("Traceback");
+  });
+
   it("fails cleanly without a node book", () => {
     rmSync(join(dir, "meshtastic-nodes.json"));
     const r = run();
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("cannot read the station list");
+  });
+});
+
+describe("bundled skills", () => {
+  it("ship source only, no compiled bytecode", () => {
+    const root = join(dirname(fileURLToPath(import.meta.url)), "..", "bundled-skills");
+    const walk = (d: string): string[] =>
+      readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? [e.name, ...walk(join(d, e.name))] : [e.name]));
+    expect(walk(root).filter((n) => n === "__pycache__" || n.endsWith(".pyc"))).toEqual([]);
   });
 });
