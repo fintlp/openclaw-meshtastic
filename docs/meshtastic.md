@@ -377,7 +377,8 @@ Rules:
 
 - Same identity gate and access checks as a message. A reaction from a sender who is not admitted (unpaired, not on the allowlist, dropped by group policy) is dropped. It never triggers a pairing challenge.
 - DMs: every admitted reaction is passed on.
-- Groups: only reactions to the agent's own messages are passed on (the host's "own" mode). The plugin remembers the last 500 packet ids it sent per account; that cache is lost on restart.
+- Groups in `digest` mode (the default): never passed on to an agent. With `groupLog.reactions` on, they are written to the group log.
+- Groups in `session` mode: only reactions to the agent's own messages are passed on (the host's "own" mode). The plugin remembers the last 500 packet ids it sent per account; that cache is lost on restart.
 - Only a short, pure-emoji payload counts (at most 32 bytes). A packet with the emoji flag but text in the payload is dropped as malformed, and its content is not logged.
 - One gateway log line per reaction, metadata only, for example `meshtastic: reaction from !1234abcd on packet 3141592653 queued for the session (no agent turn)`.
 
@@ -618,7 +619,7 @@ This plugin supports both via official transports; you are not limited to a sing
 | `groupPolicy`    | string   | `"disabled"`  | Broadcast access policy                |
 | `groupMonitorMode` | string | `"digest"` | `digest` writes admitted channel messages to the group log; `session` routes them to agent sessions |
 | `groupTransmit`  | boolean  | `false`       | Channel transmit switch. `false` refuses every channel-addressed send in the send path. `true` lets the agent send on channels, within `sendRateLimit.groupMaxSends`. The broadcast address (`!ffffffff`, `^all`) is refused in every configuration. Separate from `groupPolicy`, which only decides inbound admission |
-| `groupLog` | object | `{ retentionHours: 72, maxBytes: 5242880, respectOkToMqtt: false, ownNodes: [] }` | Group log settings: `retentionHours` 1 to 8760, `maxBytes` 65536 to 104857600, `respectOkToMqtt: true` skips default-key channel texts whose sender did not set OK to MQTT, `ownNodes` are always logged |
+| `groupLog` | object | `{ retentionHours: 72, maxBytes: 5242880, reactions: false, respectOkToMqtt: false, ownNodes: [] }` | Group log settings: `reactions` also logs emoji reactions, `retentionHours` 1 to 8760, `maxBytes` 65536 to 104857600, `respectOkToMqtt: true` skips default-key channel texts whose sender did not set OK to MQTT, `ownNodes` are always logged |
 | `inboundTurnBudget` | object | on, follows the send limits: 10 per sender, 26 per account / 10 min on LongFast | Caps admitted agent turns. Default derived from `sessionSendRateLimit` (per sender) and the effective `sendRateLimit` (per account, follows `airtimeBudget`); `perSender`, `perAccount` and `windowMs` can only tighten it. Excess is dropped before routing with one log line per sender and window. Replays are not charged. |
 | `groupAlerts` | object | `{ enabled: false, keywords: [], maxPerHour: 6 }` | Keyword alerts: logged group texts that contain a keyword (whole word, any case, text only) are appended to `state/meshtastic-group-alerts.jsonl` for an owner automation. Up to 50 keywords of 2 to 64 characters, optional `channels` (0 to 7), `maxPerHour` 1 to 60. Nothing on air, no agent turn. See [GROUP-LOG.md](GROUP-LOG.md) |
 | `sensorAlerts` | object | `{ enabled: false, allowFrom: [], minIntervalMs: 300000 }` | Detection-sensor packets from the listed node ids become a note in the main agent session (no agent turn, nothing on air). No wildcard; one note per node per `minIntervalMs` (min 10000). Packets are unverified. See README "Sensor alerts". |

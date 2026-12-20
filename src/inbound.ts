@@ -261,6 +261,8 @@ export async function handleMeshtasticInbound(params: {
    * session. When set, the message never wakes a session.
    */
   onAdmittedGroup?: (message: MeshtasticInboundMessage) => void | Promise<void>;
+  /** Digest mode: receives admitted channel reactions, which never go to onAdmittedGroup. */
+  onAdmittedGroupReaction?: (message: MeshtasticInboundMessage) => void | Promise<void>;
   /**
    * Set only when the owner approved this held weak-encryption DM with
    * /meshtastic_approve. Skips the hold for this one message; every other
@@ -448,6 +450,13 @@ export async function handleMeshtasticInbound(params: {
       runtime.log?.(
         `meshtastic: drop reaction from ${message.senderId} (admission=${access.ingress.admission})`,
       );
+      return;
+    }
+    if (message.isGroup && params.onAdmittedGroup) {
+      // Digest mode: channel traffic never reaches an agent session, so a
+      // reaction is not queued as a system event either, whatever message id
+      // it claims to point at. The hook may write it to the group log.
+      await params.onAdmittedGroupReaction?.(message);
       return;
     }
     const replyId = message.reaction.replyId;
