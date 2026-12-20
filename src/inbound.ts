@@ -31,6 +31,7 @@ import {
   type OutboundReplyPayload,
 } from "openclaw/plugin-sdk/reply-payload";
 import { resolveAgentRoute } from "openclaw/plugin-sdk/routing";
+import { cleanMeshText } from "./mesh-text.js";
 import { enqueueSystemEvent } from "openclaw/plugin-sdk/system-event-runtime";
 import type { RuntimeEnv } from "openclaw/plugin-sdk/runtime";
 import {
@@ -270,7 +271,13 @@ export async function handleMeshtasticInbound(params: {
    */
   weakDmApproved?: boolean;
 }): Promise<void> {
-  const { message, account, config, runtime } = params;
+  const { account, config, runtime } = params;
+  // Hidden characters (Unicode tag characters, bidi controls, zero-width
+  // characters) are removed before anything reads the text: the command
+  // check, the durability row, the held-DM store and the agent. They can carry
+  // instructions a model reads but a person never sees. Same cleaner as the
+  // group log; visible text in every script and emoji stay as they are.
+  const message: MeshtasticInboundMessage = { ...params.message, text: cleanMeshText(params.message.text ?? "") };
   const core = getMeshtasticRuntime();
   const pairing = createChannelPairingController({
     core,
