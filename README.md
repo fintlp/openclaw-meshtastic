@@ -366,7 +366,7 @@ To route Meshtastic messages to a separate, tool-restricted agent (its own works
       main: { workspace: "~/.openclaw/workspace" },
       mesh: {
         workspace: "~/.openclaw/workspace-mesh",
-        tools: { deny: ["exec", "process", "write", "edit", "apply_patch", "gateway", "sessions_spawn"] },
+        tools: { profile: "minimal" }, // replies only: no shell, no file writes, no sends to other channels or sessions
       },
     },
   },
