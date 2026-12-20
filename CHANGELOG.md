@@ -25,6 +25,10 @@ Changed
 
 - CI: the workflow token is now read-only (permissions: contents: read) for every CI job. The manual npm publish workflow is removed: the plugin is distributed through ClawHub only (publishToNpm false), so a workflow that could publish to npm with a stored token was an unneeded way in.
 
+Fixed
+
+- A direct message the agent had already answered could be answered again after a Gateway restart. The hook that marks a message as done was attached where OpenClaw does not call it, so every direct message stayed open in the durability store, with its text, until it was replayed or expired. A restart within one hour of the message (durability.maxReplayAgeMs) handed it to the agent once more. Answered messages are now marked as done and their stored text is cleared at once. On the first start with this version, messages less than one hour old that an older version left open are replayed one last time. openclaw-meshcore is not affected.
+
 ## 2026.12.9 - 2026-12-18
 
 Feature and security release, in step with openclaw-meshcore 2026.12.9: the bundled operate skill can load on its own when the owner asks about the channel, a "what can we do" use-case list in the skill, a read-only live station dashboard and an HTML report, a 30-day age limit for the node book, a link watchdog that reconnects when the connection stays open but the radio sends nothing (linkWatchdogSeconds, default 300 s, tested on hardware), and fixes from a stress test with simulated nodes. Security-relevant: the operate skill is now visible to the model (it still refuses mesh-originated requests and every change needs the owner's explicit yes), and the key-conflict list is capped. The minimum OpenClaw version stays 2026.10.5.
