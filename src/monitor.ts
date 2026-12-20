@@ -19,9 +19,12 @@ import {
 import {
   appendGroupLogEntryOnce,
   GROUP_LOG_PRUNE_INTERVAL_MS,
+  MAX_LOGGED_REACTIONS_PER_HOUR,
   pruneGroupLog,
+  ReactionLogGate,
   resolveGroupLogLimits,
 } from "./group-log.js";
+import { cleanMeshText } from "./mesh-text.js";
 import { handleMeshtasticInbound } from "./inbound.js";
 import { ChannelKeyTable, formatPublicChannelWarning } from "./channel-key.js";
 import { mayLogGroupText, resolveOkToMqttPolicy } from "./ok-to-mqtt.js";
@@ -131,7 +134,7 @@ export function formatInboundLogLine(params: {
   if (!params.logMessageContent) {
     return `${meta} (${params.message.text.length} chars)`;
   }
-  return `${meta}: ${params.message.text.slice(0, 80)}`;
+  return `${meta}: ${cleanMeshText(params.message.text).replace(/\s+/g, " ").slice(0, 80)}`;
 }
 
 type MeshtasticPacket = {
@@ -684,26 +687,35 @@ export function monitorMeshtasticProvider(
       }
     };
 
+    // Sender consent (groupLog.respectOkToMqtt, default off): when on, traffic
+    // on a public-key channel is logged only when its sender set OK to
+    // MQTT, because the agent that reads the log sends it to a model provider.
+    const mayLog = (admitted: MeshtasticInboundMessage, packetId: number): boolean => {
+      const allowed = mayLogGroupText({
+        policy: okToMqttPolicy,
+        senderNodeNum: admitted.senderNodeNum,
+        channelIsPublic: channelIsPublic(admitted.meshChannel),
+        bitfield: packetBitfields.get(`${admitted.senderNodeNum}:${packetId}`),
+      });
+      if (!allowed) {
+        logger.debug?.(
+          `[${account.accountId}] group log: skipped packet ${admitted.messageId} on ${admitted.target}, sender did not set OK to MQTT`,
+        );
+      }
+      return allowed;
+    };
+
     const groupDigestHook = (admitted: MeshtasticInboundMessage) => {
       try {
         const packetId = Number(admitted.messageId);
-        // Sender consent (groupLog.respectOkToMqtt, default off): when on, a text
-        // on a public-key channel is logged only when its sender set OK to
-        // MQTT, because the agent that reads the log sends it to a model provider.
-        if (
-          !mayLogGroupText({
-            policy: okToMqttPolicy,
-            senderNodeNum: admitted.senderNodeNum,
-            channelIsPublic: channelIsPublic(admitted.meshChannel),
-            bitfield: packetBitfields.get(`${admitted.senderNodeNum}:${packetId}`),
-          })
-        ) {
-          logger.debug?.(
-            `[${account.accountId}] group log: skipped packet ${admitted.messageId} on ${admitted.target}, sender did not set OK to MQTT`,
-          );
+        if (!mayLog(admitted, packetId)) {
           return;
         }
-        const name = getNodeLongName(account.accountId, admitted.senderNodeNum);
+        const text = cleanMeshText(admitted.text);
+        if (!text) {
+          return;
+        }
+        const name = cleanMeshText(getNodeLongName(account.accountId, admitted.senderNodeNum) ?? "");
         const ts = new Date().toISOString();
         const written = appendGroupLogEntryOnce(
           {
@@ -712,14 +724,58 @@ export function monitorMeshtasticProvider(
             from: admitted.senderId,
             ...(name ? { name } : {}),
             ...(Number.isFinite(packetId) ? { packetId } : {}),
-            text: admitted.text,
+            text,
           },
           account.accountId,
           groupLogLimits,
         );
         if (written) {
-          groupAlertHook(admitted, ts, name);
+          groupAlertHook({ ...admitted, text }, ts, name);
         }
+      } catch (err) {
+        console.error(
+          `[${account.accountId}] meshtastic group digest write failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    };
+
+    // Emoji reactions on monitored channels (groupLog.reactions, default off).
+    // A log line and nothing else: no alert, no session event, no reply.
+    const reactionLogGate = new ReactionLogGate();
+    const groupReactionHook = (admitted: MeshtasticInboundMessage) => {
+      const reaction = admitted.reaction;
+      if (account.config.groupLog?.reactions !== true || !reaction) {
+        return;
+      }
+      try {
+        const packetId = Number(admitted.messageId);
+        if (!mayLog(admitted, packetId)) {
+          return;
+        }
+        const gate = reactionLogGate.decide();
+        if (gate !== "log") {
+          if (gate === "first-drop") {
+            console.log(
+              `[${account.accountId}] group log: more than ${MAX_LOGGED_REACTIONS_PER_HOUR} reactions in an hour, further ones are not logged`,
+            );
+          }
+          return;
+        }
+        const name = cleanMeshText(getNodeLongName(account.accountId, admitted.senderNodeNum) ?? "");
+        appendGroupLogEntryOnce(
+          {
+            ts: new Date().toISOString(),
+            channel: admitted.target,
+            from: admitted.senderId,
+            ...(name ? { name } : {}),
+            ...(Number.isFinite(packetId) ? { packetId } : {}),
+            kind: "reaction",
+            emoji: cleanMeshText(reaction.emoji),
+            ...(reaction.replyId ? { replyTo: reaction.replyId } : {}),
+          },
+          account.accountId,
+          groupLogLimits,
+        );
       } catch (err) {
         console.error(
           `[${account.accountId}] meshtastic group digest write failed: ${err instanceof Error ? err.message : String(err)}`,
@@ -802,6 +858,8 @@ export function monitorMeshtasticProvider(
         replayReceivedAt: dispatchOpts?.replayReceivedAt,
         onAdmittedGroup:
           message.isGroup && groupMonitorMode === "digest" ? groupDigestHook : undefined,
+        onAdmittedGroupReaction:
+          message.isGroup && groupMonitorMode === "digest" ? groupReactionHook : undefined,
       });
     };
 

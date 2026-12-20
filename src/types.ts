@@ -104,6 +104,8 @@ export type MeshtasticAccountConfig = {
     retentionHours?: number;
     /** Keep the file at most this many bytes by dropping the oldest entries (default 5242880). */
     maxBytes?: number;
+    /** Also log emoji reactions on monitored channels (default false). */
+    reactions?: boolean;
     /** On public-key channels, log a text only when its sender set OK to MQTT (default false). */
     respectOkToMqtt?: boolean;
     /** With respectOkToMqtt on: node ids that are always logged, e.g. your own handhelds. */
@@ -112,7 +114,7 @@ export type MeshtasticAccountConfig = {
   /** Keyword alerts on monitored channels (default off): logged group texts that match a keyword go to the alert feed. */
   groupAlerts?: {
     enabled?: boolean;
-    /** Words or phrases, matched case-insensitively as whole words in the message text only. */
+    /** Words or phrases, matched case-insensitively in the message text only, as whole words where the script has word boundaries. */
     keywords?: string[];
     /** Mesh channel indices (0-7) to watch; empty or missing means every monitored channel. */
     channels?: number[];
