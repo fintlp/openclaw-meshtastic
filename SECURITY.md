@@ -92,7 +92,7 @@ rather than instructional:
   is gone, pinned by tests.
   `groupTransmit: false` governs the OUTBOUND direction only: it does not stop
   inbound channel messages from triggering the agent.
-- **Hidden characters never reach the agent (unreleased).** Every inbound
+- **Hidden characters never reach the agent (since 2026.12.10).** Every inbound
   text, DM or channel, live or replayed, is cleaned once before the command
   check, the durability row, the held-DM store and the agent turn: C0/C1
   controls (except tab and line feed), bidi controls, zero-width characters,
