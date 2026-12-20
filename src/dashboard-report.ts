@@ -112,7 +112,7 @@ function accountSection(a: DashboardAccount, nowS: number): string {
   const order = ["0", "1", "2", "3", "4", "5", "6", "7", "unknown", "mqtt"];
   const hopKeys = order.filter((k) => a.stations.byHops24h[k]);
   const hopVals = hopKeys.map((k) => a.stations.byHops24h[k]!);
-  const hopLabels = hopKeys.map((k) => (k === "0" ? "direct" : k));
+  const hopLabels = hopKeys.map((k) => (k === "0" ? "direct" : k === "unknown" ? "?" : k));
   const rows = a.nodes
     .filter((x) => !x.self)
     .slice(0, MAX_TABLE_ROWS)
@@ -123,7 +123,7 @@ function accountSection(a: DashboardAccount, nowS: number): string {
     .join("");
   const caption =
     gl.mode === "digest"
-      ? `Group messages per hour, last ${n} h <span>log keeps ${gl.retentionHours} h · ${gl.entries} stored</span>`
+      ? `Group messages per hour, last ${escapeHtml(n)} h <span>log keeps ${escapeHtml(gl.retentionHours)} h · ${escapeHtml(gl.entries)} stored</span>`
       : "Group messages per hour <span>the group log is off</span>";
   const senders = gl.topSenders.length
     ? `<p class="note"><span class="k">Most active</span> ${gl.topSenders.map((t) => `${escapeHtml(t.name)} <b>${t.count}</b>`).join(" · ")}</p>`
@@ -134,7 +134,7 @@ function accountSection(a: DashboardAccount, nowS: number): string {
     `<figure><figcaption>${caption}</figcaption>${svgBars(gl.perHour, hourLabels, hourTitles)}</figure>`,
     senders,
     hopKeys.length
-      ? `<figure><figcaption>Stations heard in 24 h, by hops</figcaption>${svgBars(hopVals, hopLabels, hopKeys.map((k, i) => `${hopLabels[i]}: ${hopVals[i]}`), 560, 110)}</figure>`
+      ? `<figure><figcaption>Stations heard in 24 h, by hops</figcaption>${svgBars(hopVals, hopLabels, hopKeys.map((k, i) => `${k === "0" ? "direct" : k}: ${hopVals[i]}`), 560, 110)}</figure>`
       : "",
     rows
       ? `<div class="tw"><table><thead><tr><th>Station</th><th>Role</th><th class="num">Heard</th><th class="num">Hops</th><th class="num">SNR</th><th class="num">Batt</th></tr></thead><tbody>${rows}</tbody></table></div>`

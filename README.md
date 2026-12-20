@@ -10,7 +10,8 @@
 - **Emergency / backup channel.** When the internet dies, the mesh doesn't. A node on your LAN keeps your agent reachable when everything else is dark.
 - **Unattended-site monitor.** Put a node somewhere remote (attic, shed, mountain hut with a solar panel) and ask it how it's doing. Meshtastic's telemetry (battery, voltage, channel utilization) rides the same mesh as the chat.
 - **Field-expedition comms hub.** A gateway at base camp, handhelds in the field. Everyone DMs the hub; the hub answers: weather, schedules, "where is everybody."
-- **Node map on demand.** Ask "show me the mesh" on WhatsApp or Telegram and get a link that opens a map of every node your radio knows, with role and last heard. Zero airtime: the plugin keeps a node book file, your agent turns it into a geojson.io link (docs/meshtastic.md, "Node book").
+- **Node map on demand.** Ask "show me the mesh" on WhatsApp or Telegram and get a map of every station your gateway knows: your gateway in the centre, distance rings and bearings, colour by last heard. It is one offline HTML file (no map tiles, no network), and the agent sends it as a file or a screenshot. Zero airtime. An interactive geojson.io link is there too, on request. See [docs/DASHBOARDS.md](docs/DASHBOARDS.md).
+- **Dashboard and station reports.** A live dashboard in the Control UI and the OpenClaw apps, or a one-file station report for any chat or email: stations heard, channel use, the bot's airtime budget and channel traffic per hour. Read-only, no positions or keys. See [docs/DASHBOARDS.md](docs/DASHBOARDS.md).
 - **Mesh-community bot.** A pairing-gated assistant on your local mesh. New contacts get a pairing challenge, you approve the ones you know, and the defaults keep it from ever becoming airtime spam.
 
 Meshtastic is the largest LoRa mesh ecosystem there is: cheap hardware, phone apps for every platform, an enormous community. This plugin deliberately talks to your node the way the official apps do (protobuf over TCP/HTTP/serial), not through MQTT or any broker. Your messages never leave your LAN except over the radio itself.
@@ -434,10 +435,11 @@ Keep the radio firmware, OpenClaw and this plugin up to date. Each minimum below
 ## Documentation
 
 - [docs/meshtastic.md](docs/meshtastic.md): full configuration reference.
-- [bundled-skills/meshtastic-operate](bundled-skills/meshtastic-operate/SKILL.md): operator skill shipped with the plugin. Run `/meshtastic-operate` from an owner channel for status, pairing, updates and troubleshooting. Telegram shows it as `/meshtastic_operate`, because Telegram command names allow only letters, digits and underscores. Slash command only; it never enters a model prompt.
+- [bundled-skills/meshtastic-operate](bundled-skills/meshtastic-operate/SKILL.md): operator skill shipped with the plugin. Run `/meshtastic-operate` from an owner channel for status, pairing, updates and troubleshooting. Telegram shows it as `/meshtastic_operate`, because Telegram command names allow only letters, digits and underscores. It also loads on its own when you ask an owner channel about the mesh, and refuses requests that come in over the mesh.
   If `/meshtastic-operate` is missing after install: `openclaw doctor --fix` run before `channels.meshtastic` was configured switches the skill off, and it stays off after you configure the channel (host behaviour). Turn it back on with `openclaw config set skills.entries.meshtastic-operate.enabled true --strict-json`, then restart the gateway.
 - [skills/meshtastic-connect](skills/meshtastic-connect/SKILL.md): the onboarding skill on ClawHub (`@fintlp/meshtastic-connect`), published separately ([skills/CHANGELOG.md](skills/CHANGELOG.md)).
 - [docs/GROUP-LOG.md](docs/GROUP-LOG.md): the channel digest log, its format and limits, and how to have your agent summarize it.
+- [docs/DASHBOARDS.md](docs/DASHBOARDS.md): the live dashboard, station reports and the offline station map, with commands, options and the footer setting.
 - [docs/AGENT-SCOPING.md](docs/AGENT-SCOPING.md): a dedicated, tool-restricted agent for mesh traffic.
 - [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md): verified host/plugin/transport matrix, known interop quirks.
 - [docs/PUBLISHING.md](docs/PUBLISHING.md): the ClawHub release run-book.

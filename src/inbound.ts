@@ -261,6 +261,8 @@ export async function handleMeshtasticInbound(params: {
    * session. When set, the message never wakes a session.
    */
   onAdmittedGroup?: (message: MeshtasticInboundMessage) => void | Promise<void>;
+  /** Digest mode: receives admitted channel reactions, which never go to onAdmittedGroup. */
+  onAdmittedGroupReaction?: (message: MeshtasticInboundMessage) => void | Promise<void>;
   /**
    * Set only when the owner approved this held weak-encryption DM with
    * /meshtastic_approve. Skips the hold for this one message; every other
@@ -448,6 +450,13 @@ export async function handleMeshtasticInbound(params: {
       runtime.log?.(
         `meshtastic: drop reaction from ${message.senderId} (admission=${access.ingress.admission})`,
       );
+      return;
+    }
+    if (message.isGroup && params.onAdmittedGroup) {
+      // Digest mode: channel traffic never reaches an agent session, so a
+      // reaction is not queued as a system event either, whatever message id
+      // it claims to point at. The hook may write it to the group log.
+      await params.onAdmittedGroupReaction?.(message);
       return;
     }
     const replyId = message.reaction.replyId;
@@ -940,36 +949,38 @@ export async function handleMeshtasticInbound(params: {
             runtime.error?.(`meshtastic: failed updating session meta: ${String(err)}`);
           },
         },
-        onFinalize: (result: {
-          dispatched: boolean;
-          admission?: { kind?: string };
-          dispatchResult?: { deferredToActiveRun?: "steer" | "followup" } | null;
-        }) => {
-          if (!store || durabilityEventId === undefined) {
-            return;
-          }
-          if (result.dispatchResult?.deferredToActiveRun === "followup") {
-            // Queued behind a busy session: the host has ACCEPTED it into its
-            // follow-up queue (review round-3 m6) — mark dispatched. Residual,
-            // documented: the queue is in-memory, so a host crash before the
-            // drain loses that one follow-up; no plugin can close that gap.
-            runtime.log?.(
-              `meshtastic: event ${durabilityEventId} accepted into the host follow-up queue`,
-            );
-            store.markDispatched(account.accountId, durabilityEventId);
-            return;
-          }
-          if (result.dispatched && result.admission?.kind === "dispatch") {
-            store.markDispatched(account.accountId, durabilityEventId);
-          } else {
-            store.releaseClaim(
-              account.accountId,
-              durabilityEventId,
-              `turn not dispatched (${result.admission?.kind ?? "unknown"})`,
-            );
-          }
-        },
       }),
+      // On the adapter, not on the resolved turn: the host ignores it there and
+      // the durability row would stay inflight and replay after a restart.
+      onFinalize: (result: {
+        dispatched: boolean;
+        admission?: { kind?: string };
+        dispatchResult?: { deferredToActiveRun?: "steer" | "followup" } | null;
+      }) => {
+        if (!store || durabilityEventId === undefined) {
+          return;
+        }
+        if (result.dispatchResult?.deferredToActiveRun === "followup") {
+          // Queued behind a busy session: the host has ACCEPTED it into its
+          // follow-up queue (review round-3 m6) — mark dispatched. Residual,
+          // documented: the queue is in-memory, so a host crash before the
+          // drain loses that one follow-up; no plugin can close that gap.
+          runtime.log?.(
+            `meshtastic: event ${durabilityEventId} accepted into the host follow-up queue`,
+          );
+          store.markDispatched(account.accountId, durabilityEventId);
+          return;
+        }
+        if (result.dispatched && result.admission?.kind === "dispatch") {
+          store.markDispatched(account.accountId, durabilityEventId);
+        } else {
+          store.releaseClaim(
+            account.accountId,
+            durabilityEventId,
+            `turn not dispatched (${result.admission?.kind ?? "unknown"})`,
+          );
+        }
+      },
     },
   });
   } catch (err) {
