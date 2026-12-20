@@ -278,7 +278,7 @@ traffic while keeping the primary agent on Telegram/Discord/etc.
         id: "meshtastic",
         workspace: "~/.openclaw/workspace-meshtastic",
         model: { primary: "openrouter/deepseek/deepseek-v4-flash" },
-        tools: { profile: "messaging" },
+        tools: { profile: "minimal" },
       },
     ],
   },
