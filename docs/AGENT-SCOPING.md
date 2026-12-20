@@ -63,6 +63,10 @@ An agent that serves other people (contacts, test nodes, anyone who is not you) 
 
 The host's own check only covers `"open"` policies. The plugin check is best-effort: it reads profiles, allow, alsoAllow and deny lists from `agents.entries` (and the older `agents.list`), but not sandboxing or exec approvals.
 
+## Two tiers: guests and your own nodes
+
+To let friends chat while your own handheld reaches your main agent, bind the channel to a guest agent without tools and add one exact `peer` binding per own node. The operate skill has the steps: `bundled-skills/meshtastic-operate/access-tiers.md`, or ask your agent "set up access tiers".
+
 ## Group sessions (opt in only)
 
 Inbound channel traffic is off by default (`groupPolicy: "disabled"`). If you enable it:

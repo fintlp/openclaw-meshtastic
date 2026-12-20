@@ -377,7 +377,7 @@ To route Meshtastic messages to a separate, tool-restricted agent (its own works
 }
 ```
 
-With one agent, Meshtastic traffic goes to that agent. With two or more, set `agents.defaults.systemAgent` or bind every channel you run, because `channel: "*"` is not a wildcard. [docs/AGENT-SCOPING.md](docs/AGENT-SCOPING.md) explains the recipe, group tool policy and physical actions.
+To let friends chat while only your own nodes reach your main agent, ask your agent to "set up access tiers" (recipe in the operate skill). With one agent, Meshtastic traffic goes to that agent. With two or more, set `agents.defaults.systemAgent` or bind every channel you run, because `channel: "*"` is not a wildcard. [docs/AGENT-SCOPING.md](docs/AGENT-SCOPING.md) explains the recipe, group tool policy and physical actions.
 
 ### 4. Environment variables (default account)
 
