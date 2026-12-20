@@ -15,7 +15,9 @@
     "README.md",
     "LICENSE",
     "assets/icon.png",
-    "bundled-skills/**"
+    "bundled-skills/**",
+    "!bundled-skills/**/__pycache__/**",
+    "!**/*.pyc"
   ],
   "scripts": {
     "build": "node scripts/build.mjs",

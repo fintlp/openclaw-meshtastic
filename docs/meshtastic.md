@@ -278,7 +278,7 @@ traffic while keeping the primary agent on Telegram/Discord/etc.
         id: "meshtastic",
         workspace: "~/.openclaw/workspace-meshtastic",
         model: { primary: "openrouter/deepseek/deepseek-v4-flash" },
-        tools: { profile: "messaging" },
+        tools: { profile: "minimal" },
       },
     ],
   },
@@ -537,6 +537,8 @@ colour by last heard, a triangle for reduced position precision, far stations
 on the edge ring, and a table sorted by distance. No map tiles, no scripts, no
 network; the agent sends the file or a screenshot of it. Nothing leaves the
 machine except what the agent sends to the owner.
+
+Options, sample images and the live dashboard and station report: [DASHBOARDS.md](DASHBOARDS.md).
 
 For an interactive web map, the agent can instead build a link whose map is
 drawn by [geojson.io](https://geojson.io) in the browser:
