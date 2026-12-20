@@ -92,6 +92,16 @@ rather than instructional:
   is gone, pinned by tests.
   `groupTransmit: false` governs the OUTBOUND direction only: it does not stop
   inbound channel messages from triggering the agent.
+- **Hidden characters never reach the agent (unreleased).** Every inbound
+  text, DM or channel, live or replayed, is cleaned once before the command
+  check, the durability row, the held-DM store and the agent turn: C0/C1
+  controls (except tab and line feed), bidi controls, zero-width characters,
+  Unicode tag characters and stray variation selectors are removed. These can
+  hide instructions that a model reads but a person never sees, or reverse the
+  order a person reads. Visible text in every script, line breaks and emoji
+  stay as they are. A text that holds nothing else is dropped. This is not a
+  filter for hostile wording: a plainly written injection still arrives, so
+  the agent's tool policy (docs/AGENT-SCOPING.md) stays the real guard.
 - **Group tool restrictions remain additive (2026.11.2, MCP05 / #40):**
   `groups.<id>.toolsBySender` accepts deny-only rules and adds them to the
   group-wide `tools` baseline; wildcard and exact-group maps both apply. Sender
