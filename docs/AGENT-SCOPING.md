@@ -24,7 +24,7 @@ Route Meshtastic to its own agent with its own workspace and a tool deny list. I
       main: { workspace: "~/.openclaw/workspace" },
       mesh: {
         workspace: "~/.openclaw/workspace-mesh",
-        tools: { deny: ["exec", "process", "write", "edit", "apply_patch", "gateway", "sessions_spawn"] },
+        tools: { profile: "minimal" }, // replies only: no shell, no file writes, no sends to other channels or sessions
       },
     },
   },
@@ -44,9 +44,24 @@ Checked with `openclaw config validate` and the route resolver on OpenClaw 2026.
 
 Keep secrets out of the mesh agent's workspace and memory. Anything it can read is one persuasive DM away from disclosure.
 
+If the mesh agent needs more than the `minimal` profile, start from a full profile and deny everything that reaches beyond the mesh:
+
+```json5
+tools: { deny: ["group:runtime", "group:fs", "ls", "group:sessions", "sessions_create", "group:messaging", "group:automation", "group:nodes", "group:ui", "group:web"] },
+```
+
+`gateway` and `cron` are in `group:automation`; the host already refuses them to senders who are not the owner, the deny makes it explicit. `group:fs` includes `read`, so a mesh message cannot have a private file read out. `group:web` is in the list because a fetched URL can carry data out. Checked against the OpenClaw 2026.12.3 tool builder for a non-owner mesh sender on the coding profile: what is left is the goal tools only.
+
+An agent that serves other people (contacts, test nodes, anyone who is not you) is safest with no tools at all: `tools: { deny: ["*"] }`. It still answers; replies are not a tool.
+
 ### The audit checks this for you
 
-`openclaw security audit` reports a plugin finding when mesh traffic can reach an agent whose tool policy leaves any of `exec`, `process`, `code_execution`, `write`, `edit` or `apply_patch` available: `warn` for DMs (`info` with `dmIdentity: "strict"`), and `warn` for every channel in `groupMonitorMode: "session"` without a `groups.<id>.tools` baseline that blocks them. The host's own check only covers `"open"` policies. The plugin check is best-effort: it reads profiles, allow, alsoAllow and deny lists, but not sandboxing or exec approvals.
+`openclaw security audit` reports two plugin findings per route, `warn` for DMs (`info` with `dmIdentity: "strict"`) and `warn` for every channel in `groupMonitorMode: "session"` without a `groups.<id>.tools` baseline that blocks the tools:
+
+- `dm_agent_tools` / `group_agent_tools`: the agent still has shell or file-write tools (`exec`, `process`, `code_execution`, `write`, `edit`, `apply_patch`).
+- `dm_agent_reach` / `group_agent_reach`: the agent can act outside the mesh: `message` (send on your other channels); `sessions_send`, `sessions_spawn`, `conversations_send`, `conversations_turn` (push text into other sessions, your main session included); `sessions`, `sessions_list`, `sessions_history`, `sessions_search`, `sessions_create`, `conversations_list`, `subagents` (list and read other sessions: with `tools.sessions.visibility: "all"` that is every chat the gateway holds); `read`, `ls` (files); `nodes`, `computer` or `browser`. The `messaging` profile carries the message and session tools, so it is not a safe choice for a mesh agent.
+
+The host's own check only covers `"open"` policies. The plugin check is best-effort: it reads profiles, allow, alsoAllow and deny lists from `agents.entries` (and the older `agents.list`), but not sandboxing or exec approvals.
 
 ## Group sessions (opt in only)
 

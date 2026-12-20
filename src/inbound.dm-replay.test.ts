@@ -1,4 +1,7 @@
-import { buildChannelInboundEventContext } from "openclaw/plugin-sdk/channel-inbound";
+import {
+  buildChannelInboundEventContext,
+  runChannelInboundEvent,
+} from "openclaw/plugin-sdk/channel-inbound";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,9 +31,8 @@ const T0 = Date.UTC(2026, 11, 1, 12, 0, 0);
 
 type RunArgs = {
   adapter: {
-    resolveTurn: () => {
-      onFinalize?: (result: { dispatched: boolean; admission?: { kind?: string } }) => void;
-    };
+    resolveTurn: () => unknown;
+    onFinalize?: (result: { dispatched: boolean; admission?: { kind?: string } }) => void;
   };
 };
 
@@ -80,7 +82,8 @@ function installRuntime(run: (args: RunArgs) => Promise<unknown>) {
 
 /** A host that finishes the turn: the durability row is marked dispatched. */
 const finishingRun = async (args: RunArgs) => {
-  args.adapter.resolveTurn().onFinalize?.({ dispatched: true, admission: { kind: "dispatch" } });
+  args.adapter.resolveTurn();
+  args.adapter.onFinalize?.({ dispatched: true, admission: { kind: "dispatch" } });
   return { dispatched: true };
 };
 
@@ -165,6 +168,7 @@ describe("DM replay after the dedupe window (#93)", () => {
     store?.close();
     store = null;
     clearMeshtasticRuntime();
+    vi.unstubAllEnvs();
     vi.useRealTimers();
   });
 
@@ -304,5 +308,35 @@ describe("DM replay after the dedupe window (#93)", () => {
     vi.setSystemTime(T0 + 25 * HOUR);
     await deliver({ message: msg, runtime, durability: store, acct: groupAccount });
     expect(inboundRun).toHaveBeenCalledTimes(2);
+  });
+
+  // The mocks above call the hook themselves. This one goes through the host's
+  // real turn runner, so a hook in a place the host does not read fails here.
+  it("the host's turn runner marks an answered DM dispatched, so a restart does not replay it", async () => {
+    // Keep the host's own state out of the developer's real one.
+    vi.stubEnv("OPENCLAW_STATE_DIR", dir);
+    installRuntime(async (args) =>
+      runChannelInboundEvent({
+        ...args,
+        adapter: {
+          ...args.adapter,
+          resolveTurn: () => ({
+            channel: "meshtastic",
+            accountId: "default",
+            routeSessionKey: "agent:meshtastic:meshtastic:direct:!00000002",
+            storePath: join(dir, "sessions.json"),
+            ctxPayload: { SessionKey: "agent:meshtastic:meshtastic:direct:!00000002" },
+            recordInboundSession: async () => undefined,
+            runDispatch: async () => ({
+              queuedFinal: true,
+              counts: { tool: 0, block: 0, final: 1 },
+            }),
+          }),
+        },
+      } as never),
+    );
+    await deliver({ message: dm(), runtime: runtimeEnv(), durability: store });
+    expect(store!.findDuplicate("default", "packet:2:3735928559")?.state).toBe("dispatched");
+    expect(store!.pendingCount("default")).toBe(0);
   });
 });
