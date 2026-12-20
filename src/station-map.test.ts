@@ -43,6 +43,7 @@ describe.skipIf(!hasPython)("station-map.py", () => {
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
     expect(html).toContain("default-src 'none'");
     expect(html).toContain("1 station(s) beyond 4.0 km");
+    expect(html).toContain('<td class="num">1</td><td>client</td>');
     expect(html).toMatch(/<footer>Generated with <a href="https:\/\/github\.com\/fintlp\/openclaw-meshtastic">openclaw-meshtastic v[\d.]+<\/a> for OpenClaw by fintlp<\/footer>/);
   });
 
