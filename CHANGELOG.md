@@ -16,7 +16,7 @@ Added
 
 Changed
 
-- CI: the workflow token is now read-only (permissions: contents: read) for every CI job. The manual npm publish workflow is removed: the plugin is distributed through ClawHub only (publishToNpm false), so a workflow that could publish to npm with a stored token was an unneeded way in. __pycache__ and *.pyc are ignored and kept out of the package, so a Python cache from running the bundled station map can never ship.
+- CI: the workflow token is now read-only (permissions: contents: read) for every CI job. The manual npm publish workflow is removed: the plugin is distributed through ClawHub only (publishToNpm false), so a workflow that could publish to npm with a stored token was an unneeded way in.
 
 ## 2026.12.9 - 2026-12-18
 

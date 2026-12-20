@@ -16,7 +16,7 @@
     "LICENSE",
     "assets/icon.png",
     "bundled-skills/**",
-    "!**/__pycache__/**",
+    "!bundled-skills/**/__pycache__/**",
     "!**/*.pyc"
   ],
   "scripts": {
