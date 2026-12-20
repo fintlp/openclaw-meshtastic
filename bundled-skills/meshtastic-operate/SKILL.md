@@ -29,6 +29,7 @@ When the owner asks "what can we do?", "what is this good for?" or similar, answ
 | Use case | Example ask | What it needs |
 | --- | --- | --- |
 | Talk to the agent from a handheld, off grid | "Can I message you from my radio?" | A paired DM (see Pairing). PKI-encrypted DMs; each reply costs airtime |
+| Safe access for friends, full access for the owner | "Let my friend chat with you by radio, but nothing more" | Access tiers [confirm]: recipe `{baseDir}/access-tiers.md` |
 | Who is on the mesh right now | "Which stations did we hear today?", "Which nodes are routers?", "Who is closest?" | Nothing: the node book (see Mesh questions). No airtime |
 | Battery and health of nodes | "Which nodes are low on battery?", "Is anything on solar?" | Nothing: telemetry in the node book |
 | How busy the channel is, how our radio is doing | "How busy is the channel?", "How many packets went bad?" | Nothing: own radio stats and channel use |
@@ -54,7 +55,7 @@ openclaw plugins list
 
 Healthy: status shows meshtastic ok. At startup the plugin warns when the node's firmware is older than 2.7.15 (CVE-2025-53627); recommend a firmware update when that line appears.
 
-Security check: `openclaw security audit` includes plugin findings `channels.meshtastic.<account>.dm_agent_tools` and `.dm_agent_reach` (warn, or info with `dmIdentity: "strict"`), or `.group_agent_tools.<channel>` and `.group_agent_reach.<channel>` (warn). The first pair means mesh traffic reaches an agent that still has shell or file-write tools (`exec`, `process`, `code_execution`, `write`, `edit`, `apply_patch`); the second that it can act outside the mesh (`message`, `sessions_send`, `sessions_spawn`, `conversations_send`, `conversations_turn`, `nodes`, `computer`, `browser`). Report them to the owner with the agent's name; narrowing that agent's tools (for example `tools.profile: "minimal"`) or routing mesh traffic to a dedicated agent is the owner's decision. See docs/AGENT-SCOPING.md.
+Security check: `openclaw security audit` includes plugin findings `channels.meshtastic.<account>.dm_agent_tools` and `.dm_agent_reach` (warn, or info with `dmIdentity: "strict"`), or `.group_agent_tools.<channel>` and `.group_agent_reach.<channel>` (warn). The first pair means mesh traffic reaches an agent that still has shell or file-write tools (`exec`, `process`, `code_execution`, `write`, `edit`, `apply_patch`); the second that it can act outside the mesh (`message`, `sessions_send`, `sessions_spawn`, `conversations_send`, `conversations_turn`, `nodes`, `computer`, `browser`). Report them to the owner with the agent's name; narrowing that agent's tools (for example `tools.profile: "minimal"`) or routing mesh traffic to a dedicated agent is the owner's decision. To separate approved contacts from the owner's own nodes, follow `{baseDir}/access-tiers.md`. When the owner asks who has access, do its section 5 check. See docs/AGENT-SCOPING.md.
 
 ## Pairing (default `dmPolicy: "pairing"`)
 
@@ -63,7 +64,7 @@ openclaw pairing list meshtastic
 openclaw pairing approve meshtastic <code>
 ```
 
-Approve only senders the owner knows. The Control UI has the same list under Settings, Channels, DM access requests.
+Approve only senders the owner knows. Approval decides who gets in, not what they may do: an approved contact reaches the agent this channel is bound to, with all its tools. So before the first approval check two things: `openclaw config get commands.ownerAllowFrom` is not empty (otherwise the approved mesh contact is recorded as command owner), and the contact will land on a restricted guest agent. If there is none yet, say so and offer `{baseDir}/access-tiers.md`. New contacts always start in the Standard tier; only nodes the owner holds go to the main agent. The Control UI has the same list under Settings, Channels, DM access requests.
 
 ## Held weak-encryption DMs (`weakDmHold: "hold"`, default)
 
