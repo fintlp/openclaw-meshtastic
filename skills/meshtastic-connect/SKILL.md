@@ -1,27 +1,57 @@
 ---
 name: meshtastic-connect
-description: Send and receive Meshtastic LoRa messages from your OpenClaw agent. Installs @fintlp/openclaw-meshtastic, probe-first setup, first DM, common fixes.
+description: Put your OpenClaw agent on Meshtastic. Chat by radio, daily mesh summaries, keyword alerts, station stats, maps. Installs @fintlp/openclaw-meshtastic.
 homepage: https://github.com/fintlp/openclaw-meshtastic
 ---
 
 # Meshtastic Connect
 
-Get a user's OpenClaw agent onto their Meshtastic mesh: reachable by DM from any node in range, fully local, no MQTT, no cloud. The path below is verified against live hardware. Follow it in order and the user is connected in about 3 minutes once their node is on the LAN.
+Put a user's OpenClaw agent on their Meshtastic mesh. People they approve can message the agent from any radio in range, and the agent keeps an eye on the mesh for them: who is on air, how busy the channel is, which batteries are running low and what was said on the channels today. Everything runs locally: no MQTT, no cloud, no internet between the radio and the agent. The setup below is tested on real hardware and takes about 3 minutes once the node is on the LAN.
 
 ## When to use this
+
+Getting connected:
 
 - "I want my OpenClaw agent to speak Meshtastic"
 - "Connect my AI to my LoRa mesh" (and the user's radios run Meshtastic)
 - "Let people DM my bot from the radio"
 - "My Meshtastic channel stopped working after an OpenClaw update"
 
+What people ask for once it runs:
+
+- "What happened on the mesh today?" or "Summarize the public channel every evening"
+- "Tell me when someone writes 'help' or 'emergency' on the channel"
+- "Which stations did we hear today, and who is closest?"
+- "Which nodes are low on battery?" or "How busy is the channel?"
+- "Show me a map of the mesh" or "Send me a station report with charts"
+- "Can I reach my agent by radio when the internet is down?"
+
+If the plugin is already installed, these questions belong to the bundled `meshtastic-operate` skill (see "Maintenance & support"). This skill gets the user there.
+
 **Which mesh?** Meshtastic and MeshCore are different firmware and do not talk to each other. If the user's node runs MeshCore (phone app "MeshCore", companion TCP port 5000), use the sibling skill `@fintlp/meshcore-connect` instead. If unsure, ask which app the user pairs the radio with.
 
 ## What the user gets
 
-- Their own agent, answering DMs from any Meshtastic radio in range, with zero internet in the loop.
-- Safe defaults out of the box: new contacts need approval, nothing is transmitted on channels unless the operator opts in, and outbound airtime is capped.
-- Messages already received when the gateway restarts or updates are kept and answered afterwards (at-least-once).
+**Their agent, on the radio**
+
+- A private chat with their own agent from any Meshtastic radio in range, with PKI-encrypted DMs and no internet in the loop. It is the same agent that already knows their notes, calendar and home automation.
+- A backup line when the internet is down: a node on the LAN keeps the agent reachable, and messages that arrived before a gateway restart or update are answered afterwards.
+- Friends can chat with a guest agent that has no tools, while the owner's own radio reaches the full agent (access tiers, set up by the operate skill).
+
+**A view of the mesh**
+
+- **Summaries:** "what happened today?" gets a real answer. Hourly or daily digests of the channels the user chooses to log (main topics, active stations, anything urgent, other languages translated), sent to their own WhatsApp, Telegram or other chat, or by email if the agent has a mail tool.
+- **Keyword alerts:** a note to the owner's chat as soon as someone writes "help", "emergency" or any word they pick (at most 6 alerts per hour).
+- **Station stats from the radio:** who was heard in the last hour or today, hops and signal, which nodes are routers or came via MQTT, other nodes' battery, voltage and channel use, and the own radio's packet counters and noise floor.
+- **Dashboard and reports:** a live dashboard in the Control UI and the OpenClaw apps, refreshed every minute, or a station report with charts (stations heard, channel traffic per hour, channel use, the bot's airtime budget) sent as an image to any chat or email.
+- **Station map:** an offline map with the gateway in the centre, distance rings, bearings and colour by last heard. No map tiles, no network, for the owner only.
+
+**A good neighbour on air**
+
+- New contacts need approval, the bot never transmits on channels unless the owner turns that on, and it stays under 9% airtime per rolling hour (EU868 allows 10%). Circuit breakers stop a runaway session before it can flood the mesh.
+- Stats, dashboard, report and map only read what the radio already reports: zero airtime.
+
+Summaries and keyword alerts need channel logging, which is off by default because it stores other people's channel messages for up to 72 hours. The operate skill asks before turning it on. Stats, dashboard, report and map work right away, with no setting change.
 
 ## Prerequisites (check BEFORE installing)
 
@@ -89,23 +119,26 @@ If the gateway runs under a service manager (launchd, systemd), stop and start i
 
 ## Suggest a use (once connected)
 
-When the user asks "what can I do with this now?", offer one of these:
+When the user asks "what can I do with this now?", offer two or three of these, picked for their setup, and offer to set one up. With plugin 2026.12.9 or newer, the bundled operate skill has the full list with what each one needs.
 
 1. **Off-grid assistant** (default): a full agent session per admitted DM peer. Pair strangers deliberately.
-2. **Emergency / backup channel:** a node on the LAN keeps the agent reachable when the internet is down. Durability is on by default and replays admitted messages after gateway updates or crashes, at-least-once, so a restart mid-turn can duplicate a reply. Replays older than one hour are dropped as stale. Nothing is received while the gateway itself is down.
-3. **Unattended-site monitor:** a node in a shed, attic or hut; the agent answers DMs about what the node book shows (last heard, SNR, hops, role).
-4. **Field-expedition hub:** a base-camp gateway; approve each handheld once (pairing) and the hub answers everyone by DM.
-5. **Mesh-community bot:** pairing-gated, and with `groupTransmit` off it cannot speak on channels at all.
-6. **Cross-channel bridge:** a mesh DM can trigger effects on the agent's other channels (WhatsApp, notes, reminders). Never for unpaired strangers, and the other channels' policies still apply.
-7. **Node map on demand:** see the next section.
+2. **Daily mesh briefing:** an evening summary of the logged channels: main topics, active stations and anything urgent, translated where needed. Needs channel logging, which the operate skill asks about first. For stations heard and batteries, ask separately (item 4).
+3. **Keyword alerts:** a note to the owner's chat when someone writes "help", "emergency" or another chosen word on a logged channel.
+4. **Mesh questions on demand:** "who did we hear today?", "which nodes are low on battery?", "how busy is the channel?". Answered from the radio's own data, no setting change, no airtime.
+5. **Dashboard, report and map:** a live dashboard in the Control UI or the OpenClaw apps, a station report with charts as an image for any chat, and an offline station map (see "Node map on demand").
+6. **Emergency / backup channel:** a node on the LAN keeps the agent reachable when the internet is down. Durability is on by default and replays admitted messages after gateway updates or crashes, at-least-once, so a restart mid-turn can duplicate a reply. Replays older than one hour are dropped as stale. Nothing is received while the gateway itself is down.
+7. **Unattended-site monitor:** a node in a shed, attic or hut; the agent answers questions about what the node book shows (last heard, SNR, hops, role, battery).
+8. **Field-expedition hub:** a base-camp gateway; approve each handheld once (pairing) and the hub answers everyone by DM.
+9. **Mesh-community bot:** pairing-gated, and with `groupTransmit` off it cannot speak on channels at all.
+10. **Cross-channel bridge:** a mesh DM can trigger effects on the agent's other channels (WhatsApp, notes, reminders). Never for unpaired strangers, and the other channels' policies still apply.
 
-Before suggesting 1, 4, 5 or 6, point the user at "Optional: dedicate an agent to mesh traffic" in the [plugin README](https://github.com/fintlp/openclaw-meshtastic/blob/main/README.md): a mesh DM opens a full agent session, so decide which tools mesh peers may use. With plugin 2026.12.10 or newer, the bundled operate skill can set this up step by step: ask the agent to "set up access tiers". Approved contacts then chat with a guest agent that has no tools, and only the user's own nodes reach the main agent. Allowlists are policy, not identity; high-impact actions (locks, alarms, purchases) need out-of-band confirmation.
+Before suggesting 1, 8, 9 or 10, point the user at "Optional: dedicate an agent to mesh traffic" in the [plugin README](https://github.com/fintlp/openclaw-meshtastic/blob/main/README.md): a mesh DM opens a full agent session, so decide which tools mesh peers may use. With plugin 2026.12.10 or newer, the bundled operate skill can set this up step by step: ask the agent to "set up access tiers". Approved contacts then chat with a guest agent that has no tools, and only the user's own nodes reach the main agent. Allowlists are policy, not identity; high-impact actions (locks, alarms, purchases) need out-of-band confirmation.
 
 ## Node map on demand
 
 The plugin writes `~/.openclaw/state/meshtastic-nodes.json` (named accounts: `meshtastic-nodes.<accountId>.json`): every known node with name, role, `lat`/`lon` (when shared), `lastHeard` (epoch seconds), `precisionBits` and `self`. These are the real-world positions of other people's radios. Treat the file and anything derived from it as sensitive (it is written mode 0600; keep it out of shared folders).
 
-For "show me the mesh" with plugin 2026.12.10 or newer, use the bundled operate skill's offline map: `python3 <plugin dir>/bundled-skills/meshtastic-operate/station-map.py` writes one static HTML file (gateway in the centre, distance rings and bearings, no map tiles, no network) to `~/.openclaw/state/reports/meshtastic-map.html`; send it as a file or a screenshot, to the owner only. Guide: [docs/DASHBOARDS.md](https://github.com/fintlp/openclaw-meshtastic/blob/main/docs/DASHBOARDS.md). On older releases, prefer the local path: keep nodes with lat/lon, build a GeoJSON FeatureCollection (coordinates `[lon, lat]`), write it to a local file and open it in a local or offline viewer. Nothing leaves the machine. A `precisionBits` value below 32 means the position is an area, not a point.
+For "show me the mesh" with plugin 2026.12.10 or newer, use the bundled operate skill's offline map: `python3 <plugin dir>/bundled-skills/meshtastic-operate/station-map.py` writes one static HTML file (gateway in the centre, distance rings and bearings, no map tiles, no network) to `~/.openclaw/state/reports/meshtastic-map.html`. OpenClaw does not send `.html` files as chat attachments, so open the file with the browser tool and send a full-page screenshot (PNG) or a PDF, to the owner only. Guide: [docs/DASHBOARDS.md](https://github.com/fintlp/openclaw-meshtastic/blob/main/docs/DASHBOARDS.md). On older releases, prefer the local path: keep nodes with lat/lon, build a GeoJSON FeatureCollection (coordinates `[lon, lat]`), write it to a local file and open it in a local or offline viewer. Nothing leaves the machine. A `precisionBits` value below 32 means the position is an area, not a point.
 
 The zero-airtime shortcut is a `https://geojson.io/#data=data:application/json,<encodeURIComponent(json)>` link. Generate it only on an explicit owner request, and attach the warning: the fragment is never sent to geojson.io's server (the page decodes it locally), but opening the link exposes every coordinate to the viewer's JavaScript and to basemap tile servers, and the full link stays in chat and browser history, so anyone holding it sees the nodes. Owner only, never in reply to a mesh DM session. Full recipe: [docs/meshtastic.md](https://github.com/fintlp/openclaw-meshtastic/blob/main/docs/meshtastic.md), "Node book".
 

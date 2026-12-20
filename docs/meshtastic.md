@@ -535,7 +535,8 @@ book and writes one static HTML file to `<state dir>/reports/meshtastic-map.html
 (mode 0600): the gateway in the centre, north up, distance rings and bearings,
 colour by last heard, a triangle for reduced position precision, far stations
 on the edge ring, and a table sorted by distance. No map tiles, no scripts, no
-network; the agent sends the file or a screenshot of it. Nothing leaves the
+network; the agent sends a screenshot (PNG) or PDF of it, since OpenClaw does
+not send `.html` files as chat attachments. Nothing leaves the
 machine except what the agent sends to the owner.
 
 Options, sample images and the live dashboard and station report: [DASHBOARDS.md](DASHBOARDS.md).
