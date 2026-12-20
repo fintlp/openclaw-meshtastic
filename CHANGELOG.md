@@ -34,6 +34,7 @@ Added
 Changed
 
 - CI: the workflow token is now read-only (permissions: contents: read) for every CI job. The manual npm publish workflow is removed: the plugin is distributed through ClawHub only (publishToNpm false), so a workflow that could publish to npm with a stored token was an unneeded way in.
+- CI: the GitHub Actions (actions/checkout v7.0.1, actions/setup-node v7.2.0) are pinned to full commit SHAs instead of the movable v7 tag, so a changed or hijacked tag cannot change what runs in CI. Same versions as before, no behaviour change.
 
 Fixed
 
