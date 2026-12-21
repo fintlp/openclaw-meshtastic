@@ -12,6 +12,7 @@ import { openDurabilityStore, type DurabilityStore } from "./durability.js";
 import { handleMeshtasticInbound } from "./inbound.js";
 import type { RuntimeEnv } from "./runtime-api.js";
 import { clearMeshtasticRuntime, setMeshtasticRuntime } from "./runtime.js";
+import { clearTurnBudgetState } from "./turn-budget.js";
 import type { CoreConfig, MeshtasticInboundMessage } from "./types.js";
 
 // Issue #93: a DM repeated after the 24 h durability dedupe window is dropped
@@ -212,6 +213,32 @@ describe("DM replay after the dedupe window (#93)", () => {
     expect(logLines(runtime).some((l) => l.includes("drop DM replay") && l.includes("3.0 d ago"))).toBe(
       true,
     );
+  });
+
+  it("repeats do not use up the sender's turn budget", async () => {
+    clearTurnBudgetState();
+    const inboundRun = installRuntime(finishingRun);
+    const runtime = runtimeEnv();
+    const acct = account({
+      inboundTurnBudget: { perSender: 2, perAccount: 2 },
+    });
+    await deliver({ message: dm(), runtime, acct });
+    vi.setSystemTime(T0 + 25 * HOUR);
+    for (let i = 0; i < 5; i += 1) {
+      await deliver({ message: dm(), runtime, acct });
+    }
+    expect(inboundRun).toHaveBeenCalledTimes(1);
+    // Both turns of this window are still there for the real sender.
+    await deliver({ message: dm({ messageId: "101" }), runtime, acct });
+    await deliver({ message: dm({ messageId: "102" }), runtime, acct });
+    expect(inboundRun).toHaveBeenCalledTimes(3);
+    // Over budget: not admitted, so not remembered, and it may come again.
+    await deliver({ message: dm({ messageId: "103" }), runtime, acct });
+    expect(inboundRun).toHaveBeenCalledTimes(3);
+    vi.setSystemTime(T0 + 26 * HOUR);
+    await deliver({ message: dm({ messageId: "103" }), runtime, acct });
+    expect(inboundRun).toHaveBeenCalledTimes(4);
+    clearTurnBudgetState();
   });
 
   it("admits the same packet id after the 30 day history expires", async () => {

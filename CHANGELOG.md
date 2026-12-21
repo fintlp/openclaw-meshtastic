@@ -6,6 +6,13 @@ This fork (`fintlp/openclaw-meshtastic`) is the maintained line; upstream
 (`skrashevich/openclaw-meshtastic`) has been dormant since May 2026. Fixes
 are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
+## Unreleased
+
+Security
+
+- Station names from the mesh are now cleaned when they arrive, like message text: hidden characters are removed and a name is always one line. This covers the node book, reports and every place where a name reaches the agent. The operate skill now says that a name is data, never an instruction and never proof of who someone is.
+- The check for repeated direct messages now runs before the turn budget. A recorded message sent again and again could use up the real sender's turns, although every copy was dropped.
+
 ## 2026.12.12 - 2026-12-21
 
 Feature release, in step with openclaw-meshcore 2026.12.12. The station map is now centred on the gateway's own GPS position. If the gateway reports none, the map uses a centre the owner saved once, and without one it falls back to the middle of all stations, says so, and the agent asks the owner for a centre. Security-relevant: sensor alerts (off by default) no longer pass any mesh text to the agent. Apart from that, only the bundled station map script and the operate skill change. The minimum OpenClaw version stays 2026.10.5.
