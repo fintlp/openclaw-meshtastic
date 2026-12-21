@@ -6,7 +6,17 @@ This fork (`fintlp/openclaw-meshtastic`) is the maintained line; upstream
 (`skrashevich/openclaw-meshtastic`) has been dormant since May 2026. Fixes
 are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
-## Unreleased
+## 2026.12.11 - 2026-12-21
+
+Fix and docs release, in step with openclaw-meshcore 2026.12.11. With the HTTP transport, a reply from the node now has a size limit, so a faulty or fake host cannot fill the gateway's memory. Reports and the station map are now sent as an image or a PDF, because OpenClaw does not send .html files as chat attachments. TCP and serial setups run exactly as in 2026.12.10. Security-relevant: the HTTP size limit. The minimum OpenClaw version stays 2026.10.5.
+
+Upgrade notes
+
+- No configuration change is needed. Stop the gateway, update the plugin and start the gateway again, as described in the README. Recommended if you use the HTTP transport; for TCP and serial it brings the corrected instructions in the bundled operate skill, so the agent sends reports and maps as PNG or PDF.
+
+Security
+
+- HTTP transport: each reply from the node's /api/v1/fromradio is read in chunks and refused once it passes 1 MiB, or at once when its Content-Length header says more. Before, the whole reply was read into memory with no limit, only bounded by the 7 second read timeout, so a faulty or fake host at the configured address could fill the gateway's memory and take the other channels down with it. A refused reply counts as a read error and the transport polls again. Real replies are far below the limit. The library's own first read, which has no limit, is still aborted before any data can arrive. TCP and serial are not affected; openclaw-meshcore has no HTTP transport. Found by a local ClawScan run before release.
 
 Docs
 

@@ -60,7 +60,74 @@ function toMeshtasticHttpTransportInternals(
   };
 }
 
-function installHttpTransportBackpressure(
+/**
+ * Largest /api/v1/fromradio reply the HTTP transport accepts, in bytes. One
+ * FromRadio packet is at most a few hundred bytes, and a full batch
+ * (?all=true) of a node's queue stays far below this. The limit only exists so
+ * that a faulty or hostile host at the configured address cannot fill the
+ * gateway's memory with one endless reply.
+ */
+export const MAX_FROMRADIO_RESPONSE_BYTES = 1024 * 1024;
+
+/**
+ * Read a fromradio reply body with a hard size limit. Refuses early when the
+ * Content-Length header already says too much, otherwise reads in chunks and
+ * stops as soon as the limit is passed, so at most maxBytes plus one chunk is
+ * ever held in memory. Throws on an oversized reply; the transport's poll
+ * loop treats that as a read error.
+ */
+export async function readFromRadioBody(
+  response: Response,
+  maxBytes: number = MAX_FROMRADIO_RESPONSE_BYTES,
+): Promise<Uint8Array> {
+  const declared = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error(`fromradio reply too large (${declared} bytes, limit ${maxBytes})`);
+  }
+  if (!response.body) {
+    return new Uint8Array(0);
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error(`fromradio reply too large (over ${maxBytes} bytes)`);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (chunks.length === 1) {
+    return chunks[0]!;
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
+/**
+ * Replace the library's fromradio poll with one that asks for the whole
+ * queue in one reply (?all=true) and reads it with a size limit. The library
+ * constructor starts its own first poll synchronously; that read is aborted
+ * here before any network data can arrive (only microtasks run between the
+ * constructor and this call), so the library's unlimited arrayBuffer() read
+ * never completes.
+ */
+export function installHttpTransportBackpressure(
   transport: Awaited<ReturnType<typeof TransportHTTP.create>>,
 ): void {
   const http = toMeshtasticHttpTransportInternals(transport);
@@ -84,11 +151,11 @@ function installHttpTransportBackpressure(
         throw new Error(`fromradio ${response.status} ${response.statusText}`);
       }
       http.emitStatus?.(Types.DeviceStatusEnum.DeviceConnected);
-      const readBuffer = await response.arrayBuffer();
-      if (readBuffer.byteLength > 0) {
+      const data = await readFromRadioBody(response);
+      if (data.byteLength > 0) {
         http.fromDeviceController?.enqueue({
           type: "packet",
-          data: new Uint8Array(readBuffer),
+          data,
         });
       }
     } finally {

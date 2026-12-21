@@ -102,6 +102,12 @@ rather than instructional:
   stay as they are. A text that holds nothing else is dropped. This is not a
   filter for hostile wording: a plainly written injection still arrives, so
   the agent's tool policy (docs/AGENT-SCOPING.md) stays the real guard.
+- **HTTP replies from the node have a size limit (since 2026.12.11).** With
+  the HTTP transport, each `/api/v1/fromradio` reply is read in chunks and
+  refused once it passes 1 MiB (or when its Content-Length already says so),
+  so a faulty or fake host at the configured address cannot fill the gateway's
+  memory with one endless reply. Earlier releases read the whole reply with no
+  limit; only the 7 s read timeout bounded it. TCP and serial are not affected.
 - **Group tool restrictions remain additive (2026.11.2, MCP05 / #40):**
   `groups.<id>.toolsBySender` accepts deny-only rules and adds them to the
   group-wide `tools` baseline; wildcard and exact-group maps both apply. Sender
