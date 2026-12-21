@@ -90,6 +90,79 @@ describe.skipIf(!hasPython)("station-map.py", () => {
     expect(out.stderr).not.toContain("Traceback");
   });
 
+  describe("centre", () => {
+    const noSelf = () =>
+      writeFileSync(join(dir, "meshtastic-nodes.json"), JSON.stringify({ nodes: [
+        node("!gw", "Gateway", undefined, undefined, { self: true }),
+        node("!d1", "North", 51.51, -0.12),
+        node("!d2", "South", 51.49, -0.12),
+        node("!d3", "Middle", 51.5, -0.12),
+      ] }));
+    const centreFile = () => join(dir, "meshtastic-map-centre.json");
+
+    it("uses the gateway's own position first, even with a saved centre", () => {
+      expect(run("--set-center", "51.6,-0.12").status).toBe(0);
+      const r = run();
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("centred on this gateway");
+      expect(r.stdout).not.toContain("No centre known");
+    });
+
+    it("falls back to the median station and asks for a centre", () => {
+      noSelf();
+      const r = run();
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("centred on the median station");
+      expect(r.stdout).toContain("--set-center LAT,LON");
+    });
+
+    it("saves a private centre and uses it when the gateway has no position", () => {
+      noSelf();
+      const s = run("--set-center", "51.5, -0.12");
+      expect(s.status).toBe(0);
+      expect(statSync(centreFile()).mode & 0o777).toBe(0o600);
+      expect(JSON.parse(readFileSync(centreFile(), "utf8"))).toEqual({ lat: 51.5, lon: -0.12 });
+      const r = run();
+      expect(r.stdout).toContain("centred on the saved position");
+      expect(r.stdout).toMatch(/farthest 1\.1 km/);
+      expect(r.stdout).not.toContain("No centre known");
+      expect(readFileSync(join(dir, "map.html"), "utf8")).toContain("centred on the saved position");
+    });
+
+    it("--center wins for one map and is not saved", () => {
+      const r = run("--center", "51.4,-0.12");
+      expect(r.stdout).toContain("centred on the given position");
+      expect(r.stdout).toMatch(/farthest 166 km/);
+      expect(readdirSync(dir)).not.toContain("meshtastic-map-centre.json");
+    });
+
+    it("--clear-center deletes the saved centre", () => {
+      noSelf();
+      run("--set-center", "51.5,-0.12");
+      expect(run("--clear-center").stdout).toContain("Saved centre deleted.");
+      expect(readdirSync(dir)).not.toContain("meshtastic-map-centre.json");
+      expect(run().stdout).toContain("median station");
+    });
+
+    it("rejects bad positions and ignores a broken saved file", () => {
+      for (const v of ["abc", "91,0", "0,0", "1,2,3", "nan,1", "inf,inf", "51.5"]) {
+        for (const opt of ["--center", "--set-center"]) {
+          const r = run(opt, v);
+          expect(r.status).not.toBe(0);
+          expect(r.stderr).toContain("LAT,LON");
+          expect(r.stderr).not.toContain("Traceback");
+        }
+      }
+      noSelf();
+      for (const junk of ["{", "[]", '{"lat":true,"lon":1}', '{"lat":"51","lon":"0"}', '{"lat":1e999,"lon":0}']) {
+        writeFileSync(centreFile(), junk);
+        const r = run();
+        expect(r.status).toBe(0);
+        expect(r.stdout).toContain("median station");
+      }
+    });
+  });
+
   it("fails cleanly without a node book", () => {
     rmSync(join(dir, "meshtastic-nodes.json"));
     const r = run();

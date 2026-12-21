@@ -532,7 +532,8 @@ Ask your agent "show me the mesh" on WhatsApp or Telegram and get back a map
 of all positioned nodes. The default is offline: the bundled operate skill
 ships `station-map.py` (Python standard library only), which reads the node
 book and writes one static HTML file to `<state dir>/reports/meshtastic-map.html`
-(mode 0600): the gateway in the centre, north up, distance rings and bearings,
+(mode 0600): the gateway in the centre (its GPS position, or a centre you
+saved with `--set-center LAT,LON` if it reports none), north up, distance rings and bearings,
 colour by last heard, a triangle for reduced position precision, far stations
 on the edge ring, and a table sorted by distance. No map tiles, no scripts, no
 network; the agent sends a screenshot (PNG) or PDF of it, since OpenClaw does
