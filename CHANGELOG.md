@@ -6,6 +6,11 @@ This fork (`fintlp/openclaw-meshtastic`) is the maintained line; upstream
 (`skrashevich/openclaw-meshtastic`) has been dormant since May 2026. Fixes
 are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
+## Unreleased
+
+Added
+- Station map centre: the map is centred on the gateway's own GPS position. If the gateway reports none, `station-map.py` uses a centre saved with `--set-center LAT,LON` (local file, mode 0600, never sent on air), and without one it falls back to the middle of all stations, says so, and prints a hint so the agent asks the owner for a centre. `--center LAT,LON` centres one map, `--clear-center` deletes the saved centre. Docs: DASHBOARDS.md, operate skill.
+
 ## 2026.12.11 - 2026-12-21
 
 Fix and docs release, in step with openclaw-meshcore 2026.12.11. With the HTTP transport, a reply from the node now has a size limit, so a faulty or fake host cannot fill the gateway's memory. Reports and the station map are now sent as an image or a PDF, because OpenClaw does not send .html files as chat attachments. TCP and serial setups run exactly as in 2026.12.10. Security-relevant: the HTTP size limit. The minimum OpenClaw version stays 2026.10.5.
