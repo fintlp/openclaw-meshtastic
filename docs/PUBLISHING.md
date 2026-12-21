@@ -39,7 +39,7 @@ inspector validates the packed artifact, not your intentions.
 git commit + push everything        # publish packages github:<owner>/<repo>@main
 # version bump covers package.json AND npm-shrinkwrap.json
 # (top-level name/version + packages[""].name/version — the shrinkwrap ships)
-npm run sync-manifest && npm run build && npm test && npm run typecheck
+npm run sync-manifest && npm run build && npm test && npm run typecheck && npm run cli-smoke
 clawhub package validate .          # expect PASS with 0 warnings (timeout note below)
 clawhub package publish . --dry-run # verify payload files + source commit
 clawhub package publish . --changelog "$(awk '/^## <VERSION>/{f=1;next} /^## /{f=0} f' CHANGELOG.md)"

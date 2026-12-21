@@ -6,6 +6,17 @@ This fork (`fintlp/openclaw-meshtastic`) is the maintained line; upstream
 (`skrashevich/openclaw-meshtastic`) has been dormant since May 2026. Fixes
 are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
+## Unreleased
+
+Fixed
+
+- openclaw message send works again for this channel. Since 2026.12.9 the command failed with "must be registered by the declaring plugin", because the OpenClaw command line loads a plugin in a mode in which this plugin did not register its dashboard method. The gateway itself and the agent's replies were not affected.
+- openclaw message send now goes through the running gateway and its connection to the node. Before, the command opened its own connection. A node serves one client, so that could cut off the gateway. The command now needs a running gateway.
+
+Changed
+
+- CI: a new check loads the built plugin through the real OpenClaw command line and tries to send a message, on the oldest supported, the newest stable and the beta OpenClaw version. The earlier tests only covered the plugin's own modules, so they could not find a fault that shows up only in the command line.
+
 ## 2026.12.13 - 2026-12-22
 
 Reliability and security release, in step with openclaw-meshcore 2026.12.13. It closes several ways in which the radio link could go silent or a fault on the link could reach the OpenClaw gateway. Security-relevant: station names from the mesh are cleaned like message text, and repeated copies of a recorded message no longer use up the sender's turns. Recommended for everyone who runs the TCP or serial transport. The minimum OpenClaw version stays 2026.10.5.
