@@ -19,6 +19,12 @@ export default defineBundledChannelEntry({
   registerFull(api) {
     registerWeakDmCommands(api);
     registerLogCommands(api);
+  },
+  // Runs in full mode (the gateway) and in discovery mode, in which the
+  // OpenClaw CLI loads the plugin for `openclaw message send`. The host
+  // refuses the whole plugin when a method declared under
+  // dashboard.dataBindings in openclaw.plugin.json is not registered.
+  registerCapabilities(api) {
     registerDashboardMethod(api);
   },
 });
