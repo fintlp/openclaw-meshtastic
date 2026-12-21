@@ -197,7 +197,7 @@ A node with the Meshtastic detection sensor module sends a short text when a GPI
 
 - `allowFrom` is required and has no wildcard. Packets from other nodes and from the gateway node itself are ignored.
 - `minIntervalMs` (default 5 minutes, minimum 10 seconds) allows at most one note per node in that window, so a flapping input cannot flood the session. A newer note from the same node replaces one the agent has not seen yet.
-- Sensor packets are channel traffic and unverified: anyone with the channel key can send one under any node number. The note says so, and the sensor text is cut to 80 characters and quoted. Never let an agent act on a sensor note alone for anything with physical consequences.
+- Sensor packets are channel traffic and unverified: anyone with the channel key can send one under any node number. The note says so and carries only the node id and channel: the sensor text and the node name come from the mesh, so they never reach the agent. Never let an agent act on a sensor note alone for anything with physical consequences.
 
 ## Privacy and logging
 

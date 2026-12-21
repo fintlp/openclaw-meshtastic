@@ -133,8 +133,8 @@ describe("Meshtastic sensor alerts in the monitor (#85)", () => {
     ]);
     expect(enqueueSystemEventMock).toHaveBeenCalledTimes(1);
     const [note, opts] = enqueueSystemEventMock.mock.calls[0] as unknown as [string, Record<string, unknown>];
-    expect(note).toContain('"Motion"');
-    expect(note).toContain("!0000000a");
+    expect(note).toContain("!0000000a on channel 0");
+    expect(note).not.toContain("Motion");
     expect(opts).toMatchObject({ sessionKey: "agent:main:main", contextKey: "meshtastic:sensor:default:10", replace: true });
     expect(inboundMock).not.toHaveBeenCalled();
     expect(run.sendText).not.toHaveBeenCalled();
