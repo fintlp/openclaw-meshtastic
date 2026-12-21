@@ -6,6 +6,15 @@ This fork (`fintlp/openclaw-meshtastic`) is the maintained line; upstream
 (`skrashevich/openclaw-meshtastic`) has been dormant since May 2026. Fixes
 are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
+## Unreleased
+
+Fixed
+
+- TCP and serial: the plugin now reads the radio's byte stream itself. The reader in the Meshtastic library could lose its place on certain valid content or on stray bytes, and the channel then stayed silent until the link watchdog rebuilt the connection. No setting changes.
+- A packet that the radio refuses while another one is still being sent no longer causes an unhandled error, which could stop the whole OpenClaw gateway. The sender still sees the refusal.
+- A connection that drops while the radio sends its configuration now fails at once, so OpenClaw reconnects. Before, the channel waited until the health monitor restarted it.
+- The library's send queue no longer keeps two listeners for every packet and heartbeat it ever sent, so memory use stays flat on a long connection.
+
 ## 2026.12.12 - 2026-12-21
 
 Feature release, in step with openclaw-meshcore 2026.12.12. The station map is now centred on the gateway's own GPS position. If the gateway reports none, the map uses a centre the owner saved once, and without one it falls back to the middle of all stations, says so, and the agent asks the owner for a centre. Security-relevant: sensor alerts (off by default) no longer pass any mesh text to the agent. Apart from that, only the bundled station map script and the operate skill change. The minimum OpenClaw version stays 2026.10.5.

@@ -1,6 +1,8 @@
 import { MeshDevice, Types } from "@meshtastic/core";
 import { setAccountRadio, setNodeAirtime } from "./airtime.js";
+import { installDeviceQueueGuard } from "./device-queue-guard.js";
 import { meshtasticRadioFromLoraConfig } from "./lora-radio.js";
+import { installStreamFraming } from "./stream-framing.js";
 import { TransportHTTP } from "@meshtastic/transport-http";
 import type { MeshtasticTransport } from "./transport.js";
 
@@ -23,6 +25,7 @@ export type MeshtasticDeviceHandle = {
    * config complete (configCompleteId), when the library's own 60 s queue
    * timeout passes (the wantConfigId request is never acknowledged), or
    * resolves early when `signal` aborts, so a gateway stop is not held up.
+   * Rejects when the connection drops before that.
    */
   configure: (signal?: AbortSignal) => Promise<void>;
 };
@@ -175,14 +178,18 @@ export async function createMeshtasticTransport(params: {
   switch (params.transport) {
     case "tcp": {
       const { TransportNode } = await import("@meshtastic/transport-node");
-      return await TransportNode.create(params.host, params.port);
+      const tcpTransport = await TransportNode.create(params.host, params.port);
+      installStreamFraming(tcpTransport);
+      return tcpTransport;
     }
     case "serial": {
       if (!params.serialPath) {
         throw new Error("Meshtastic serial transport requires serialPath");
       }
       const { TransportNodeSerial } = await import("@meshtastic/transport-node-serial");
-      return await TransportNodeSerial.create(params.serialPath, params.baudRate);
+      const serialTransport = await TransportNodeSerial.create(params.serialPath, params.baudRate);
+      installStreamFraming(serialTransport);
+      return serialTransport;
     }
     default: {
       const address = buildMeshtasticTransportAddress(params.host, params.port);
@@ -234,7 +241,9 @@ export async function waitForGatewayFirmwareVersion(
  * the radio never sends for this request, so it only resolves after its 60 s
  * queue timeout. The radio signals the real end of the config dump with
  * configCompleteId (status DeviceConfigured). Finish on whichever comes
- * first, or on abort. A rejection of configure() still fails the connect
+ * first, or on abort. A connection that drops meanwhile rejects at once: the
+ * cleanup empties the library's queue, and then its own promise never settles.
+ * A rejection of configure() still fails the connect
  * while it is the first outcome; later rejections are swallowed so they can
  * never surface as an unhandled rejection in the gateway.
  */
@@ -246,12 +255,14 @@ async function waitForConfigure(device: MeshDevice, signal?: AbortSignal): Promi
   request.catch(() => undefined);
   let unsubscribe: (() => void) | undefined;
   let onAbort: (() => void) | undefined;
-  const configured = new Promise<void>((resolve) => {
+  const configured = new Promise<void>((resolve, reject) => {
     const sub = (device.events.onDeviceStatus as {
       subscribe: (fn: (status: unknown) => void) => unknown;
     }).subscribe((status: unknown) => {
       if (status === Types.DeviceStatusEnum.DeviceConfigured) {
         resolve();
+      } else if (status === Types.DeviceStatusEnum.DeviceDisconnected) {
+        reject(new Error("Meshtastic device disconnected during configuration"));
       }
     });
     if (typeof sub === "function") {
@@ -289,6 +300,7 @@ export async function connectMeshtasticDevice(params: {
 
   const transport = await createMeshtasticTransport(params);
   const device = new MeshDevice(transport);
+  installDeviceQueueGuard(device);
   const handle: MeshtasticDeviceHandle = {
     accountId: params.accountId,
     device,
@@ -299,6 +311,8 @@ export async function connectMeshtasticDevice(params: {
         // HTTP transport starts receiving immediately; configure() waits up to ~60s for
         // routing ACKs that often never arrive over HTTP, which blocks inbound subscribe.
         void device.configure().catch(() => undefined);
+      } else if (handle.connected === false && !signal?.aborted) {
+        throw new Error("Meshtastic device disconnected before configuration");
       } else {
         await waitForConfigure(device, signal);
       }
