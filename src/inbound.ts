@@ -657,6 +657,42 @@ export async function handleMeshtasticInbound(params: {
     return;
   }
 
+  // DM replay history (#93): the durability dedupe above covers 24 h. A
+  // recorded DM re-sent on air later would otherwise pass again with the
+  // original sender's identity, so admitted DMs are remembered by
+  // (from, packet id) for 30 days and a repeat is dropped. Exempt: a replay
+  // from the plugin's own durability store (replayOf) and a redelivery of a
+  // pending durability row (redeliverEventId); both are the same frame
+  // finishing its first delivery, not a new one. Checked before the turn
+  // budget, so repeats never use up the real sender's turns. The code from
+  // here to recordDmAdmitted() below must stay free of awaits, so two
+  // concurrent copies cannot both pass. Channel messages keep the 24 h
+  // durability window only.
+  const dmPacketId = message.isGroup ? undefined : parseDmPacketId(message.messageId);
+  const historyLog = (line: string) => runtime.log?.(line);
+  if (
+    dmPacketId !== undefined &&
+    params.replayOf === undefined &&
+    redeliverEventId === undefined
+  ) {
+    const seen = checkDmReplay({
+      accountId: account.accountId,
+      from: message.senderNodeNum,
+      packetId: dmPacketId,
+      log: historyLog,
+    });
+    if (seen.replay) {
+      logDmReplayDrop({
+        accountId: account.accountId,
+        senderId: message.senderId,
+        packetId: dmPacketId,
+        firstAdmittedAt: seen.firstAdmittedAt,
+        log: historyLog,
+      });
+      return;
+    }
+  }
+
   // Inbound turn budget (backlog row 9, port of openclaw-meshcore): cap
   // admitted agent turns per sender and per account. Live traffic only; a
   // replay was charged when it arrived. Over budget the message is dropped
@@ -709,47 +745,18 @@ export async function handleMeshtasticInbound(params: {
     return;
   }
 
-  // DM replay history (#93): the durability dedupe above covers 24 h. A
-  // recorded DM re-sent on air later would otherwise pass again with the
-  // original sender's identity, so admitted DMs are remembered by
-  // (from, packet id) for 30 days and a repeat is dropped. Exempt: a replay
-  // from the plugin's own durability store (replayOf) and a redelivery of a
-  // pending durability row (redeliverEventId); both are the same frame
-  // finishing its first delivery, not a new one. Check and record run
-  // synchronously together, so two concurrent copies cannot both pass.
-  // Channel messages keep the 24 h durability window only.
-  if (!message.isGroup) {
-    const dmPacketId = parseDmPacketId(message.messageId);
-    if (dmPacketId !== undefined) {
-      const historyLog = (line: string) => runtime.log?.(line);
-      if (params.replayOf === undefined && redeliverEventId === undefined) {
-        const seen = checkDmReplay({
-          accountId: account.accountId,
-          from: message.senderNodeNum,
-          packetId: dmPacketId,
-          log: historyLog,
-        });
-        if (seen.replay) {
-          logDmReplayDrop({
-            accountId: account.accountId,
-            senderId: message.senderId,
-            packetId: dmPacketId,
-            firstAdmittedAt: seen.firstAdmittedAt,
-            log: historyLog,
-          });
-          return;
-        }
-      }
-      recordDmAdmitted({
-        accountId: account.accountId,
-        from: message.senderNodeNum,
-        packetId: dmPacketId,
-        verified:
-          message.senderIdentity?.grade === "pki-verified" &&
-          message.senderIdentity.firstContact !== true,
-        log: historyLog,
-      });
-    }
+  // Remember the DM only now: one refused by the turn budget was not admitted
+  // and may be sent again.
+  if (dmPacketId !== undefined) {
+    recordDmAdmitted({
+      accountId: account.accountId,
+      from: message.senderNodeNum,
+      packetId: dmPacketId,
+      verified:
+        message.senderIdentity?.grade === "pki-verified" &&
+        message.senderIdentity.firstContact !== true,
+      log: historyLog,
+    });
   }
 
   // Durability intake + claim (#8): session-bound frames are logged as

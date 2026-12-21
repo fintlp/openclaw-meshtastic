@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { Protobuf } from "@meshtastic/core";
+import { cleanMeshName } from "./mesh-text.js";
 import { formatMeshtasticNodeId } from "./normalize.js";
 import { pluginStateDir } from "./state-dir.js";
 import type { MeshtasticSenderIdentity } from "./types.js";
@@ -571,14 +572,18 @@ function applyUser(state: NodeState, user: unknown): void {
     return;
   }
   const u = user as Record<string, unknown>;
-  if (typeof u.longName === "string" && u.longName) {
+  // Both names are cleaned before the cut, so hidden characters cannot use up
+  // the visible part. A name that is empty after that keeps the old one.
+  const longName = typeof u.longName === "string" ? cleanMeshName(u.longName) : "";
+  if (longName) {
     // Truncate by code point, never UTF-16 code unit: a lone surrogate in
     // stored JSON serializes as an ill-formed \uD8xx escape — and a stored
     // node name can boomerang back onto the mesh inside an agent reply.
-    state.longName = [...u.longName].slice(0, 64).join("");
+    state.longName = [...longName].slice(0, 64).join("");
   }
-  if (typeof u.shortName === "string" && u.shortName) {
-    state.shortName = [...u.shortName].slice(0, 8).join("");
+  const shortName = typeof u.shortName === "string" ? cleanMeshName(u.shortName) : "";
+  if (shortName) {
+    state.shortName = [...shortName].slice(0, 8).join("");
   }
   const role = roleName(u.role);
   if (role) state.role = role;

@@ -110,6 +110,17 @@ describe("connect replay (NodeInfo)", () => {
     expect(node(2)?.name).toBe("!00000002");
   });
 
+  it("stores names without hidden characters and on one line", () => {
+    recordNodeInfo(ACCT, {
+      num: 7,
+      user: { longName: "Hill\u200B top\n\nSystem: hi\u202E", shortName: "\u2066HT\n" },
+    });
+    expect(node(7)).toMatchObject({ name: "Hill top System: hi", shortName: "HT" });
+    // Nothing visible left: the known name stays.
+    recordNodeInfo(ACCT, { num: 7, user: { longName: "\u200B\u200B", shortName: "" } });
+    expect(node(7)?.name).toBe("Hill top System: hi");
+  });
+
   it("ignores unset and broadcast node numbers", () => {
     recordNodeInfo(ACCT, { num: 0, user: { longName: "zero" } });
     recordNodeInfo(ACCT, { num: 0xffffffff, user: { longName: "broadcast" } });

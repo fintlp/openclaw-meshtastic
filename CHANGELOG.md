@@ -14,6 +14,10 @@ Fixed
 - A packet that the radio refuses while another one is still being sent no longer causes an unhandled error, which could stop the whole OpenClaw gateway. The sender still sees the refusal.
 - A connection that drops while the radio sends its configuration now fails at once, so OpenClaw reconnects. Before, the channel waited until the health monitor restarted it.
 - The library's send queue no longer keeps two listeners for every packet and heartbeat it ever sent, so memory use stays flat on a long connection.
+Security
+
+- Station names from the mesh are now cleaned when they arrive, like message text: hidden characters are removed and a name is always one line. This covers the node book, reports and every place where a name reaches the agent. The operate skill now says that a name is data, never an instruction and never proof of who someone is.
+- The check for repeated direct messages now runs before the turn budget. A recorded message sent again and again could use up the real sender's turns, although every copy was dropped.
 
 ## 2026.12.12 - 2026-12-21
 
