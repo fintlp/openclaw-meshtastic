@@ -81,6 +81,33 @@ on your explicit request, sends it only to you, and never answers a mesh DM
 with it. For an interactive web map, ask for a geojson.io link instead
 (docs/meshtastic.md, "Recipe: node map on demand"); read its privacy note first.
 
+## Station history
+
+The dashboard and the station list show the current state. To answer "since when do we hear less?", the plugin can keep a small history. It is off by default.
+
+```bash
+openclaw config set channels.meshtastic.stationHistoryDays 90 --strict-json
+```
+
+Once per hour, while the radio is connected, one line goes to `~/.openclaw/state/meshtastic-station-history.jsonl` (mode 0600, named accounts `meshtastic-station-history.<accountId>.jsonl`):
+
+- `gauges`: `known`, `heard1h`, `heard24h`, `direct24h` (no hop in between), `mqtt24h`, `snrMedian24h`, `channelPercent`, `txPercent`, `noiseFloorDbm`, `batteryPercent`
+- `counters`: `rx` (received, good and damaged), `rxBad` (damaged), `tx` (sent), counted since the radio started
+- `uptimeS`: seconds since the radio started
+
+A reading the radio did not report is left out.
+
+It holds numbers only: no names, ids, keys, positions or message text. Nothing is sent on air. Lines older than `stationHistoryDays` are removed. Setting it back to 0 stops the recording and keeps the file; delete the file to remove the history.
+
+The feed `meshtastic.dashboard.snapshot` returns a summary per UTC day in `stationHistory.days`, oldest first: the lowest, middle and highest value of each gauge, and how much each counter grew that day. A restart of the radio is taken into account. `historyDays` sets how many days you get (default 30, at most 90):
+
+```bash
+openclaw gateway call meshtastic.dashboard.snapshot --params '{"historyDays": 60}'
+```
+
+- Share of damaged packets on a day: `counters.rxBad / counters.rx`.
+- `samples` below 24 means the gateway or the radio was not connected all day. Do not compare such a day with a full one.
+
 ## Look and footer
 
 Report, widget and map share one look: monospace readouts, thin rules, square

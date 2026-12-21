@@ -6,6 +6,12 @@ This fork (`fintlp/openclaw-meshtastic`) is the maintained line; upstream
 (`skrashevich/openclaw-meshtastic`) has been dormant since May 2026. Fixes
 are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
+## Unreleased
+
+Added
+
+- Station history, off by default. With `stationHistoryDays` above 0 the plugin saves one line of numbers per hour and keeps it for that many days, so the owner can ask how the mesh changed over days or weeks: stations heard, noise floor, channel load, received and damaged packets. Numbers only: no names, ids, keys, positions or message text. Nothing is sent on air. The dashboard feed gets a daily summary (`stationHistory`, parameter `historyDays`). In step with openclaw-meshcore.
+
 ## 2026.12.13 - 2026-12-22
 
 Reliability and security release, in step with openclaw-meshcore 2026.12.13. It closes several ways in which the radio link could go silent or a fault on the link could reach the OpenClaw gateway. Security-relevant: station names from the mesh are cleaned like message text, and repeated copies of a recorded message no longer use up the sender's turns. Recommended for everyone who runs the TCP or serial transport. The minimum OpenClaw version stays 2026.10.5.

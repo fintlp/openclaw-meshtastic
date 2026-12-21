@@ -80,6 +80,8 @@ import {
 } from "./channel-info.js";
 import { readXeddsaSigned } from "./unknown-fields.js";
 import type { CoreConfig, MeshtasticInboundMessage, MeshtasticSenderIdentity } from "./types.js";
+import { collectStationHistory } from "./station-history-source.js";
+import { resolveStationHistoryDays, startStationHistory } from "./station-history.js";
 
 type MeshtasticMonitorOptions = {
   accountId?: string;
@@ -1063,6 +1065,16 @@ export function monitorMeshtasticProvider(
       void disconnectMeshtasticDevice(account.accountId, handle);
     };
     cleanupOnStartupError = doCleanup;
+
+    // Station history, off by default: one line of numbers per hour, local file only.
+    unsubscribers.push(
+      startStationHistory({
+        accountId: account.accountId,
+        retentionDays: resolveStationHistoryDays(account.config.stationHistoryDays),
+        collect: (nowMs) => collectStationHistory({ accountId: account.accountId }, nowMs),
+        log: (line) => console.log(line),
+      }),
+    );
 
     unsubscribers.push(
       handle.device.events.onDeviceStatus.subscribe((status: unknown) => {
