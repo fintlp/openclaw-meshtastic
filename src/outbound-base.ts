@@ -9,7 +9,10 @@ import { sanitizeForPlainText } from "openclaw/plugin-sdk/channel-outbound";
  * layer reads it to size live-reply coalescing.
  */
 export const meshtasticOutboundBaseAdapter = {
-  deliveryMode: "direct" as const,
+  // The CLI hands `openclaw message send` to the running gateway. With "direct"
+  // the CLI process opens its own connection to the node, and a node serves one
+  // client, so the gateway would lose its link.
+  deliveryMode: "gateway" as const,
   chunker: null,
   chunkerMode: "text" as const,
   textChunkLimit: 200,
