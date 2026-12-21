@@ -6,7 +6,7 @@ import { PeerAirtimeGuard } from "../core/airtime-guard.js";
 import { GatewayLogTail } from "../core/log-tail.js";
 import { ReplayLedger } from "../core/replay-ledger.js";
 import { SafetyStop } from "../core/util.js";
-import { dmPki, keyBookAnchors, ledgerChargedSince, preflight, replayFresh, replayOld, tapbackIn, weakDm, firmwareRejectsLegacyDm, type MtContext } from "./cases.js";
+import { dashboardFeed, dmPki, heardStamps, radioHealth, SILENT_CASES, keyBookAnchors, ledgerChargedSince, preflight, replayFresh, replayOld, tapbackIn, weakDm, firmwareRejectsLegacyDm, type MtContext } from "./cases.js";
 import { ConfigSchema } from "./config.js";
 import type { HeardPacket } from "./peer.js";
 
@@ -202,5 +202,50 @@ describe("read-only state helpers", () => {
   it("sums airtime ledger charges since a time", () => {
     expect(ledgerChargedSince({ charges: [[10, 100], [20, 50.5], [5, 999]] }, 10)).toBe(150.5);
     expect(ledgerChargedSince({}, 0)).toBeUndefined();
+  });
+});
+
+describe("checks on the dashboard feed", () => {
+  const nowS = (): number => Date.now() / 1000;
+  const account = (over = {}) => ({
+    accountId: "default", selfId: "!0a0b0c0d", stations: { total: 5, heard1h: 1, heard24h: 1 }, nodes: [{ id: "!11223344", lastHeard: nowS() }],
+    own: { name: "Home Gateway", localStats: { numPacketsRx: 100, numPacketsRxBad: 2, at: nowS() - 600 } }, ...over,
+  });
+  const withFeed = (a: object, stderr = ""): MtContext => {
+    const { ctx } = setup(() => { throw new Error("these checks must not transmit"); });
+    ctx.readFeed = async () => ({ account: a as never, stderr });
+    return ctx;
+  };
+
+  it("pass on a healthy gateway and transmit nothing", async () => {
+    for (const c of SILENT_CASES) expect((await c.run(withFeed(account()))).status, c.id).toBe("PASS");
+  });
+
+  it("radio-health warns about damaged packets", async () => {
+    const own = { localStats: { numPacketsRx: 100, numPacketsRxBad: 60, at: nowS() } };
+    expect((await radioHealth.run(withFeed(account({ own })))).siteWarning).toContain("60 % of 100 packets");
+  });
+
+  it("heard-stamps fails when a reconnect made saved stations look heard", async () => {
+    const at = nowS() - 300;
+    const nodes = Array.from({ length: 6 }, (_, i) => ({ id: String(i), lastHeard: at + i / 2 }));
+    expect((await heardStamps.run(withFeed(account({ nodes })))).status).toBe("FAIL");
+  });
+
+  it("dashboard-feed waits for the test node to show as just heard", async () => {
+    const ctx = withFeed(account());
+    ctx.state.dm = { id: 1, text: "x", sentAt: Date.now(), replyId: 2 };
+    let calls = 0;
+    ctx.readFeed = async () => ({ account: account({ nodes: ++calls < 3 ? [] : [{ id: "!11223344", lastHeard: nowS() }] }) as never, stderr: "" });
+    expect((await dashboardFeed.run(ctx)).status).toBe("PASS");
+    expect(calls).toBe(3);
+    ctx.readFeed = async () => ({ account: account({ nodes: [{ id: "!11223344", lastHeard: nowS() - 7200 }] }) as never, stderr: "" });
+    expect((await dashboardFeed.run(ctx)).summary).toContain("does not show it as just heard");
+  });
+
+  it("dashboard-feed fails on private data, a plugin error or the wrong node", async () => {
+    expect((await dashboardFeed.run(withFeed(account({ nodes: [{ id: "a", lat: 51.5 }] })))).summary).toContain("do not belong");
+    expect((await dashboardFeed.run(withFeed(account(), "PluginDashboardDeclarationError: x"))).status).toBe("FAIL");
+    expect((await dashboardFeed.run(withFeed(account({ selfId: "!00000001" })))).status).toBe("FAIL");
   });
 });

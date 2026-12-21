@@ -14,6 +14,7 @@ import type { PeerAirtimeGuard } from "../core/airtime-guard.js";
 import type { GatewayLogTail, LogMark } from "../core/log-tail.js";
 import { GATEWAY_TROUBLE_PATTERNS } from "../core/log-tail.js";
 import { readGatewayPid } from "../core/gateway-health.js";
+import { finite, heardStampOutcome, pluginErrors, privateFields, radioHealthOutcome, type FeedReader } from "../core/feed.js";
 import { openclawMessageSend } from "../core/gateway-cli.js";
 import type { ReplayLedger } from "../core/replay-ledger.js";
 import type { Outcome, TestCase } from "../core/runner.js";
@@ -35,6 +36,8 @@ export type MtContext = {
   log: (line: string) => void;
   runStartedAt: number;
   gatewayPid?: number;
+  /** The plugin's dashboard feed, through the OpenClaw CLI. */
+  readFeed: FeedReader;
   /** Multiplier for every wait (1 on air; tiny in unit tests). */
   timeScale: number;
   /** --with interactive: wait for the owner to approve a held DM. */
@@ -221,6 +224,66 @@ export const preflight: TestCase<MtContext> = {
     evidence.push(`gateway key book ${kb === undefined ? "not readable" : ctx.state.keyAnchored ? "anchors the peer" : "does not anchor the peer"}`);
     evidence.push(`gateway ${ctx.gatewayPid ? `pid ${ctx.gatewayPid}` : "pid unknown"}; log ${ctx.tail.path}`);
     return { status: "PASS", summary: "peer is a separate node, EU868, knows the gateway's key; channel quiet enough", evidence };
+  },
+};
+
+export const radioHealth: TestCase<MtContext> = {
+  id: "radio-health",
+  title: "Reception at the gateway radio is good enough for a fair test (no transmission)",
+  covers: ["site"],
+  async run(ctx) {
+    const feed = await ctx.readFeed();
+    if ("problem" in feed) return { status: "FAIL", summary: feed.problem, evidence: feed.evidence };
+    const stats = (feed.account.own?.localStats ?? {}) as Record<string, unknown>;
+    const at = finite(stats.at);
+    return radioHealthOutcome({
+      noiseFloorDbm: finite(stats.noiseFloor),
+      received: finite(stats.numPacketsRx), // good and damaged
+      damaged: finite(stats.numPacketsRxBad),
+      ageMin: at === undefined ? undefined : Date.now() / 60_000 - at / 60,
+    }, ctx.cfg.expect);
+  },
+};
+
+export const heardStamps: TestCase<MtContext> = {
+  id: "heard-stamps",
+  title: "Saved stations do not look freshly heard after a gateway restart (no transmission)",
+  covers: ["restart"],
+  async run(ctx) {
+    // A LongFast channel carries a few packets in 5 seconds at most, from fewer stations.
+    return heardStampOutcome(await ctx.readFeed(), { suspicious: 6 });
+  },
+};
+
+export const dashboardFeed: TestCase<MtContext> = {
+  id: "dashboard-feed",
+  title: "Dashboard feed answers, shows the test node as just heard and holds nothing private (no transmission)",
+  covers: ["dashboard"],
+  async run(ctx) {
+    const sentAt = ctx.state.dm?.sentAt;
+    // The plugin writes its node book with a delay, so give the DM up to 90 s to show.
+    const deadline = Date.now() + ms(ctx, 90_000);
+    for (;;) {
+      const feed = await ctx.readFeed();
+      if ("problem" in feed) return { status: "FAIL", summary: feed.problem, evidence: feed.evidence };
+      const errors = pluginErrors(feed.stderr);
+      if (errors.length) return { status: "FAIL", summary: "a plugin reports an error while loading", evidence: errors };
+      const leaks = privateFields(feed.account);
+      if (leaks.length) return { status: "FAIL", summary: `${leaks.length} field(s) that do not belong in the feed`, evidence: leaks.slice(0, 5) };
+      const { selfId, stations, nodes } = feed.account;
+      if (selfId !== nodeIdOf(gw(ctx))) return { status: "FAIL", summary: `the feed names ${selfId ?? "no"} own node, expected the gateway radio` };
+      const evidence = [`${stations?.total ?? 0} station(s) known, ${stations?.heard24h ?? 0} heard in 24 h`];
+      const fine = "the feed answers, names the right node and holds no positions, keys or texts";
+      if (sentAt === undefined) return { status: "PASS", summary: `${fine} (no DM in this run to look for)`, evidence };
+      const row = nodes?.find((n) => n.id === peerId(ctx));
+      // One minute of slack: the radio's clock sets the time, not the gateway's.
+      if (row && (row.lastHeard ?? 0) >= sentAt / 1000 - 60) return { status: "PASS", summary: `${fine}; the test node shows as just heard`, evidence };
+      if (Date.now() >= deadline || ctx.signal.aborted) {
+        evidence.push(row ? `test node last heard ${new Date((row.lastHeard ?? 0) * 1000).toISOString()}, DM sent ${new Date(sentAt).toISOString()}` : "the test node is not in the list");
+        return { status: "FAIL", summary: "the gateway answered the test node, but the feed does not show it as just heard", evidence };
+      }
+      await sleep(ms(ctx, 15_000), ctx.signal);
+    }
   },
 };
 
@@ -515,7 +578,10 @@ export const turnBudget: TestCase<MtContext> = {
 
 export const ALL_CASES: TestCase<MtContext>[] = [
   preflight,
+  radioHealth,
+  heardStamps,
   dmPki,
+  dashboardFeed,
   tapbackIn,
   chunking,
   weakDm,
@@ -526,6 +592,9 @@ export const ALL_CASES: TestCase<MtContext>[] = [
   airtimeLedger,
   turnBudget,
 ];
+
+/** The checks that transmit nothing: --dry-run. */
+export const SILENT_CASES: TestCase<MtContext>[] = [preflight, radioHealth, heardStamps, dashboardFeed];
 
 /** Between cases: let the air settle, then stop on any sign of trouble. */
 export async function betweenCases(ctx: MtContext, troubleMark: LogMark): Promise<void> {

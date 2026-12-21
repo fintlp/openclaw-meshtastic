@@ -31,7 +31,12 @@
     "textChunkLimit": 200,
     "chunkNumbering": false,
     "perSenderTurns": 10,
+    "maxNoiseFloorDbm": -100,
+    "maxDamagedPercent": 40,
     "weakDmHold": "hold"
+  },
+  "auto": {
+    "with": ["cli"]
   },
   "openclawBin": "openclaw",
   "workDir": "~/openclaw-radio-tests"
