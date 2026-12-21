@@ -4,7 +4,7 @@
 // sent through them leaves the encryption choice to the radio. Firmware 2.5
 // to 2.7 then encrypts a DM to a node without a known key with the CHANNEL
 // key (v2.7.15 src/mesh/Router.cpp perhapsEncode), readable by anyone on a
-// default-key channel. This module hand-builds the ToRadio frame instead,
+// default-key channel. This module builds the ToRadio frame itself instead,
 // with MeshPacket.pki_encrypted = true and, when the keybook has an anchor for
 // the recipient, MeshPacket.public_key = that key. The firmware then:
 //
@@ -18,67 +18,15 @@
 // Radios before 2.5 do not know fields 16/17 (v2.4.3 mesh.pb.h has neither)
 // and would silently drop them, so the send path refuses DMs on those radios.
 //
-// The frame is encoded by hand: @meshtastic/core bundles @bufbuild/protobuf
-// without exporting create/toBinary. Field numbers are from
-// meshtastic/protobufs meshtastic/mesh.proto (v2.8.3); the tests decode the
-// output with the library's own ToRadio schema.
+// The frame is encoded with the official schemas from @meshtastic/protobufs
+// (2.8.x, the protobufs the firmware ships), not the copy bundled inside
+// @meshtastic/core, which exports no create/toBinary. The bytes are identical
+// to the earlier hand-written encoder (pinned by pki-dm.encode.test.ts).
 
+import { create, toBinary } from "@bufbuild/protobuf";
+import { Mesh, Portnums } from "@meshtastic/protobufs";
 import { manualEntryFor } from "./identity-gate.js";
 import { getKeyTombstone, getNodeKeyPin } from "./node-book.js";
-
-/** PortNum.TEXT_MESSAGE_APP */
-const TEXT_MESSAGE_APP = 1;
-
-const WIRE_VARINT = 0;
-const WIRE_LEN = 2;
-const WIRE_FIXED32 = 5;
-
-class ProtoWriter {
-  private readonly bytes: number[] = [];
-
-  private varint(value: number): void {
-    let v = value >>> 0;
-    while (v > 0x7f) {
-      this.bytes.push((v & 0x7f) | 0x80);
-      v >>>= 7;
-    }
-    this.bytes.push(v);
-  }
-
-  private tag(field: number, wire: number): void {
-    this.varint((field << 3) | wire);
-  }
-
-  uint(field: number, value: number): this {
-    this.tag(field, WIRE_VARINT);
-    this.varint(value);
-    return this;
-  }
-
-  bool(field: number, value: boolean): this {
-    return this.uint(field, value ? 1 : 0);
-  }
-
-  fixed32(field: number, value: number): this {
-    const v = value >>> 0;
-    this.tag(field, WIRE_FIXED32);
-    this.bytes.push(v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff);
-    return this;
-  }
-
-  lengthDelimited(field: number, data: Uint8Array): this {
-    this.tag(field, WIRE_LEN);
-    this.varint(data.length);
-    for (const b of data) {
-      this.bytes.push(b);
-    }
-    return this;
-  }
-
-  finish(): Uint8Array {
-    return Uint8Array.from(this.bytes);
-  }
-}
 
 export type PkiDmFrame = {
   /** MeshPacket.id; also the queue id the ACK/NAK is matched against. */
@@ -99,32 +47,33 @@ export type PkiDmFrame = {
  * the fields @meshtastic/core sendPacket sets (from, to, decoded, id,
  * want_ack, channel 0), plus public_key (16) and pki_encrypted (17).
  */
+/**
+ * Encode ToRadio { packet: MeshPacket } for a PKI-requested text DM. Mirrors
+ * the fields @meshtastic/core sendPacket sets (from, to, decoded, id,
+ * want_ack, channel 0), plus public_key (16) and pki_encrypted (17).
+ */
 export function encodePkiDmToRadio(frame: PkiDmFrame): Uint8Array {
   if (frame.publicKey && frame.publicKey.length !== 32) {
     throw new Error("Meshtastic PKI DM: recipient public key must be 32 bytes");
   }
-  const data = new ProtoWriter()
-    .uint(1, TEXT_MESSAGE_APP) // Data.portnum
-    .lengthDelimited(2, frame.payload); // Data.payload
-  if (frame.replyId) {
-    data.fixed32(7, frame.replyId); // Data.reply_id
-  }
-
-  const packet = new ProtoWriter();
-  if (frame.from) {
-    packet.fixed32(1, frame.from); // MeshPacket.from
-  }
-  packet
-    .fixed32(2, frame.to) // MeshPacket.to
-    .lengthDelimited(4, data.finish()) // MeshPacket.decoded
-    .fixed32(6, frame.id) // MeshPacket.id
-    .bool(10, true); // MeshPacket.want_ack
-  if (frame.publicKey) {
-    packet.lengthDelimited(16, frame.publicKey); // MeshPacket.public_key
-  }
-  packet.bool(17, true); // MeshPacket.pki_encrypted
-
-  return new ProtoWriter().lengthDelimited(1, packet.finish()).finish(); // ToRadio.packet
+  const data = create(Mesh.DataSchema, {
+    portnum: Portnums.PortNum.TEXT_MESSAGE_APP,
+    payload: frame.payload,
+    ...(frame.replyId ? { replyId: frame.replyId >>> 0 } : {}),
+  });
+  const packet = create(Mesh.MeshPacketSchema, {
+    ...(frame.from ? { from: frame.from >>> 0 } : {}),
+    to: frame.to >>> 0,
+    payloadVariant: { case: "decoded", value: data },
+    id: frame.id >>> 0,
+    wantAck: true,
+    ...(frame.publicKey ? { publicKey: frame.publicKey } : {}),
+    pkiEncrypted: true,
+  });
+  return toBinary(
+    Mesh.ToRadioSchema,
+    create(Mesh.ToRadioSchema, { payloadVariant: { case: "packet", value: packet } }),
+  );
 }
 
 /**
@@ -218,8 +167,8 @@ export function parseFirmwareMajorMinor(
 /**
  * True when the radio firmware is known to be older than 2.5, the first
  * release with MeshPacket.pki_encrypted. Unknown or unparseable versions
- * return false: the DM is still sent with PKI requested (see README
- * "Encryption"), and the send path logs the unknown version once.
+ * return false here; the send path refuses those separately (fail closed,
+ * see README "Encryption").
  */
 export function isFirmwareWithoutPki(firmwareVersion: string | null | undefined): boolean {
   const v = parseFirmwareMajorMinor(firmwareVersion);

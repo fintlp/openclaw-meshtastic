@@ -1,6 +1,6 @@
 {
   "name": "@fintlp/openclaw-meshtastic",
-  "version": "2026.12.3",
+  "version": "2026.12.13",
   "description": "An AI agent on your Meshtastic mesh — OpenClaw channel plugin over the official protobuf stack (TCP, HTTP, serial), fully local, no MQTT",
   "repository": {
     "type": "git",
@@ -15,30 +15,35 @@
     "README.md",
     "LICENSE",
     "assets/icon.png",
-    "bundled-skills/**"
+    "bundled-skills/**",
+    "!bundled-skills/**/__pycache__/**",
+    "!**/*.pyc"
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
     "sync-manifest": "tsx scripts/sync-manifest.ts",
     "prepack": "npm run sync-manifest && npm run build",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "sdk-deprecations": "node scripts/sdk-deprecations.mjs",
+    "licenses": "node scripts/check-licenses.mjs"
   },
   "dependencies": {
+    "@bufbuild/protobuf": "2.17.0",
     "@meshtastic/core": "2.6.7",
+    "@meshtastic/protobufs": "2.8.3",
     "@meshtastic/transport-http": "0.2.5",
     "@meshtastic/transport-node": "0.0.2",
     "@meshtastic/transport-node-serial": "0.0.2",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@bufbuild/protobuf": "2.8.0",
-    "@types/node": "^25.9.1",
+    "@types/node": "^24.19.5",
     "openclaw": "2026.12.3",
     "tsdown": "0.22.0",
     "tsx": "4.21.0",
     "typescript": "5.9.3",
-    "vitest": "4.1.7"
+    "vitest": "4.1.12"
   },
   "peerDependencies": {
     "openclaw": ">=2026.10.5"

@@ -31,7 +31,7 @@ describe("meshtasticPlugin attachedResults sendText", () => {
 
   it("forwards the producing session key to the low-level guard", async () => {
     const sendText = vi.fn(async () => 42);
-    getMock.mockReturnValue({ accountId: "default", myNodeNum: 123, device: { sendText, sendRaw: rawSendVia(sendText) } });
+    getMock.mockReturnValue({ accountId: "default", myNodeNum: 123, firmwareVersion: "2.7.15", device: { sendText, sendRaw: rawSendVia(sendText) } });
     const cfg = {
       channels: {
         meshtastic: {

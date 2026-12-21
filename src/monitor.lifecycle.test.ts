@@ -145,7 +145,7 @@ describe("monitorMeshtasticProvider lifecycle (meshcore#4 port)", () => {
     subs.onDeviceStatus[0]!(Types.DeviceStatusEnum.DeviceDisconnected as never);
 
     expect(await outcome).toMatch(/^rejected:Meshtastic device disconnected/);
-    expect(disconnectMeshtasticDeviceMock).toHaveBeenCalledWith("default");
+    expect(disconnectMeshtasticDeviceMock).toHaveBeenCalledWith("default", expect.anything());
     expect(statusPatches).toContainEqual(expect.objectContaining({ connected: false }));
   });
 
@@ -200,6 +200,28 @@ describe("monitorMeshtasticProvider lifecycle (meshcore#4 port)", () => {
       runtime: { log: vi.fn(), error: vi.fn() } as never,
     });
     await expect(monitorPromise).rejects.toThrow(/connection lost/);
-    expect(disconnectMeshtasticDeviceMock).toHaveBeenCalledWith("default");
+    expect(disconnectMeshtasticDeviceMock).toHaveBeenCalledWith("default", expect.anything());
+  });
+  it("a stop during connect settles at once and releases the radio (no 60 s configure wait)", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const { handle } = createHandle();
+    // Real handle.configure(signal) returns as soon as the signal aborts.
+    handle.configure.mockImplementation(
+      (signal?: AbortSignal) =>
+        new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve(), { once: true })),
+    );
+    connectMeshtasticDeviceMock.mockResolvedValue(handle);
+    const abortController = new AbortController();
+    const monitorPromise = monitorMeshtasticProvider({
+      config: { channels: { meshtastic: { host: "192.0.2.10" } } } as CoreConfig,
+      runtime: { log: vi.fn(), error: vi.fn() } as never,
+      abortSignal: abortController.signal,
+    });
+    await vi.waitFor(() => {
+      expect(handle.configure).toHaveBeenCalledWith(abortController.signal);
+    });
+    abortController.abort();
+    expect(await outcomeOf(monitorPromise, 200)).toBe("resolved");
+    expect(disconnectMeshtasticDeviceMock).toHaveBeenCalledWith("default", expect.anything());
   });
 });

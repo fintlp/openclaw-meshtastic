@@ -1,6 +1,8 @@
 import { MeshDevice, Types } from "@meshtastic/core";
 import { setAccountRadio, setNodeAirtime } from "./airtime.js";
+import { installDeviceQueueGuard } from "./device-queue-guard.js";
 import { meshtasticRadioFromLoraConfig } from "./lora-radio.js";
+import { installStreamFraming } from "./stream-framing.js";
 import { TransportHTTP } from "@meshtastic/transport-http";
 import type { MeshtasticTransport } from "./transport.js";
 
@@ -16,7 +18,16 @@ export type MeshtasticDeviceHandle = {
   firmwareVersion?: string | null;
   /** True while the transport reports DeviceConnected or DeviceConfigured. */
   connected?: boolean;
-  configure: () => Promise<void>;
+  /** Callbacks waiting for the first firmware version (waitForGatewayFirmwareVersion). */
+  firmwareWaiters?: Set<() => void>;
+  /**
+   * Ask the radio for its configuration. Resolves when the radio reports the
+   * config complete (configCompleteId), when the library's own 60 s queue
+   * timeout passes (the wantConfigId request is never acknowledged), or
+   * resolves early when `signal` aborts, so a gateway stop is not held up.
+   * Rejects when the connection drops before that.
+   */
+  configure: (signal?: AbortSignal) => Promise<void>;
 };
 
 const devices = new Map<string, MeshtasticDeviceHandle>();
@@ -52,7 +63,74 @@ function toMeshtasticHttpTransportInternals(
   };
 }
 
-function installHttpTransportBackpressure(
+/**
+ * Largest /api/v1/fromradio reply the HTTP transport accepts, in bytes. One
+ * FromRadio packet is at most a few hundred bytes, and a full batch
+ * (?all=true) of a node's queue stays far below this. The limit only exists so
+ * that a faulty or hostile host at the configured address cannot fill the
+ * gateway's memory with one endless reply.
+ */
+export const MAX_FROMRADIO_RESPONSE_BYTES = 1024 * 1024;
+
+/**
+ * Read a fromradio reply body with a hard size limit. Refuses early when the
+ * Content-Length header already says too much, otherwise reads in chunks and
+ * stops as soon as the limit is passed, so at most maxBytes plus one chunk is
+ * ever held in memory. Throws on an oversized reply; the transport's poll
+ * loop treats that as a read error.
+ */
+export async function readFromRadioBody(
+  response: Response,
+  maxBytes: number = MAX_FROMRADIO_RESPONSE_BYTES,
+): Promise<Uint8Array> {
+  const declared = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error(`fromradio reply too large (${declared} bytes, limit ${maxBytes})`);
+  }
+  if (!response.body) {
+    return new Uint8Array(0);
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error(`fromradio reply too large (over ${maxBytes} bytes)`);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (chunks.length === 1) {
+    return chunks[0]!;
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
+/**
+ * Replace the library's fromradio poll with one that asks for the whole
+ * queue in one reply (?all=true) and reads it with a size limit. The library
+ * constructor starts its own first poll synchronously; that read is aborted
+ * here before any network data can arrive (only microtasks run between the
+ * constructor and this call), so the library's unlimited arrayBuffer() read
+ * never completes.
+ */
+export function installHttpTransportBackpressure(
   transport: Awaited<ReturnType<typeof TransportHTTP.create>>,
 ): void {
   const http = toMeshtasticHttpTransportInternals(transport);
@@ -76,11 +154,11 @@ function installHttpTransportBackpressure(
         throw new Error(`fromradio ${response.status} ${response.statusText}`);
       }
       http.emitStatus?.(Types.DeviceStatusEnum.DeviceConnected);
-      const readBuffer = await response.arrayBuffer();
-      if (readBuffer.byteLength > 0) {
+      const data = await readFromRadioBody(response);
+      if (data.byteLength > 0) {
         http.fromDeviceController?.enqueue({
           type: "packet",
-          data: new Uint8Array(readBuffer),
+          data,
         });
       }
     } finally {
@@ -100,20 +178,107 @@ export async function createMeshtasticTransport(params: {
   switch (params.transport) {
     case "tcp": {
       const { TransportNode } = await import("@meshtastic/transport-node");
-      return await TransportNode.create(params.host, params.port);
+      const tcpTransport = await TransportNode.create(params.host, params.port);
+      installStreamFraming(tcpTransport);
+      return tcpTransport;
     }
     case "serial": {
       if (!params.serialPath) {
         throw new Error("Meshtastic serial transport requires serialPath");
       }
       const { TransportNodeSerial } = await import("@meshtastic/transport-node-serial");
-      return await TransportNodeSerial.create(params.serialPath, params.baudRate);
+      const serialTransport = await TransportNodeSerial.create(params.serialPath, params.baudRate);
+      installStreamFraming(serialTransport);
+      return serialTransport;
     }
     default: {
       const address = buildMeshtasticTransportAddress(params.host, params.port);
       const httpTransport = await TransportHTTP.create(address, params.tls);
       installHttpTransportBackpressure(httpTransport);
       return httpTransport;
+    }
+  }
+}
+
+function notifyFirmwareWaiters(handle: MeshtasticDeviceHandle): void {
+  const waiters = handle.firmwareWaiters;
+  if (!waiters) {
+    return;
+  }
+  handle.firmwareWaiters = undefined;
+  for (const resolve of waiters) {
+    resolve();
+  }
+}
+
+/**
+ * Resolves once the attached radio has reported a firmware version, or when
+ * timeoutMs passes. Never rejects; the caller decides what an unknown
+ * version means (the DM send path refuses). Right after a (re)connect the
+ * version can still be on its way in the config download, hence the wait.
+ */
+export async function waitForGatewayFirmwareVersion(
+  handle: Pick<MeshtasticDeviceHandle, "firmwareVersion" | "firmwareWaiters">,
+  timeoutMs: number,
+): Promise<void> {
+  if (handle.firmwareVersion || timeoutMs <= 0) {
+    return;
+  }
+  await new Promise<void>((resolve) => {
+    const waiters = (handle.firmwareWaiters ??= new Set());
+    const done = () => {
+      clearTimeout(timer);
+      waiters.delete(done);
+      resolve();
+    };
+    const timer = setTimeout(done, timeoutMs);
+    waiters.add(done);
+  });
+}
+
+/**
+ * The library's configure() sends wantConfigId and then waits for an ACK that
+ * the radio never sends for this request, so it only resolves after its 60 s
+ * queue timeout. The radio signals the real end of the config dump with
+ * configCompleteId (status DeviceConfigured). Finish on whichever comes
+ * first, or on abort. A connection that drops meanwhile rejects at once: the
+ * cleanup empties the library's queue, and then its own promise never settles.
+ * A rejection of configure() still fails the connect
+ * while it is the first outcome; later rejections are swallowed so they can
+ * never surface as an unhandled rejection in the gateway.
+ */
+async function waitForConfigure(device: MeshDevice, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return;
+  }
+  const request = device.configure();
+  request.catch(() => undefined);
+  let unsubscribe: (() => void) | undefined;
+  let onAbort: (() => void) | undefined;
+  const configured = new Promise<void>((resolve, reject) => {
+    const sub = (device.events.onDeviceStatus as {
+      subscribe: (fn: (status: unknown) => void) => unknown;
+    }).subscribe((status: unknown) => {
+      if (status === Types.DeviceStatusEnum.DeviceConfigured) {
+        resolve();
+      } else if (status === Types.DeviceStatusEnum.DeviceDisconnected) {
+        reject(new Error("Meshtastic device disconnected during configuration"));
+      }
+    });
+    if (typeof sub === "function") {
+      unsubscribe = sub as () => void;
+    }
+  });
+  const aborted = new Promise<void>((resolve) => {
+    onAbort = () => resolve();
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    await Promise.race([request.then(() => undefined), configured, aborted]);
+  } finally {
+    unsubscribe?.();
+    if (onAbort) {
+      signal?.removeEventListener("abort", onAbort);
     }
   }
 }
@@ -135,18 +300,24 @@ export async function connectMeshtasticDevice(params: {
 
   const transport = await createMeshtasticTransport(params);
   const device = new MeshDevice(transport);
+  installDeviceQueueGuard(device);
   const handle: MeshtasticDeviceHandle = {
     accountId: params.accountId,
     device,
     myNodeNum: null,
     firmwareVersion: null,
-    configure: async () => {
+    configure: async (signal?: AbortSignal) => {
       if (params.transport === "http") {
         // HTTP transport starts receiving immediately; configure() waits up to ~60s for
         // routing ACKs that often never arrive over HTTP, which blocks inbound subscribe.
         void device.configure().catch(() => undefined);
+      } else if (handle.connected === false && !signal?.aborted) {
+        throw new Error("Meshtastic device disconnected before configuration");
       } else {
-        await device.configure();
+        await waitForConfigure(device, signal);
+      }
+      if (signal?.aborted) {
+        return;
       }
       device.setHeartbeatInterval(30_000);
     },
@@ -189,7 +360,16 @@ export async function connectMeshtasticDevice(params: {
     }
     const version = meta.data?.firmwareVersion;
     if (typeof version === "string" && version.trim()) {
+      const isFirst = !handle.firmwareVersion;
       handle.firmwareVersion = version.trim();
+      if (isFirst) {
+        // One info line per connection, so the log shows which version the
+        // DM firmware gate works with.
+        console.log(
+          `[${params.accountId}] meshtastic: gateway radio firmware ${handle.firmwareVersion}`,
+        );
+      }
+      notifyFirmwareWaiters(handle);
     }
   });
 
@@ -208,6 +388,7 @@ export async function connectMeshtasticDevice(params: {
     }
   });
 
+  let uptimeLogged = false;
   // The node's own airtime measurements. With a client connected the firmware
   // sends its own device metrics to the client about once a minute
   // (DeviceTelemetryModule, phone-only), plus LocalStats every 15 minutes.
@@ -222,7 +403,17 @@ export async function connectMeshtasticDevice(params: {
         if (variant?.case !== "deviceMetrics" && variant?.case !== "localStats") {
           return;
         }
-        const value = variant.value as { airUtilTx?: number; channelUtilization?: number } | undefined;
+        const value = variant.value as
+          | { airUtilTx?: number; channelUtilization?: number; uptimeSeconds?: number }
+          | undefined;
+        // One line per connection with the radio's uptime, so a log shows
+        // whether the radio rebooted while the link was down.
+        if (!uptimeLogged && typeof value?.uptimeSeconds === "number" && value.uptimeSeconds > 0) {
+          uptimeLogged = true;
+          console.log(
+            `[${params.accountId}] meshtastic: gateway radio uptime ${Math.round(value.uptimeSeconds)} s`,
+          );
+        }
         setNodeAirtime(params.accountId, {
           at: Date.now(),
           txPercent: value?.airUtilTx,
@@ -254,9 +445,40 @@ export async function connectMeshtasticDevice(params: {
 
 const DISCONNECT_TIMEOUT_MS = 5_000;
 
-export async function disconnectMeshtasticDevice(accountId: string): Promise<void> {
+type ClosableTransport = {
+  socket?: { destroy?: () => void };
+  disconnect?: () => Promise<void>;
+};
+
+/** Best effort, never throws: destroy the TCP socket and end the transport. */
+export function forceCloseTransport(device: MeshDevice): void {
+  const transport = (device as unknown as { transport?: ClosableTransport }).transport;
+  if (!transport) {
+    return;
+  }
+  try {
+    transport.socket?.destroy?.();
+  } catch {
+    // Already gone.
+  }
+  try {
+    void transport.disconnect?.().catch(() => undefined);
+  } catch {
+    // Already gone.
+  }
+}
+
+/**
+ * Ends the account's connection. With `expected`, only when that handle is
+ * still the account's current one: a late cleanup of an older connection must
+ * never end a newer, healthy one.
+ */
+export async function disconnectMeshtasticDevice(
+  accountId: string,
+  expected?: MeshtasticDeviceHandle,
+): Promise<void> {
   const handle = devices.get(accountId);
-  if (!handle) {
+  if (!handle || (expected !== undefined && handle !== expected)) {
     return;
   }
   // Remove from map immediately so reconnect attempts don't deadlock on
@@ -281,6 +503,11 @@ export async function disconnectMeshtasticDevice(accountId: string): Promise<voi
     if (!(error instanceof Error) || !error.message.includes("Invalid state")) {
       // Non-fatal: device already gone from map.
     }
+    // The library's disconnect() first waits for the outgoing stream to
+    // close, which can hang on a link that went silent; it then never gets
+    // to destroy the socket. Close the transport directly so no stale
+    // connection keeps the node's single client slot.
+    forceCloseTransport(handle.device);
   } finally {
     clearTimeout(timer);
   }

@@ -8,6 +8,8 @@ The maintenance policy behind this matrix (tracked SDK surface, deprecation resp
 
 | OpenClaw | Plugin | Status |
 |---|---|---|
+| 2026.12.16 | 2026.12.10 | ✅ verified (2026-12-20: 1077/1077 tests, typecheck, dist build; a real gateway with simulated nodes: update from 2026.12.9, DM round trip, restart without a replay, group log, report, map, security audit; no live-radio verification) |
+| 2026.10.5 | 2026.12.10 | ✅ verified (2026-12-20: 1077/1077 tests, dist build; the same gateway test with a fresh install; no live-radio verification) |
 | 2026.12.3 | 2026.12.3 | 🟡 running on the production host since 2026-12-07 (TCP): registered, live inbound, `openclaw doctor --fix` exits 0, `openclaw channels status --probe` no longer opens a second TCP client; live DM round-trip still pending |
 | 2026.10.5 | 2026.12.3 | ✅ verified (2026-12-07: 564/564 tests, typecheck, dist build on the floor host; no live-radio verification) |
 | 2026.12.3 | 2026.12.1 | 🟡 installed on the production host (2026-12-06): registered, `openclaw doctor --fix` exits 0; live DM round-trip still pending |
@@ -41,5 +43,5 @@ Floor: OpenClaw ≥ 2026.10.5 (`peerDependencies`, `compat.pluginApi`, `install.
 - **HTTP transport selection (before 2026.10.19):** silently became TCP, see Transports above.
 - **Port confusion 4403 vs 80:** TCP is the protobuf stream on 4403, HTTP is the node web server API on 80 (443 for HTTPS). The plugin cannot detect a swapped port; symptoms look like anything except a wrong port.
 - **Encrypted packets on TCP:** the node delivers its own channels decoded. Encrypted packets seen by a raw client belong to channels the node does not carry; the plugin drops them (#89).
-- **DMs need PKI on both ends (unreleased, #91):** outbound DMs request PKI and bind the recipient key, so the radio refuses instead of using the channel key. DMs to nodes on firmware before 2.5, or to nodes whose key the gateway radio has not learned, fail with `Routing_Error.PKI_FAILED` (2.5 to 2.7) or `PKI_SEND_FAIL_PUBLIC_KEY` (2.8). A gateway radio before 2.5 cannot send DMs at all. Checked against the firmware source (v2.5.0, v2.7.15, v2.8.3), not yet on live radios.
+- **DMs need PKI on both ends (2026.12.4, #91):** outbound DMs request PKI and bind the recipient key, so the radio refuses instead of using the channel key. DMs to nodes on firmware before 2.5, or to nodes whose key the gateway radio has not learned, fail with `Routing_Error.PKI_FAILED` (2.5 to 2.7) or `PKI_SEND_FAIL_PUBLIC_KEY` (2.8). A gateway radio before 2.5 cannot send DMs at all, and since 2026.12.5 neither can a radio that has not reported its firmware version (a DM waits up to 15 seconds for it). Checked against the firmware source (v2.5.0, v2.7.15, v2.8.3). Minimum versions and the reasons: README, "Versions to run, and why".
 - **Outbound `target` shape:** v2026.10.18 mapped the send result `target` to the structured SDK shape (`{ kind, id }`), required for clean operation against the OpenClaw 2026.10.1 SDK types.

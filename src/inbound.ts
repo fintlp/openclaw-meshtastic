@@ -1,4 +1,5 @@
 import { packetsThatFit } from "./airtime.js";
+import { buildMeshtasticInboundContextParams } from "./inbound-context.js";
 import { effectiveSendRateLimitConfig, fullPacketMs, resolveAccountAirtime } from "./airtime-limits.js";
 import { resolveSessionSendRateLimitConfig } from "./session-rate-limit.js";
 import { chargeInboundTurn, resolveTurnBudget, type AirtimeTurnLimits } from "./turn-budget.js";
@@ -30,6 +31,7 @@ import {
   type OutboundReplyPayload,
 } from "openclaw/plugin-sdk/reply-payload";
 import { resolveAgentRoute } from "openclaw/plugin-sdk/routing";
+import { cleanMeshText } from "./mesh-text.js";
 import { enqueueSystemEvent } from "openclaw/plugin-sdk/system-event-runtime";
 import type { RuntimeEnv } from "openclaw/plugin-sdk/runtime";
 import {
@@ -260,6 +262,8 @@ export async function handleMeshtasticInbound(params: {
    * session. When set, the message never wakes a session.
    */
   onAdmittedGroup?: (message: MeshtasticInboundMessage) => void | Promise<void>;
+  /** Digest mode: receives admitted channel reactions, which never go to onAdmittedGroup. */
+  onAdmittedGroupReaction?: (message: MeshtasticInboundMessage) => void | Promise<void>;
   /**
    * Set only when the owner approved this held weak-encryption DM with
    * /meshtastic_approve. Skips the hold for this one message; every other
@@ -267,7 +271,13 @@ export async function handleMeshtasticInbound(params: {
    */
   weakDmApproved?: boolean;
 }): Promise<void> {
-  const { message, account, config, runtime } = params;
+  const { account, config, runtime } = params;
+  // Hidden characters (Unicode tag characters, bidi controls, zero-width
+  // characters) are removed before anything reads the text: the command
+  // check, the durability row, the held-DM store and the agent. They can carry
+  // instructions a model reads but a person never sees. Same cleaner as the
+  // group log; visible text in every script and emoji stay as they are.
+  const message: MeshtasticInboundMessage = { ...params.message, text: cleanMeshText(params.message.text ?? "") };
   const core = getMeshtasticRuntime();
   const pairing = createChannelPairingController({
     core,
@@ -447,6 +457,13 @@ export async function handleMeshtasticInbound(params: {
       runtime.log?.(
         `meshtastic: drop reaction from ${message.senderId} (admission=${access.ingress.admission})`,
       );
+      return;
+    }
+    if (message.isGroup && params.onAdmittedGroup) {
+      // Digest mode: channel traffic never reaches an agent session, so a
+      // reaction is not queued as a system event either, whatever message id
+      // it claims to point at. The hook may write it to the group log.
+      await params.onAdmittedGroupReaction?.(message);
       return;
     }
     const replyId = message.reaction.replyId;
@@ -640,6 +657,42 @@ export async function handleMeshtasticInbound(params: {
     return;
   }
 
+  // DM replay history (#93): the durability dedupe above covers 24 h. A
+  // recorded DM re-sent on air later would otherwise pass again with the
+  // original sender's identity, so admitted DMs are remembered by
+  // (from, packet id) for 30 days and a repeat is dropped. Exempt: a replay
+  // from the plugin's own durability store (replayOf) and a redelivery of a
+  // pending durability row (redeliverEventId); both are the same frame
+  // finishing its first delivery, not a new one. Checked before the turn
+  // budget, so repeats never use up the real sender's turns. The code from
+  // here to recordDmAdmitted() below must stay free of awaits, so two
+  // concurrent copies cannot both pass. Channel messages keep the 24 h
+  // durability window only.
+  const dmPacketId = message.isGroup ? undefined : parseDmPacketId(message.messageId);
+  const historyLog = (line: string) => runtime.log?.(line);
+  if (
+    dmPacketId !== undefined &&
+    params.replayOf === undefined &&
+    redeliverEventId === undefined
+  ) {
+    const seen = checkDmReplay({
+      accountId: account.accountId,
+      from: message.senderNodeNum,
+      packetId: dmPacketId,
+      log: historyLog,
+    });
+    if (seen.replay) {
+      logDmReplayDrop({
+        accountId: account.accountId,
+        senderId: message.senderId,
+        packetId: dmPacketId,
+        firstAdmittedAt: seen.firstAdmittedAt,
+        log: historyLog,
+      });
+      return;
+    }
+  }
+
   // Inbound turn budget (backlog row 9, port of openclaw-meshcore): cap
   // admitted agent turns per sender and per account. Live traffic only; a
   // replay was charged when it arrived. Over budget the message is dropped
@@ -653,7 +706,7 @@ export async function handleMeshtasticInbound(params: {
     if (!budgetDecision.allowed) {
       if (budgetDecision.log) {
         runtime.log?.(
-          `meshtastic: drop inbound turn (${budgetDecision.scope} budget) account=${account.accountId} sender ${message.senderId} retryAfterMs=${budgetDecision.retryAfterMs} (further drops for this sender are not logged in this window)`,
+          `meshtastic: drop inbound turn (${budgetDecision.scope} budget) account=${account.accountId} sender ${message.senderId} retryAfterMs=${budgetDecision.retryAfterMs} (${budgetDecision.scope === "account" ? "further account budget drops are not logged in this window" : "further drops for this sender are not logged in this window"})`,
         );
       }
       return;
@@ -692,47 +745,18 @@ export async function handleMeshtasticInbound(params: {
     return;
   }
 
-  // DM replay history (#93): the durability dedupe above covers 24 h. A
-  // recorded DM re-sent on air later would otherwise pass again with the
-  // original sender's identity, so admitted DMs are remembered by
-  // (from, packet id) for 30 days and a repeat is dropped. Exempt: a replay
-  // from the plugin's own durability store (replayOf) and a redelivery of a
-  // pending durability row (redeliverEventId); both are the same frame
-  // finishing its first delivery, not a new one. Check and record run
-  // synchronously together, so two concurrent copies cannot both pass.
-  // Channel messages keep the 24 h durability window only.
-  if (!message.isGroup) {
-    const dmPacketId = parseDmPacketId(message.messageId);
-    if (dmPacketId !== undefined) {
-      const historyLog = (line: string) => runtime.log?.(line);
-      if (params.replayOf === undefined && redeliverEventId === undefined) {
-        const seen = checkDmReplay({
-          accountId: account.accountId,
-          from: message.senderNodeNum,
-          packetId: dmPacketId,
-          log: historyLog,
-        });
-        if (seen.replay) {
-          logDmReplayDrop({
-            accountId: account.accountId,
-            senderId: message.senderId,
-            packetId: dmPacketId,
-            firstAdmittedAt: seen.firstAdmittedAt,
-            log: historyLog,
-          });
-          return;
-        }
-      }
-      recordDmAdmitted({
-        accountId: account.accountId,
-        from: message.senderNodeNum,
-        packetId: dmPacketId,
-        verified:
-          message.senderIdentity?.grade === "pki-verified" &&
-          message.senderIdentity.firstContact !== true,
-        log: historyLog,
-      });
-    }
+  // Remember the DM only now: one refused by the turn budget was not admitted
+  // and may be sent again.
+  if (dmPacketId !== undefined) {
+    recordDmAdmitted({
+      accountId: account.accountId,
+      from: message.senderNodeNum,
+      packetId: dmPacketId,
+      verified:
+        message.senderIdentity?.grade === "pki-verified" &&
+        message.senderIdentity.firstContact !== true,
+      log: historyLog,
+    });
   }
 
   // Durability intake + claim (#8): session-bound frames are logged as
@@ -784,7 +808,7 @@ export async function handleMeshtasticInbound(params: {
   }
 
   const fromLabel = message.isGroup ? message.target : message.senderId;
-  const { storePath, envelopeOptions, previousTimestamp } =
+  const { envelopeOptions, previousTimestamp } =
     await resolveInboundSessionEnvelopeContextAsync({
       cfg: config as OpenClawConfig,
       agentId: route.agentId,
@@ -868,38 +892,22 @@ export async function handleMeshtasticInbound(params: {
       : []),
   ];
 
-  const ctxPayload = core.channel.reply.finalizeInboundContext({
-    Body: body,
-    RawBody: rawBody,
-    CommandBody: rawBody,
-    From: message.isGroup
-      ? `meshtastic:channel:${message.target}`
-      : `meshtastic:${message.senderId}`,
-    To: `meshtastic:${peerId}`,
-    SessionKey: route.sessionKey,
-    AccountId: route.accountId,
-    ChatType: message.isGroup ? "group" : "direct",
-    ConversationLabel: fromLabel,
-    SenderName: message.senderId,
-    SenderId: message.senderId,
-    GroupSubject: message.isGroup ? message.target : undefined,
-    GroupSystemPrompt: message.isGroup ? groupSystemPrompt : undefined,
-    Provider: CHANNEL_ID,
-    Surface: CHANNEL_ID,
-    WasMentioned: message.isGroup ? wasMentioned : undefined,
-    MessageSid: message.messageId,
-    Timestamp: message.timestamp,
-    OriginatingChannel: CHANNEL_ID,
-    OriginatingTo: `meshtastic:${peerId}`,
-    CommandAuthorized: gate.suppressCommands ? false : commandAuthorized,
-    // #33: when the gate strips command rights, tell the host to skip command
-    // interpretation entirely (OpenClaw >= 2026.10.5 honours the flag; the
-    // a2a channel uses the same mechanism).
-    ...(gate.suppressCommands ? { CommandInterpretationSuppressed: true } : {}),
-    ReplyToId: message.replyToId,
-    ChannelStructuredContext:
-      structuredContext.length > 0 ? structuredContext : undefined,
-  });
+  const ctxPayload = await core.channel.inbound.buildContext(
+    buildMeshtasticInboundContextParams({
+      message,
+      accountId: route.accountId,
+      agentId: route.agentId,
+      sessionKey: route.sessionKey,
+      peerId,
+      body,
+      rawBody,
+      wasMentioned,
+      commandAuthorized,
+      suppressCommands: gate.suppressCommands === true,
+      groupSystemPrompt,
+      channelStructuredContext: structuredContext,
+    }),
+  );
 
   try {
     await core.channel.inbound.run({
@@ -918,16 +926,13 @@ export async function handleMeshtasticInbound(params: {
         kind: "message" as const,
       }),
       resolveTurn: () => ({
+        // Routed turn plan: the host resolves the session store, records the
+        // inbound session and dispatches the reply itself.
         cfg: config as OpenClawConfig,
         channel: CHANNEL_ID,
         accountId: account.accountId,
-        agentId: route.agentId,
-        routeSessionKey: route.sessionKey,
-        storePath,
+        route: { agentId: route.agentId, sessionKey: route.sessionKey },
         ctxPayload,
-        recordInboundSession: core.channel.session.recordInboundSession,
-        dispatchReplyWithBufferedBlockDispatcher:
-          core.channel.reply.dispatchReplyWithBufferedBlockDispatcher,
         delivery: {
           deliver: async (payload) => {
             await deliverMeshtasticReply({
@@ -958,36 +963,38 @@ export async function handleMeshtasticInbound(params: {
             runtime.error?.(`meshtastic: failed updating session meta: ${String(err)}`);
           },
         },
-        onFinalize: (result: {
-          dispatched: boolean;
-          admission?: { kind?: string };
-          dispatchResult?: { deferredToActiveRun?: "steer" | "followup" } | null;
-        }) => {
-          if (!store || durabilityEventId === undefined) {
-            return;
-          }
-          if (result.dispatchResult?.deferredToActiveRun === "followup") {
-            // Queued behind a busy session: the host has ACCEPTED it into its
-            // follow-up queue (review round-3 m6) — mark dispatched. Residual,
-            // documented: the queue is in-memory, so a host crash before the
-            // drain loses that one follow-up; no plugin can close that gap.
-            runtime.log?.(
-              `meshtastic: event ${durabilityEventId} accepted into the host follow-up queue`,
-            );
-            store.markDispatched(account.accountId, durabilityEventId);
-            return;
-          }
-          if (result.dispatched && result.admission?.kind === "dispatch") {
-            store.markDispatched(account.accountId, durabilityEventId);
-          } else {
-            store.releaseClaim(
-              account.accountId,
-              durabilityEventId,
-              `turn not dispatched (${result.admission?.kind ?? "unknown"})`,
-            );
-          }
-        },
       }),
+      // On the adapter, not on the resolved turn: the host ignores it there and
+      // the durability row would stay inflight and replay after a restart.
+      onFinalize: (result: {
+        dispatched: boolean;
+        admission?: { kind?: string };
+        dispatchResult?: { deferredToActiveRun?: "steer" | "followup" } | null;
+      }) => {
+        if (!store || durabilityEventId === undefined) {
+          return;
+        }
+        if (result.dispatchResult?.deferredToActiveRun === "followup") {
+          // Queued behind a busy session: the host has ACCEPTED it into its
+          // follow-up queue (review round-3 m6) — mark dispatched. Residual,
+          // documented: the queue is in-memory, so a host crash before the
+          // drain loses that one follow-up; no plugin can close that gap.
+          runtime.log?.(
+            `meshtastic: event ${durabilityEventId} accepted into the host follow-up queue`,
+          );
+          store.markDispatched(account.accountId, durabilityEventId);
+          return;
+        }
+        if (result.dispatched && result.admission?.kind === "dispatch") {
+          store.markDispatched(account.accountId, durabilityEventId);
+        } else {
+          store.releaseClaim(
+            account.accountId,
+            durabilityEventId,
+            `turn not dispatched (${result.admission?.kind ?? "unknown"})`,
+          );
+        }
+      },
     },
   });
   } catch (err) {

@@ -37,7 +37,11 @@ vi.mock("@meshtastic/transport-node", () => ({
 }));
 
 import { Types } from "@meshtastic/core";
-import { connectMeshtasticDevice, disconnectMeshtasticDevice } from "./device-client.js";
+import {
+  connectMeshtasticDevice,
+  disconnectMeshtasticDevice,
+  waitForGatewayFirmwareVersion,
+} from "./device-client.js";
 
 describe("connectMeshtasticDevice connection flag", () => {
   it("tracks connected from device status events", async () => {
@@ -91,5 +95,43 @@ describe("connectMeshtasticDevice connection flag", () => {
     expect(handle.firmwareVersion).toBe("2.7.15.567b8ea");
 
     await disconnectMeshtasticDevice("acct-fw");
+  });
+
+  it("wakes DM senders waiting for the version and logs it once per connection", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const handle = await connectMeshtasticDevice({
+      accountId: "acct-fw-wait",
+      transport: "tcp",
+      host: "192.0.2.21",
+      port: 4403,
+      tls: false,
+      serialPath: "",
+      baudRate: 115200,
+      autoConfigure: false,
+    });
+    const waiting = waitForGatewayFirmwareVersion(handle, 60_000);
+    const emit = (meta: { from?: unknown; data?: { firmwareVersion?: unknown } }) =>
+      metadataListeners.forEach((fn) => fn(meta));
+    // A remote node's metadata must not wake the waiter.
+    emit({ from: 0x1234abcd, data: { firmwareVersion: "2.7.15" } });
+    expect(handle.firmwareWaiters?.size).toBe(1);
+    emit({ from: 0, data: { firmwareVersion: "2.7.26.abc" } });
+    await waiting;
+    expect(handle.firmwareWaiters).toBeUndefined();
+    emit({ from: 0, data: { firmwareVersion: "2.7.26.abc" } });
+    const lines = log.mock.calls.filter((c) =>
+      String(c[0]).includes("meshtastic: gateway radio firmware 2.7.26.abc"),
+    );
+    expect(lines).toHaveLength(1);
+    await disconnectMeshtasticDevice("acct-fw-wait");
+  });
+
+  it("stops waiting for the version after the timeout", async () => {
+    const handle = { firmwareVersion: null } as { firmwareVersion: string | null; firmwareWaiters?: Set<() => void> };
+    const started = Date.now();
+    await waitForGatewayFirmwareVersion(handle, 20);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(15);
+    expect(handle.firmwareWaiters?.size ?? 0).toBe(0);
+    expect(handle.firmwareVersion).toBeNull();
   });
 });

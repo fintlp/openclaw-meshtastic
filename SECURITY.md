@@ -92,6 +92,22 @@ rather than instructional:
   is gone, pinned by tests.
   `groupTransmit: false` governs the OUTBOUND direction only: it does not stop
   inbound channel messages from triggering the agent.
+- **Hidden characters never reach the agent (since 2026.12.10).** Every inbound
+  text, DM or channel, live or replayed, is cleaned once before the command
+  check, the durability row, the held-DM store and the agent turn: C0/C1
+  controls (except tab and line feed), bidi controls, zero-width characters,
+  Unicode tag characters and stray variation selectors are removed. These can
+  hide instructions that a model reads but a person never sees, or reverse the
+  order a person reads. Visible text in every script, line breaks and emoji
+  stay as they are. A text that holds nothing else is dropped. This is not a
+  filter for hostile wording: a plainly written injection still arrives, so
+  the agent's tool policy (docs/AGENT-SCOPING.md) stays the real guard.
+- **HTTP replies from the node have a size limit (since 2026.12.11).** With
+  the HTTP transport, each `/api/v1/fromradio` reply is read in chunks and
+  refused once it passes 1 MiB (or when its Content-Length already says so),
+  so a faulty or fake host at the configured address cannot fill the gateway's
+  memory with one endless reply. Earlier releases read the whole reply with no
+  limit; only the 7 s read timeout bounded it. TCP and serial are not affected.
 - **Group tool restrictions remain additive (2026.11.2, MCP05 / #40):**
   `groups.<id>.toolsBySender` accepts deny-only rules and adds them to the
   group-wide `tools` baseline; wildcard and exact-group maps both apply. Sender
@@ -139,7 +155,12 @@ rather than instructional:
   exactly like `psk-grade`, and a signature whose key conflicts with the pin
   is not shown as signed. The bundled protobufs do not know the field yet, so
   it is read from the raw packet's unknown fields; malformed data reads as
-  unsigned.
+  unsigned. The list of senders whose key conflicts with the pin is capped
+  at 20,000 per account. Past the cap it fails closed: no sender on that
+  account is shown as signed, stored annotations included, until the
+  Gateway restarts, and one log line says so. A stranger who sends adverts
+  for tens of thousands of made-up nodes can force this. It only removes the
+  display label and grants nothing; restart the Gateway to reset it.
 - **Cautious access defaults:** `dmPolicy: "pairing"` (every new contact needs
   your approval) and `groupPolicy: "disabled"` (channel traffic never triggers
   the agent until you opt in).
@@ -197,6 +218,7 @@ What is stored where (paths under `~/.openclaw`):
 | Direct messages the agent handled | OpenClaw session store, `agents/<agentId>/agent/openclaw-agent.sqlite`, archives in `agents/<agentId>/sessions/` | Yes, full text and the agent's replies | Host policy `session.maintenance`: DM sessions are archived after 30 days idle by default and archives are kept until disk-budget cleanup. Not controlled by this plugin. |
 | Pending inbound messages | `state/meshtastic-durability-<accountId>.sqlite` (plus `-wal`/`-shm`) | Only until the turn completes, then blanked | Metadata 30 days / 50 000 events. File mode is not set by the plugin (your umask). |
 | Group log (digest mode, opt-in) | `state/meshtastic-group-log.jsonl` | Yes, full channel text | `groupLog.retentionHours` (72) and `groupLog.maxBytes` (5 MiB). Mode 0600. Optional: on default-key channels only senders who set OK to MQTT (`groupLog.respectOkToMqtt`, default off). See [docs/GROUP-LOG.md](docs/GROUP-LOG.md). |
+| Keyword alert feed (opt-in) | `state/meshtastic-group-alerts.jsonl` (mode 0600) | Yes, the matching channel texts | Deleted at 256 KiB, when its oldest entry passes `groupLog.retentionHours`, and by `/meshtastic_log_clear`. See [docs/GROUP-LOG.md](docs/GROUP-LOG.md). |
 | Gateway log | OpenClaw log files | No by default; up to 80 characters per message with `logInboundMessageContent: true` | Host log rotation |
 | Pairing requests and approved senders | `state/openclaw.sqlite` (host) | No | Until removed |
 | DM replay history | `state/meshtastic-dm-replay.json`, named accounts `state/meshtastic-dm-replay.<accountId>.json` (mode 0600) | No: sender id, packet id and time of each admitted DM | 30 days, at most 10 000 entries per account |

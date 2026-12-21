@@ -2,6 +2,7 @@ import {
   createMessageReceiptFromOutboundResults,
   type MessageReceipt,
 } from "openclaw/plugin-sdk/channel-outbound";
+import { Mesh } from "@meshtastic/protobufs";
 import { recordSentPacket } from "./tapback.js";
 import { meshtasticKeyFingerprint } from "./node-book.js";
 import {
@@ -17,6 +18,7 @@ import {
   connectMeshtasticDevice,
   getMeshtasticDevice,
   resolveChannelNumber,
+  waitForGatewayFirmwareVersion,
   type MeshtasticDeviceHandle,
 } from "./device-client.js";
 import { rememberOutboundEcho } from "./echo-dedupe.js";
@@ -51,6 +53,8 @@ type SendMeshtasticOptions = {
   target?: string;
   deviceHandle?: MeshtasticDeviceHandle;
   ackWaitMs?: number;
+  /** How long a DM waits for the gateway radio's firmware version (tests). */
+  firmwareWaitMs?: number;
 };
 
 type SendMeshtasticResult = {
@@ -260,31 +264,21 @@ function parseReplyPacketId(replyTo?: string): number | undefined {
 // @meshtastic/core rejects a queued packet with a plain {id, error} object —
 // never an Error — so a routing refusal (e.g. Routing_Error.TOO_LARGE for an
 // oversized part) would escape upstream as an opaque object. Convert it into
-// a named, visible failure instead (issue #17). Codes from meshtastic/protobufs
-// meshtastic/mesh.proto Routing.Error, checked at tag v2.8.3 (issue #91).
-export const ROUTING_ERROR_NAMES: Record<number, string> = {
-  0: "NONE",
-  1: "NO_ROUTE",
-  2: "GOT_NAK",
-  3: "TIMEOUT",
-  4: "NO_INTERFACE",
-  5: "MAX_RETRANSMIT",
-  6: "NO_CHANNEL",
-  7: "TOO_LARGE",
-  8: "NO_RESPONSE",
-  9: "DUTY_CYCLE_LIMIT",
-  32: "BAD_REQUEST",
-  33: "NOT_AUTHORIZED",
-  34: "PKI_FAILED",
-  35: "PKI_UNKNOWN_PUBKEY",
-  36: "ADMIN_BAD_SESSION_KEY",
-  37: "ADMIN_PUBLIC_KEY_UNAUTHORIZED",
-  38: "RATE_LIMIT_EXCEEDED",
-  39: "PKI_SEND_FAIL_PUBLIC_KEY",
-};
+// a named, visible failure instead (issue #17). Names come from the official
+// Routing.Error enum in @meshtastic/protobufs (2.8.x), so codes added by newer
+// firmware get their names with a protobufs update (issue #91).
+export const ROUTING_ERROR_NAMES: Record<number, string> = Object.fromEntries(
+  Object.entries(Mesh.Routing_Error)
+    .filter((entry): entry is [string, number] => typeof entry[1] === "number")
+    .map(([name, code]) => [code, name]),
+);
 
 /** Routing errors that mean "this DM could not be PKI-encrypted" (#91). */
-const PKI_REFUSAL_CODES = new Set([34, 35, 39]);
+const PKI_REFUSAL_CODES = new Set<number>([
+  Mesh.Routing_Error.PKI_FAILED,
+  Mesh.Routing_Error.PKI_UNKNOWN_PUBKEY,
+  Mesh.Routing_Error.PKI_SEND_FAIL_PUBLIC_KEY,
+]);
 
 type DmSendContext = {
   accountId: string;
@@ -433,13 +427,19 @@ export async function sendTextWithoutBlockingForAck(params: {
   return packetId;
 }
 
-const unknownFirmwareLogged = new WeakSet<object>();
+/**
+ * How long a DM waits for the gateway radio to report its firmware version
+ * before it is refused. TCP and serial deliver it in the config download at
+ * connect; HTTP configures in the background, so a DM right after a
+ * (re)connect can arrive first.
+ */
+export const GATEWAY_FIRMWARE_WAIT_MS = 15_000;
 
 /**
  * Radios before 2.5 drop the unknown pki_encrypted field and would encrypt
- * with the channel key: refuse rather than send. An unknown version is not
- * refused (DeviceMetadata may never arrive on some transports); it is logged
- * once per connection.
+ * with the channel key: refuse rather than send. The check fails closed: a
+ * missing or unparseable version is refused as well, because nothing then
+ * shows that the radio honours the PKI request.
  */
 export function assertGatewayFirmwareSendsPkiDms(
   handle: Pick<MeshtasticDeviceHandle, "accountId" | "firmwareVersion">,
@@ -457,15 +457,34 @@ export function assertGatewayFirmwareSendsPkiDms(
         "DMs are never sent under the shared channel key. Update the radio firmware.",
     );
   }
-  if (parseFirmwareMajorMinor(version) === null && !unknownFirmwareLogged.has(handle)) {
-    unknownFirmwareLogged.add(handle);
-    // console.log: gateway-visible info line, like the outbound line.
-    console.log(
-      `[${handle.accountId}] meshtastic: gateway radio firmware version unknown` +
+  if (parseFirmwareMajorMinor(version) === null) {
+    console.warn(
+      `[${handle.accountId}] meshtastic DM to ${formatMeshtasticNodeId(nodeNum)} refused: ` +
+        "gateway radio firmware version unknown" +
         (version ? ` ("${version}")` : "") +
-        "; DMs are sent with PKI requested, which radios before 2.5 ignore",
+        "; nothing was sent",
+    );
+    throw new Error(
+      "Meshtastic DM not sent: the gateway radio has not reported a usable firmware version" +
+        (version ? ` ("${version}")` : "") +
+        ", so the plugin cannot confirm that it encrypts DMs end to end (firmware 2.5 or newer). " +
+        "DMs are never sent under the shared channel key. Retry once the radio connection is up; if this persists, check the radio firmware.",
     );
   }
+}
+
+/**
+ * Waits (bounded) for the radio's firmware version, then runs the gate.
+ */
+async function ensureGatewayFirmwareSendsPkiDms(
+  handle: MeshtasticDeviceHandle,
+  nodeNum: number,
+  waitMs: number,
+): Promise<void> {
+  if (parseFirmwareMajorMinor(handle.firmwareVersion) === null) {
+    await waitForGatewayFirmwareVersion(handle, waitMs);
+  }
+  assertGatewayFirmwareSendsPkiDms(handle, nodeNum);
 }
 
 /**
@@ -639,11 +658,15 @@ export async function sendMessageMeshtastic(
       account.config.pkiManuallyVerified,
     );
     // Firmware gate before the flood guards too, when a connection already
-    // exists: a DM refused locally for old firmware costs no budget. A fresh
+    // exists: a DM refused locally for old or unknown firmware costs no budget. A fresh
     // connection is checked at the device exit (sendPkiDmPart).
     const existingHandle = opts.deviceHandle ?? getMeshtasticDevice(account.accountId);
     if (existingHandle) {
-      assertGatewayFirmwareSendsPkiDms(existingHandle, nodeNum);
+      await ensureGatewayFirmwareSendsPkiDms(
+        existingHandle,
+        nodeNum,
+        opts.firmwareWaitMs ?? GATEWAY_FIRMWARE_WAIT_MS,
+      );
     }
   }
   const chunks = chunkMeshtasticOutboundText(text, account.config);
@@ -726,6 +749,13 @@ export async function sendMessageMeshtastic(
           `Invalid Meshtastic node target: ${target} (valid node numbers are 1-4294967294; the reserved broadcast address and out-of-range values are refused — LoRa airtime rule)`,
         );
       }
+      // A connection opened by this send: its version may still be on the
+      // way (HTTP configures in the background). Checked before the first part.
+      await ensureGatewayFirmwareSendsPkiDms(
+        handle,
+        nodeNum,
+        opts.firmwareWaitMs ?? GATEWAY_FIRMWARE_WAIT_MS,
+      );
       for (const chunk of chunks) {
         lastPacketId = await sendTextWithoutBlockingForAck({
           handle,

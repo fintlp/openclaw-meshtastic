@@ -1,4 +1,6 @@
 import { defineBundledChannelEntry } from "openclaw/plugin-sdk/channel-entry-contract";
+import { registerDashboardMethod } from "./src/dashboard-method.js";
+import { registerLogCommands } from "./src/log-commands.js";
 import { registerWeakDmCommands } from "./src/weak-dm-commands.js";
 
 export default defineBundledChannelEntry({
@@ -16,5 +18,7 @@ export default defineBundledChannelEntry({
   },
   registerFull(api) {
     registerWeakDmCommands(api);
+    registerLogCommands(api);
+    registerDashboardMethod(api);
   },
 });

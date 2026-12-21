@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { Protobuf } from "@meshtastic/core";
+import { cleanMeshName } from "./mesh-text.js";
 import { formatMeshtasticNodeId } from "./normalize.js";
 import { pluginStateDir } from "./state-dir.js";
 import type { MeshtasticSenderIdentity } from "./types.js";
@@ -57,6 +58,47 @@ export type MeshtasticNodeRecord = {
   keyFirstSeenAt?: number;
   /** True when the operator confirmed this key out-of-band (pkiManuallyVerified). */
   keyManuallyVerified?: boolean;
+  /**
+   * Last device metrics the node reported (B-48): from the radio's node
+   * database on connect, or from a live device telemetry packet. Unverified:
+   * any holder of the channel key can send telemetry under any node number.
+   */
+  deviceMetrics?: MeshtasticDeviceMetrics;
+  /** Own radio only: the firmware's local counters (LocalStats), sent to the client about every 15 minutes. */
+  localStats?: MeshtasticLocalStats;
+};
+
+export type MeshtasticDeviceMetrics = {
+  /** Battery percent; 101 means powered without a battery reading. */
+  batteryLevel?: number;
+  /** Battery voltage in volts. */
+  voltage?: number;
+  /** Channel utilization percent seen by the node. */
+  channelUtilization?: number;
+  /** The node's own transmit share of the last hour, percent. */
+  airUtilTx?: number;
+  uptimeSeconds?: number;
+  /** Epoch seconds the gateway received these live; missing when they came from the connect replay. */
+  at?: number;
+};
+
+export type MeshtasticLocalStats = {
+  uptimeSeconds?: number;
+  channelUtilization?: number;
+  airUtilTx?: number;
+  numPacketsTx?: number;
+  numPacketsRx?: number;
+  numPacketsRxBad?: number;
+  numOnlineNodes?: number;
+  numTotalNodes?: number;
+  numRxDupe?: number;
+  numTxRelay?: number;
+  numTxRelayCanceled?: number;
+  numTxDropped?: number;
+  /** Average noise floor in dBm. */
+  noiseFloor?: number;
+  /** Epoch seconds the gateway received them. */
+  at: number;
 };
 
 export type MeshtasticNodeBookFile = {
@@ -237,6 +279,30 @@ const NODE_DB_KEY_SOURCES: ReadonlySet<NodeKeySource> = new Set(["nodeinfo", "pk
  * for that sender is never shown as signed.
  */
 const signedSuspect = new Map<string, Set<number>>();
+/**
+ * Cap on the suspect set: senders with made-up node numbers must not grow it
+ * without limit. It fails closed. Once an account is over the cap, individual
+ * senders are no longer tracked and NO signature claim is shown as signed for
+ * that account until the Gateway restarts.
+ */
+export const SIGNED_SUSPECT_MAX = 20000;
+const signedSuspectOverflow = new Set<string>();
+
+function markSignedSuspect(accountId: string, num: number): void {
+  if (signedSuspectOverflow.has(accountId)) {
+    return;
+  }
+  const set = suspectSetFor(accountId);
+  set.add(num);
+  if (set.size > SIGNED_SUSPECT_MAX) {
+    signedSuspectOverflow.add(accountId);
+    signedSuspect.delete(accountId);
+    emitKeyEvent(
+      `[${accountId}] more than ${SIGNED_SUSPECT_MAX} senders with conflicting keys: signatures ` +
+        `are not shown as signed for any sender on this account until the Gateway restarts`,
+    );
+  }
+}
 
 function suspectSetFor(accountId: string): Set<number> {
   let set = signedSuspect.get(accountId);
@@ -431,6 +497,51 @@ function evictOldestNonSelf(book: Map<number, NodeState>, accountId: string): bo
   return true;
 }
 
+/** Default age limit for the node book, in days (nodeBookExpiryDays). */
+export const DEFAULT_NODE_BOOK_EXPIRY_DAYS = 30;
+const DAY_SECONDS = 86_400;
+/**
+ * lastHeard values below this (2020-09-13) are treated as unknown: a radio
+ * without a time source can report small or zero epochs, and those must
+ * never make a node look ancient.
+ */
+const MIN_PLAUSIBLE_EPOCH_S = 1_600_000_000;
+const expiryDaysByAccount = new Map<string, number>();
+
+/** Set the age limit for one account (0 = never). Invalid values fall back to the default. */
+export function setNodeBookExpiryDays(accountId: string, days: number | undefined): void {
+  const value =
+    typeof days === "number" && Number.isInteger(days) && days >= 0 && days <= 3650
+      ? days
+      : DEFAULT_NODE_BOOK_EXPIRY_DAYS;
+  expiryDaysByAccount.set(accountId, value);
+}
+
+/**
+ * Remove nodes not heard for the account's expiry period. Never removes the
+ * gateway's own node or a node whose last-heard time is unknown or not a
+ * plausible epoch. Key pins live in their own store and are not touched.
+ * Returns the number of removed nodes.
+ */
+export function expireNodeBook(accountId: string, nowSeconds = Math.floor(Date.now() / 1000)): number {
+  const days = expiryDaysByAccount.get(accountId) ?? DEFAULT_NODE_BOOK_EXPIRY_DAYS;
+  if (days === 0) return 0;
+  const book = books.get(accountId);
+  if (!book) return 0;
+  const cutoff = nowSeconds - days * DAY_SECONDS;
+  const self = selfNums.get(accountId);
+  let removed = 0;
+  for (const [num, state] of book) {
+    if (num === self) continue;
+    if (state.lastHeard < MIN_PLAUSIBLE_EPOCH_S) continue;
+    if (state.lastHeard < cutoff) {
+      book.delete(num);
+      removed += 1;
+    }
+  }
+  return removed;
+}
+
 function upsert(accountId: string, num: number): NodeState | null {
   const book = bookFor(accountId);
   const existing = book.get(num);
@@ -461,14 +572,18 @@ function applyUser(state: NodeState, user: unknown): void {
     return;
   }
   const u = user as Record<string, unknown>;
-  if (typeof u.longName === "string" && u.longName) {
+  // Both names are cleaned before the cut, so hidden characters cannot use up
+  // the visible part. A name that is empty after that keeps the old one.
+  const longName = typeof u.longName === "string" ? cleanMeshName(u.longName) : "";
+  if (longName) {
     // Truncate by code point, never UTF-16 code unit: a lone surrogate in
     // stored JSON serializes as an ill-formed \uD8xx escape — and a stored
     // node name can boomerang back onto the mesh inside an agent reply.
-    state.longName = [...u.longName].slice(0, 64).join("");
+    state.longName = [...longName].slice(0, 64).join("");
   }
-  if (typeof u.shortName === "string" && u.shortName) {
-    state.shortName = [...u.shortName].slice(0, 8).join("");
+  const shortName = typeof u.shortName === "string" ? cleanMeshName(u.shortName) : "";
+  if (shortName) {
+    state.shortName = [...shortName].slice(0, 8).join("");
   }
   const role = roleName(u.role);
   if (role) state.role = role;
@@ -511,7 +626,7 @@ function markChanged(accountId: string): void {
 // ---------------------------------------------------------------------------
 
 /** FromRadio NodeInfo: the radio's node database, replayed on every connect. */
-export function recordNodeInfo(accountId: string, info: unknown): void {
+export function recordNodeInfo(accountId: string, info: unknown, nowSeconds?: number): void {
   if (!info || typeof info !== "object") return;
   const n = info as Record<string, unknown>;
   if (!validNodeNum(n.num)) return;
@@ -520,11 +635,103 @@ export function recordNodeInfo(accountId: string, info: unknown): void {
   applyUser(state, n.user);
   observeAdvertKey(accountId, n.num, n.user, "nodeinfo");
   applyPosition(state, n.position);
-  if (finite(n.lastHeard) && n.lastHeard > state.lastHeard) state.lastHeard = n.lastHeard;
+  if (finite(n.lastHeard)) {
+    // Same clamp as live packets: a radio clock far in the future must not pin
+    // the entry as "heard forever" and keep it out of the age limit.
+    const now = nowSeconds ?? Math.floor(Date.now() / 1000);
+    const heard = Math.min(n.lastHeard, now + 300);
+    if (heard > state.lastHeard) state.lastHeard = heard;
+  }
   if (finite(n.snr) && n.snr !== 0) state.snr = n.snr;
   if (finite(n.hopsAway)) state.hopsAway = n.hopsAway;
   if (typeof n.viaMqtt === "boolean") state.viaMqtt = n.viaMqtt;
+  // The radio's stored metrics have no timestamp. Never let them replace a
+  // live sample the gateway received itself.
+  const metrics = decodeDeviceMetrics(n.deviceMetrics);
+  if (metrics && state.deviceMetrics?.at === undefined) state.deviceMetrics = metrics;
   markChanged(accountId);
+}
+
+const METRIC_RANGES: Record<keyof Omit<MeshtasticDeviceMetrics, "at">, [number, number]> = {
+  batteryLevel: [0, 101],
+  voltage: [0, 100],
+  channelUtilization: [0, 100],
+  airUtilTx: [0, 100],
+  uptimeSeconds: [0, 0xffffffff],
+};
+
+const LOCAL_STATS_KEYS = [
+  "uptimeSeconds",
+  "channelUtilization",
+  "airUtilTx",
+  "numPacketsTx",
+  "numPacketsRx",
+  "numPacketsRxBad",
+  "numOnlineNodes",
+  "numTotalNodes",
+  "numRxDupe",
+  "numTxRelay",
+  "numTxRelayCanceled",
+  "numTxDropped",
+  "noiseFloor",
+] as const;
+
+/** Finite, in-range numbers only; anything else from the radio is dropped. */
+function decodeDeviceMetrics(value: unknown): Omit<MeshtasticDeviceMetrics, "at"> | null {
+  if (!value || typeof value !== "object") return null;
+  const v = value as Record<string, unknown>;
+  const out: Omit<MeshtasticDeviceMetrics, "at"> = {};
+  for (const [key, [min, max]] of Object.entries(METRIC_RANGES)) {
+    const n = v[key];
+    if (finite(n) && n >= min && n <= max) {
+      out[key as keyof typeof out] = Math.round(n * 100) / 100;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+function decodeLocalStats(value: unknown): Omit<MeshtasticLocalStats, "at"> | null {
+  if (!value || typeof value !== "object") return null;
+  const v = value as Record<string, unknown>;
+  const out: Omit<MeshtasticLocalStats, "at"> = {};
+  for (const key of LOCAL_STATS_KEYS) {
+    const n = v[key];
+    if (!finite(n)) continue;
+    if (key === "noiseFloor" ? n < -200 || n > 0 : n < 0 || n > 0xffffffff) continue;
+    out[key] = key === "channelUtilization" || key === "airUtilTx" ? Math.round(n * 100) / 100 : n;
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+/**
+ * PacketMetadata<Telemetry> (B-48). Device metrics from any node update that
+ * node's entry; LocalStats are accepted only from this gateway's own radio,
+ * which sends them to the connected client (never over the air).
+ */
+export function recordTelemetry(accountId: string, packet: unknown, nowSeconds?: number): void {
+  if (!packet || typeof packet !== "object") return;
+  const p = packet as { from?: unknown; data?: { variant?: { case?: unknown; value?: unknown } } };
+  if (!validNodeNum(p.from)) return;
+  const variant = p.data?.variant;
+  const now = nowSeconds ?? Math.floor(Date.now() / 1000);
+  if (variant?.case === "deviceMetrics") {
+    const metrics = decodeDeviceMetrics(variant.value);
+    if (!metrics) return;
+    const state = upsert(accountId, p.from);
+    if (!state) return;
+    state.deviceMetrics = { ...metrics, at: now };
+    markChanged(accountId);
+    return;
+  }
+  if (variant?.case === "localStats") {
+    if (p.from !== selfNums.get(accountId)) return;
+    const stats = decodeLocalStats(variant.value);
+    if (!stats) return;
+    const state = upsert(accountId, p.from);
+    if (!state) return;
+    state.localStats = { ...stats, at: now };
+    markChanged(accountId);
+  }
 }
 
 /** PacketMetadata<User>. rxTime is ignored: on replay it is "now". */
@@ -792,6 +999,30 @@ export function setKeyEventSink(sink: ((line: string) => void) | null): void {
   keyEventSink = sink;
 }
 
+/**
+ * A full pin store evicts one pin per new sender. One log line each would let
+ * a flood of made-up senders fill the Gateway log, so after the first line in
+ * a window the rest are counted and reported with the next line.
+ */
+export const EVICTION_LOG_INTERVAL_MS = 10 * 60 * 1000;
+const evictionLog = new Map<string, { at: number; suppressed: number }>();
+
+function logPinEviction(accountId: string, num: number): void {
+  const now = Date.now();
+  const last = evictionLog.get(accountId);
+  if (last && now >= last.at && now - last.at < EVICTION_LOG_INTERVAL_MS) {
+    last.suppressed += 1;
+    return;
+  }
+  evictionLog.set(accountId, { at: now, suppressed: 0 });
+  emitKeyEvent(
+    `[${accountId}] pki pin store full — evicted pin for ${formatMeshtasticNodeId(num)} ` +
+      `(least recently seen); the same key re-verifies on return, a different key stays ` +
+      `unverified until an operator re-pin (pkiRepin)` +
+      (last?.suppressed ? `; ${last.suppressed} more evictions since the last line` : ""),
+  );
+}
+
 function evictPinIfNeeded(accountId: string, pins: Map<number, KeyPin>): boolean {
   if (pins.size < KEY_BOOK_MAX_PINS) {
     return true;
@@ -826,11 +1057,7 @@ function evictPinIfNeeded(accountId: string, pins: Map<number, KeyPin>): boolean
     candidate.publicKey,
     bytes ? meshtasticKeyFingerprint(bytes) : "unknown",
   );
-  emitKeyEvent(
-    `[${accountId}] pki pin store full — evicted pin for ${formatMeshtasticNodeId(candidate.num)} ` +
-      `(least recently seen); the same key re-verifies on return, a different key stays ` +
-      `unverified until an operator re-pin (pkiRepin)`,
-  );
+  logPinEviction(accountId, candidate.num);
   return true;
 }
 
@@ -848,10 +1075,10 @@ export function observeNodeKey(
   const observation = observeNodeKeyAgainstPin(accountId, num, publicKey, source);
   if (observation) {
     if (observation.status === "mismatch") {
-      suspectSetFor(accountId).add(num);
+      markSignedSuspect(accountId, num);
     } else if (source === "nodeinfo") {
       // A clean NodeInfo replay from the node database clears the suspicion.
-      suspectSetFor(accountId).delete(num);
+      signedSuspect.get(accountId)?.delete(num);
     }
     if (NODE_DB_KEY_SOURCES.has(source)) {
       rememberObservedKey(accountId, num, {
@@ -1103,6 +1330,12 @@ export function senderIdentityFromSignedClaim(
   if (!validNodeNum(num)) {
     return { grade: "psk-grade" };
   }
+  if (signedSuspectOverflow.has(accountId)) {
+    return {
+      grade: "psk-grade",
+      detail: "signature not shown: too many senders with conflicting keys since the Gateway started",
+    };
+  }
   if (signedSuspect.get(accountId)?.has(num)) {
     return {
       grade: "psk-grade",
@@ -1180,6 +1413,13 @@ export function revalidateSignedIdentity(
   if (identity.grade !== "signed") {
     return identity;
   }
+  if (signedSuspectOverflow.has(accountId)) {
+    return {
+      grade: "psk-grade",
+      ...(identity.keyFp ? { keyFp: identity.keyFp } : {}),
+      detail: "too many senders with conflicting keys on this account",
+    };
+  }
   const pin = validNodeNum(num) ? pinsFor(accountId).get(num) : undefined;
   const pinBytes = pin ? base64ToKeyBytes(pin.publicKey) : null;
   const pinDigest = pinBytes ? createHash("sha256").update(pinBytes).digest("hex") : undefined;
@@ -1222,6 +1462,8 @@ export function buildNodeBook(accountId: string): MeshtasticNodeBookFile {
     }
     if (state.snr !== undefined) record.snr = state.snr;
     if (state.hopsAway !== undefined) record.hopsAway = state.hopsAway;
+    if (state.deviceMetrics) record.deviceMetrics = { ...state.deviceMetrics };
+    if (state.localStats && state.num === self) record.localStats = { ...state.localStats };
     // Key pins live in their own store (they must survive name-book
     // eviction); surface them onto the record for the operator-facing file.
     const pin = pinsFor(accountId).get(state.num);
@@ -1390,6 +1632,11 @@ export function flushNodeBookWrites(): void {
   }
   for (const accountId of pending) {
     try {
+      expireNodeBook(accountId);
+    } catch {
+      // best-effort: expiry must never block the write
+    }
+    try {
       writeNodeBook(accountId);
     } catch {
       // best-effort: a failed write must not break other accounts or the channel
@@ -1439,6 +1686,7 @@ export function subscribeNodeBook(
   hook("onUserPacket", (p) => recordUser(accountId, p));
   hook("onPositionPacket", (p) => recordPosition(accountId, p));
   hook("onMeshPacket", (p) => recordMeshPacket(accountId, p));
+  hook("onTelemetryPacket", (p) => recordTelemetry(accountId, p));
   hook("onMyNodeInfo", (p) =>
     setNodeBookSelf(accountId, (p as { myNodeNum?: number } | undefined)?.myNodeNum),
   );
@@ -1467,6 +1715,7 @@ export function setNodeBookThrottleMsForTests(ms: number): void {
 /** @internal Clears in-memory state; does not delete any file. */
 export function resetNodeBookForTests(): void {
   books.clear();
+  expiryDaysByAccount.clear();
   selfNums.clear();
   recentEvictions.clear();
   keyPins.clear();
@@ -1478,6 +1727,8 @@ export function resetNodeBookForTests(): void {
   lastMismatchTriple.clear();
   observedKeys.clear();
   signedSuspect.clear();
+  signedSuspectOverflow.clear();
+  evictionLog.clear();
   keyEventSink = null;
   keyTestPath = undefined;
   pending.clear();

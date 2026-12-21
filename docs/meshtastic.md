@@ -49,9 +49,10 @@ Restart the Gateway after installing or enabling plugins.
 
 ## GPL dependency note
 
-This plugin depends on `@meshtastic/core` and official transport packages, which are
-**GPL-3.0-only**. The plugin package isolates that dependency; review GPL obligations
-before redistribution.
+This plugin depends on `@meshtastic/core`, the official transport packages and
+`@meshtastic/protobufs`, which are **GPL-3.0**. They are installed as separate npm
+packages and not bundled into the plugin's build. See the README section "License" for
+the full list and what to check before redistribution.
 
 ## Privacy and logging
 
@@ -179,8 +180,10 @@ the gateway radio has not heard a NodeInfo from therefore fail. A gateway radio 
 before 2.5 does not know the PKI fields and would use the channel key, so the plugin refuses
 all DMs on such a radio before sending and before any send budget is charged. Only the
 attached radio's own DeviceMetadata sets that version; metadata replies from other nodes are
-ignored. If the radio has not reported its firmware version, the plugin sends with the PKI
-request and logs once per connection that the version is unknown. Channel sends are unchanged.
+ignored. The check fails closed: if the radio has not reported its firmware version, a DM
+waits up to 15 seconds for it and is then refused with an error that says the version is
+unknown; nothing is sent. The gateway log names the radio's firmware once per connection.
+Channel sends are unchanged. Which versions to run and why: README, "Versions to run, and why".
 
 ### Sender identity (trust model)
 
@@ -275,7 +278,7 @@ traffic while keeping the primary agent on Telegram/Discord/etc.
         id: "meshtastic",
         workspace: "~/.openclaw/workspace-meshtastic",
         model: { primary: "openrouter/deepseek/deepseek-v4-flash" },
-        tools: { profile: "messaging" },
+        tools: { profile: "minimal" },
       },
     ],
   },
@@ -374,7 +377,8 @@ Rules:
 
 - Same identity gate and access checks as a message. A reaction from a sender who is not admitted (unpaired, not on the allowlist, dropped by group policy) is dropped. It never triggers a pairing challenge.
 - DMs: every admitted reaction is passed on.
-- Groups: only reactions to the agent's own messages are passed on (the host's "own" mode). The plugin remembers the last 500 packet ids it sent per account; that cache is lost on restart.
+- Groups in `digest` mode (the default): never passed on to an agent. With `groupLog.reactions` on, they are written to the group log.
+- Groups in `session` mode: only reactions to the agent's own messages are passed on (the host's "own" mode). The plugin remembers the last 500 packet ids it sent per account; that cache is lost on restart.
 - Only a short, pure-emoji payload counts (at most 32 bytes). A packet with the emoji flag but text in the payload is dropped as malformed, and its content is not logged.
 - One gateway log line per reaction, metadata only, for example `meshtastic: reaction from !1234abcd on packet 3141592653 queued for the session (no agent turn)`.
 
@@ -420,6 +424,12 @@ The plugin keeps a list of every node the radio knows and writes it to
 - Between connects, live traffic keeps it current: any packet from a node
   updates `lastHeard`, SNR and hop count; position and user packets update
   position and names.
+- Nodes not heard for `nodeBookExpiryDays` (default 30) are removed when the
+  file is next written. The gateway's own node and nodes whose last-heard time
+  is unknown (or comes from a radio without a clock) stay. Key pins live in
+  their own store and are not removed, so identity continuity is unchanged. A
+  removed node comes back with its next packet. The book also keeps at most
+  500 nodes; past that the least recently heard one makes room.
 
 Writes are throttled to one per minute and flushed when the channel stops.
 The list is capped at 500 nodes (least recently heard dropped first, never
@@ -455,6 +465,19 @@ Fields worth knowing:
   it (from tens of metres at 19 bits to about 3 km at 13 and over 20 km at
   10): treat it as an area, not a point.
 - `viaMqtt: true`: heard through an MQTT bridge, not over the air.
+- `deviceMetrics`: the node's last reported battery (`batteryLevel` in
+  percent, 101 = external power), `voltage`, `channelUtilization`,
+  `airUtilTx`, `uptimeSeconds`. From the radio's node database on connect
+  (no time) or from live device telemetry, then with `at` (epoch seconds of
+  receipt). A live sample is never replaced by the older stored one.
+  Telemetry from other nodes is unverified input: anyone with the channel key
+  can send it under any node number. Out-of-range values are dropped.
+- `localStats` (own node only): the firmware's local counters, which it sends
+  to the connected client about every 15 minutes: packets sent, received,
+  received with errors, relayed, relay cancelled, dropped and duplicates,
+  nodes online and total, noise floor (dBm), channel and airtime use, uptime,
+  and `at`. Accepted only from the gateway's own radio. Counters restart at 0
+  when the radio reboots.
 - `role` / `hwModel`: lower-case enum names. Hardware newer than the bundled
   Meshtastic library shows as `model_<n>` (the Heltec V4 does with
   @meshtastic/core 2.6.7), an unknown role as `role_<n>`.
@@ -505,12 +528,22 @@ for strangers (see "Multi-agent setup" for a restricted mesh agent).
 
 ### Recipe: node map on demand
 
-Ask your agent "show me the mesh" on WhatsApp or Telegram and get back a link
-that opens a map of all positioned nodes. For maximum privacy the
-FeatureCollection can be written to a local file and opened in an offline
-viewer: nothing leaves the machine. The zero-airtime default is a link whose
-map is drawn by [geojson.io](https://geojson.io) in the browser; no new
-modules, no image rendering.
+Ask your agent "show me the mesh" on WhatsApp or Telegram and get back a map
+of all positioned nodes. The default is offline: the bundled operate skill
+ships `station-map.py` (Python standard library only), which reads the node
+book and writes one static HTML file to `<state dir>/reports/meshtastic-map.html`
+(mode 0600): the gateway in the centre (its GPS position, or a centre you
+saved with `--set-center LAT,LON` if it reports none), north up, distance rings and bearings,
+colour by last heard, a triangle for reduced position precision, far stations
+on the edge ring, and a table sorted by distance. No map tiles, no scripts, no
+network; the agent sends a screenshot (PNG) or PDF of it, since OpenClaw does
+not send `.html` files as chat attachments. Nothing leaves the
+machine except what the agent sends to the owner.
+
+Options, sample images and the live dashboard and station report: [DASHBOARDS.md](DASHBOARDS.md).
+
+For an interactive web map, the agent can instead build a link whose map is
+drawn by [geojson.io](https://geojson.io) in the browser:
 
 1. Read `meshtastic-nodes.json` for the account.
 2. Keep nodes that have `lat` and `lon`.
@@ -582,14 +615,17 @@ This plugin supports both via official transports; you are not limited to a sing
 | `commandIdentity`  | string   | `"verified"`   | Command authority: `"verified"` only from a PKI-verified DM with continuity, `"policy"` restores 2026.10.35 |
 | `pairingIdentity`  | string   | `"verified"`   | Pairing challenges: `"verified"` only from a PKI-verified DM (forged senders get no reply/request); `"any"` legacy, replies still capped at 3 per 10 minutes per account |
 | `weakDmHold`       | string   | `"hold"`       | DMs that did not arrive PKI-encrypted: `"hold"` keeps them from the agent, tells the owner in the main session without the text, and releases one message only on `/meshtastic_approve <code>` from an owner on a non-mesh channel; `"off"` admits them as before |
+| `nodeBookExpiryDays` | number | `30` | Nodes not heard for this many days leave the node book (0 = never, max 3650). The gateway's own node and nodes with an unknown last-heard time are kept; key pins are kept |
+| `reportFooter` | boolean | `true` | Station reports, the dashboard widget and station maps end with one small line, "Generated with openclaw-meshtastic v<version> for OpenClaw by fintlp", linking the GitHub repository. `false` leaves it out. The line holds no data about your mesh |
 | `pkiMismatch`    | string   | `"drop"` | Key-mismatch admission: `"drop"` refuses, `"unverified"` admits marked (legacy; an anchored mismatch is dropped under `known-keys`/`strict` anyway) |
 | `pkiRepin`       | array    | `[]`          | Node ids whose stored key pins are cleared at channel start (rotation remediation; remove after re-pin) |
 | `pkiManuallyVerified` | array | `[]`        | `!id`: trusts the first pinned key (TOFU) + requires PKI continuity and the verified mark; `!id=<base64 32-byte key>`: the only true out-of-band binding, use it for high-value contacts; never evicted |
 | `groupPolicy`    | string   | `"disabled"`  | Broadcast access policy                |
 | `groupMonitorMode` | string | `"digest"` | `digest` writes admitted channel messages to the group log; `session` routes them to agent sessions |
 | `groupTransmit`  | boolean  | `false`       | Channel transmit switch. `false` refuses every channel-addressed send in the send path. `true` lets the agent send on channels, within `sendRateLimit.groupMaxSends`. The broadcast address (`!ffffffff`, `^all`) is refused in every configuration. Separate from `groupPolicy`, which only decides inbound admission |
-| `groupLog` | object | `{ retentionHours: 72, maxBytes: 5242880, respectOkToMqtt: false, ownNodes: [] }` | Group log settings: `retentionHours` 1 to 8760, `maxBytes` 65536 to 104857600, `respectOkToMqtt: true` skips default-key channel texts whose sender did not set OK to MQTT, `ownNodes` are always logged |
+| `groupLog` | object | `{ retentionHours: 72, maxBytes: 5242880, reactions: false, respectOkToMqtt: false, ownNodes: [] }` | Group log settings: `reactions` also logs emoji reactions, `retentionHours` 1 to 8760, `maxBytes` 65536 to 104857600, `respectOkToMqtt: true` skips default-key channel texts whose sender did not set OK to MQTT, `ownNodes` are always logged |
 | `inboundTurnBudget` | object | on, follows the send limits: 10 per sender, 26 per account / 10 min on LongFast | Caps admitted agent turns. Default derived from `sessionSendRateLimit` (per sender) and the effective `sendRateLimit` (per account, follows `airtimeBudget`); `perSender`, `perAccount` and `windowMs` can only tighten it. Excess is dropped before routing with one log line per sender and window. Replays are not charged. |
+| `groupAlerts` | object | `{ enabled: false, keywords: [], maxPerHour: 6 }` | Keyword alerts: logged group texts that contain a keyword (whole word, any case, text only) are appended to `state/meshtastic-group-alerts.jsonl` for an owner automation. Up to 50 keywords of 2 to 64 characters, optional `channels` (0 to 7), `maxPerHour` 1 to 60. Nothing on air, no agent turn. See [GROUP-LOG.md](GROUP-LOG.md) |
 | `sensorAlerts` | object | `{ enabled: false, allowFrom: [], minIntervalMs: 300000 }` | Detection-sensor packets from the listed node ids become a note in the main agent session (no agent turn, nothing on air). No wildcard; one note per node per `minIntervalMs` (min 10000). Packets are unverified. See README "Sensor alerts". |
 | `groupAllowFrom` | array    | `[]`          | Allowed broadcast senders (empty + allowlist = nobody admitted, fail-closed) |
 | `groups`         | object   | `{}`          | Per-channel policy (`channel:0`, etc.) |
@@ -615,6 +651,7 @@ This plugin supports both via official transports; you are not limited to a sing
 | `responsePrefix` | string   | - | Prefix for outbound messages           |
 | `mediaMaxMb`     | number   | - | Max media size in MB                   |
 | `logInboundMessageContent` | boolean | `false` | `true` adds up to 80 characters of message text to inbound log lines. Off: metadata only |
+| `linkWatchdogSeconds` | integer | `300` | Rebuilds the connection when no data at all comes from the radio for this many seconds while the socket stays open. The radio answers the local 30 s heartbeat, so a healthy link never stays silent that long. Nothing is sent on air. `0` turns it off, otherwise 60 to 3600 |
 | `durability`     | object   | on            | Inbound at-least-once delivery across restarts: `enabled` (true), `retentionDays` (30, 1 to 365), `maxEvents` (50000), `pruneBatch` (1000), `maxReplayAgeMs` (3600000; older pending messages are dead-lettered, not replayed), `maxDispatchAttempts` (3, 1 to 10), `leaseMs` (300000), `dbPath` (default `state/meshtastic-durability-<accountId>.sqlite`). See README "Inbound durability" |
 | `name`           | string   | - | Display name of the account            |
 | `accounts`       | object   | - | Multi-account configuration            |

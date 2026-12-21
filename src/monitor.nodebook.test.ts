@@ -106,7 +106,8 @@ describe("monitor node book wiring (#15)", () => {
       transport: "tcp" as const,
       host: "192.0.2.10",
       port: 4403,
-      config: { dmPolicy: "pairing", allowFrom: [], groupPolicy: "disabled", channels: [0] },
+      // Fixture nodes carry fixed past timestamps: no age limit here.
+      config: { dmPolicy: "pairing", allowFrom: [], groupPolicy: "disabled", channels: [0], nodeBookExpiryDays: 0 },
     });
   });
 

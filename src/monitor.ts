@@ -8,7 +8,23 @@ import {
   type MeshtasticDeviceHandle,
 } from "./device-client.js";
 import { isOutboundEcho, rememberOutboundEcho } from "./echo-dedupe.js";
-import { appendGroupLogEntryOnce, pruneGroupLog, resolveGroupLogLimits } from "./group-log.js";
+import {
+  appendGroupAlert,
+  GROUP_ALERT_MAX_AGE_MS,
+  GROUP_ALERT_MIN_VALID_TIME_MS,
+  GroupAlertGate,
+  pruneGroupAlertFeed,
+  resolveGroupAlertPolicy,
+} from "./group-alerts.js";
+import {
+  appendGroupLogEntryOnce,
+  GROUP_LOG_PRUNE_INTERVAL_MS,
+  MAX_LOGGED_REACTIONS_PER_HOUR,
+  pruneGroupLog,
+  ReactionLogGate,
+  resolveGroupLogLimits,
+} from "./group-log.js";
+import { cleanMeshText } from "./mesh-text.js";
 import { handleMeshtasticInbound } from "./inbound.js";
 import { ChannelKeyTable, formatPublicChannelWarning } from "./channel-key.js";
 import { mayLogGroupText, resolveOkToMqttPolicy } from "./ok-to-mqtt.js";
@@ -20,7 +36,6 @@ import {
   resolveMainSessionKeyFromConfig,
 } from "openclaw/plugin-sdk/system-event-runtime";
 import {
-  decodeSensorText,
   formatSensorAlert,
   resolveSensorAlertPolicy,
   SensorAlertGate,
@@ -40,6 +55,7 @@ import {
   senderIdentityFromSignedClaim,
   setKeyEventSink,
   setRepinMarker,
+  setNodeBookExpiryDays,
   subscribeNodeBook,
   type NodeKeyObservation,
 } from "./node-book.js";
@@ -54,6 +70,7 @@ import { installUnknownVariantGuard } from "./unknown-variant-guard.js";
 import { formatMeshtasticEndpoint } from "./transport.js";
 import type { RuntimeEnv } from "./runtime-api.js";
 import { getMeshtasticRuntime } from "./runtime.js";
+import { resolveLinkWatchdogMs, startLinkWatchdog } from "./link-watchdog.js";
 import { TapbackMarks, isReactionEmoji, tapbackFromDecoded } from "./tapback.js";
 import {
   clearChannelInfo,
@@ -116,7 +133,7 @@ export function formatInboundLogLine(params: {
   if (!params.logMessageContent) {
     return `${meta} (${params.message.text.length} chars)`;
   }
-  return `${meta}: ${params.message.text.slice(0, 80)}`;
+  return `${meta}: ${cleanMeshText(params.message.text).replace(/\s+/g, " ").slice(0, 80)}`;
 }
 
 type MeshtasticPacket = {
@@ -219,6 +236,11 @@ export function monitorMeshtasticProvider(
   const logMessageContent = account.config.logInboundMessageContent === true;
 
   // --- Start the async work and return a promise that settles on disconnect / abort ---
+  // Set once the connection exists. A throw anywhere later in startup (after
+  // the link watchdog and the listeners are live) must release them and the
+  // node's client slot, or an orphaned watchdog could later end the next,
+  // healthy connection.
+  let cleanupOnStartupError: (() => void) | null = null;
   return (async () => {
     const handle = await connectMeshtasticDevice({
       accountId: account.accountId,
@@ -262,6 +284,7 @@ export function monitorMeshtasticProvider(
 
     // Node book (#15): passive, zero airtime. Subscribed before configure()
     // so the node database the radio replays on connect is captured.
+    setNodeBookExpiryDays(account.accountId, account.config.nodeBookExpiryDays);
     unsubscribers.push(
       ...subscribeNodeBook(
         account.accountId,
@@ -535,12 +558,7 @@ export function monitorMeshtasticProvider(
               logger.debug?.(`[${account.accountId}] sensor packet ${packet.id} from ${nodeId}: ${decision}`);
               return;
             }
-            const note = formatSensorAlert({
-              nodeNum: packet.from,
-              nodeName: getNodeLongName(account.accountId, packet.from),
-              text: decodeSensorText(packet.data),
-              channel: packet.channel ?? 0,
-            });
+            const note = formatSensorAlert({ nodeNum: packet.from, channel: packet.channel ?? 0 });
             const queued = enqueueSystemEvent(note, {
               sessionKey: resolveMainSessionKeyFromConfig(),
               contextKey: `meshtastic:sensor:${account.accountId}:${packet.from}`,
@@ -598,26 +616,146 @@ export function monitorMeshtasticProvider(
         );
       }
     }
+    // Keyword alerts (#133), off by default: a logged group text that matches
+    // a keyword is appended to the alert feed for an owner automation to
+    // forward. Nothing is sent from here. Errors stay here.
+    const groupAlertPolicy = resolveGroupAlertPolicy(account.config.groupAlerts);
+    const groupAlertGate = groupAlertPolicy.enabled ? new GroupAlertGate(groupAlertPolicy) : undefined;
+    let lastAlertFeedPrune = 0;
+    const pruneAlertFeed = () => {
+      try {
+        pruneGroupAlertFeed(account.accountId, groupLogLimits.retentionHours);
+      } catch (err) {
+        logger.debug?.(
+          `[${account.accountId}] group alert feed prune failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+      lastAlertFeedPrune = Date.now();
+    };
+    if (groupMonitorMode === "digest") {
+      pruneAlertFeed();
+    }
+    const groupAlertHook = (admitted: MeshtasticInboundMessage, ts: string, name?: string) => {
+      if (!groupAlertGate) {
+        return;
+      }
+      try {
+        if (Date.now() - lastAlertFeedPrune >= GROUP_LOG_PRUNE_INTERVAL_MS) {
+          pruneAlertFeed();
+        }
+        // Stored messages the radio hands over on connect are logged, but an
+        // alert is for news: skip texts the radio received more than 10
+        // minutes ago (rxTime from the radio; 0 or a missing clock counts as
+        // now). They would otherwise use up the hourly cap at every connect.
+        const rxAt = admitted.timestamp;
+        if (Number.isFinite(rxAt) && rxAt > GROUP_ALERT_MIN_VALID_TIME_MS && Date.now() - rxAt > GROUP_ALERT_MAX_AGE_MS) {
+          logger.debug?.(`[${account.accountId}] group alert for packet ${admitted.messageId}: stale (stored message)`);
+          return;
+        }
+        const { decision, keywords } = groupAlertGate.decide(admitted.meshChannel, admitted.text);
+        if (decision.action !== "write") {
+          if (decision.reason !== "no-match") {
+            logger.debug?.(`[${account.accountId}] group alert for packet ${admitted.messageId}: ${decision.reason}`);
+          }
+          return;
+        }
+        appendGroupAlert(
+          {
+            ts,
+            channel: admitted.target,
+            from: admitted.senderId,
+            ...(name ? { name } : {}),
+            keywords,
+            text: admitted.text,
+            ...(decision.suppressedBefore > 0 ? { suppressed: decision.suppressedBefore } : {}),
+          },
+          account.accountId,
+        );
+        console.log(
+          `[${account.accountId}] group alert written for packet ${admitted.messageId} on ${admitted.target} (keywords: ${keywords.length})`,
+        );
+      } catch (err) {
+        console.error(
+          `[${account.accountId}] meshtastic group alert write failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    };
+
+    // Sender consent (groupLog.respectOkToMqtt, default off): when on, traffic
+    // on a public-key channel is logged only when its sender set OK to
+    // MQTT, because the agent that reads the log sends it to a model provider.
+    const mayLog = (admitted: MeshtasticInboundMessage, packetId: number): boolean => {
+      const allowed = mayLogGroupText({
+        policy: okToMqttPolicy,
+        senderNodeNum: admitted.senderNodeNum,
+        channelIsPublic: channelIsPublic(admitted.meshChannel),
+        bitfield: packetBitfields.get(`${admitted.senderNodeNum}:${packetId}`),
+      });
+      if (!allowed) {
+        logger.debug?.(
+          `[${account.accountId}] group log: skipped packet ${admitted.messageId} on ${admitted.target}, sender did not set OK to MQTT`,
+        );
+      }
+      return allowed;
+    };
+
     const groupDigestHook = (admitted: MeshtasticInboundMessage) => {
       try {
         const packetId = Number(admitted.messageId);
-        // Sender consent (groupLog.respectOkToMqtt, default off): when on, a text
-        // on a public-key channel is logged only when its sender set OK to
-        // MQTT, because the agent that reads the log sends it to a model provider.
-        if (
-          !mayLogGroupText({
-            policy: okToMqttPolicy,
-            senderNodeNum: admitted.senderNodeNum,
-            channelIsPublic: channelIsPublic(admitted.meshChannel),
-            bitfield: packetBitfields.get(`${admitted.senderNodeNum}:${packetId}`),
-          })
-        ) {
-          logger.debug?.(
-            `[${account.accountId}] group log: skipped packet ${admitted.messageId} on ${admitted.target}, sender did not set OK to MQTT`,
-          );
+        if (!mayLog(admitted, packetId)) {
           return;
         }
-        const name = getNodeLongName(account.accountId, admitted.senderNodeNum);
+        const text = cleanMeshText(admitted.text);
+        if (!text) {
+          return;
+        }
+        const name = cleanMeshText(getNodeLongName(account.accountId, admitted.senderNodeNum) ?? "");
+        const ts = new Date().toISOString();
+        const written = appendGroupLogEntryOnce(
+          {
+            ts,
+            channel: admitted.target,
+            from: admitted.senderId,
+            ...(name ? { name } : {}),
+            ...(Number.isFinite(packetId) ? { packetId } : {}),
+            text,
+          },
+          account.accountId,
+          groupLogLimits,
+        );
+        if (written) {
+          groupAlertHook({ ...admitted, text }, ts, name);
+        }
+      } catch (err) {
+        console.error(
+          `[${account.accountId}] meshtastic group digest write failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    };
+
+    // Emoji reactions on monitored channels (groupLog.reactions, default off).
+    // A log line and nothing else: no alert, no session event, no reply.
+    const reactionLogGate = new ReactionLogGate();
+    const groupReactionHook = (admitted: MeshtasticInboundMessage) => {
+      const reaction = admitted.reaction;
+      if (account.config.groupLog?.reactions !== true || !reaction) {
+        return;
+      }
+      try {
+        const packetId = Number(admitted.messageId);
+        if (!mayLog(admitted, packetId)) {
+          return;
+        }
+        const gate = reactionLogGate.decide();
+        if (gate !== "log") {
+          if (gate === "first-drop") {
+            console.log(
+              `[${account.accountId}] group log: more than ${MAX_LOGGED_REACTIONS_PER_HOUR} reactions in an hour, further ones are not logged`,
+            );
+          }
+          return;
+        }
+        const name = cleanMeshText(getNodeLongName(account.accountId, admitted.senderNodeNum) ?? "");
         appendGroupLogEntryOnce(
           {
             ts: new Date().toISOString(),
@@ -625,7 +763,9 @@ export function monitorMeshtasticProvider(
             from: admitted.senderId,
             ...(name ? { name } : {}),
             ...(Number.isFinite(packetId) ? { packetId } : {}),
-            text: admitted.text,
+            kind: "reaction",
+            emoji: cleanMeshText(reaction.emoji),
+            ...(reaction.replyId ? { replyTo: reaction.replyId } : {}),
           },
           account.accountId,
           groupLogLimits,
@@ -712,6 +852,8 @@ export function monitorMeshtasticProvider(
         replayReceivedAt: dispatchOpts?.replayReceivedAt,
         onAdmittedGroup:
           message.isGroup && groupMonitorMode === "digest" ? groupDigestHook : undefined,
+        onAdmittedGroupReaction:
+          message.isGroup && groupMonitorMode === "digest" ? groupReactionHook : undefined,
       });
     };
 
@@ -918,8 +1060,9 @@ export function monitorMeshtasticProvider(
       }
       // Persist the node book now instead of losing up to one throttle window.
       flushNodeBookWrites();
-      void disconnectMeshtasticDevice(account.accountId);
+      void disconnectMeshtasticDevice(account.accountId, handle);
     };
+    cleanupOnStartupError = doCleanup;
 
     unsubscribers.push(
       handle.device.events.onDeviceStatus.subscribe((status: unknown) => {
@@ -960,12 +1103,71 @@ export function monitorMeshtasticProvider(
     );
 
     try {
-      await handle.configure();
+      // Abortable: a gateway stop or config reload during the connect must
+      // not wait for the library's 60 s configure timeout.
+      await handle.configure(opts.abortSignal);
     } catch (error) {
       // Release listeners and the node's single API client slot before the
       // lifecycle rejects; the health monitor restarts the account.
       doCleanup();
       throw error;
+    }
+    if (opts.abortSignal?.aborted) {
+      runtime.log?.(`[${account.accountId}] stop requested during connect; releasing the radio`);
+      doCleanup();
+      return { stop: () => {} };
+    }
+
+    // Link watchdog: a connection can stay open while the radio sends nothing
+    // (seen once for 32 min, no socket error). Any frame from the radio counts,
+    // including the queue-status reply to the library's 30 s heartbeat, which
+    // never goes on air. Started only after configure() so it never races the
+    // connect phase; stopped by doCleanup() through the unsubscribers list.
+    const linkWatchdogMs = resolveLinkWatchdogMs(account.config.linkWatchdogSeconds);
+    const linkWatchdog = startLinkWatchdog({
+      timeoutMs: linkWatchdogMs,
+      onActivity: (at) => {
+        opts.statusSink?.({ lastTransportActivityAt: at });
+      },
+      onSilent: (silentMs) => {
+        if (settled || opts.abortSignal?.aborted) {
+          return;
+        }
+        const seconds = Math.round(silentMs / 1_000);
+        // Cleanup and the reconnect first: a throwing log or status sink must
+        // never leave the dead link in place.
+        doCleanup();
+        rejectLifecycle?.(new Error(`Meshtastic link silent for ${seconds} s`));
+        try {
+          console.log(
+            `[${account.accountId}] meshtastic: no data from the radio for ${seconds} s although the connection is open; reconnecting (linkWatchdogSeconds ${linkWatchdogMs / 1_000})`,
+          );
+          opts.statusSink?.({
+            connected: false,
+            lastError: `link silent for ${seconds} s`,
+            lastEventAt: Date.now(),
+          });
+        } catch {
+          // status reporting is best effort
+        }
+      },
+    });
+    unsubscribers.push(linkWatchdog.stop);
+    const fromRadioEvent = (handle.device.events as unknown as Record<string, unknown>).onFromRadio as
+      | { subscribe?: (fn: (frame: unknown) => void) => unknown }
+      | undefined;
+    const unsubscribeFromRadio = fromRadioEvent?.subscribe?.(() => {
+      linkWatchdog.touch();
+    });
+    if (typeof unsubscribeFromRadio === "function") {
+      unsubscribers.push(unsubscribeFromRadio as () => void);
+    } else if (fromRadioEvent?.subscribe === undefined && linkWatchdogMs > 0) {
+      // Without the frame event nothing would feed the watchdog and a healthy
+      // link would reconnect every timeout. Switch it off and say so once.
+      linkWatchdog.stop();
+      console.log(
+        `[${account.accountId}] meshtastic: link watchdog off: the radio library has no frame event to watch`,
+      );
     }
 
     // Operator manual-verification marks (issue #7), applied AFTER the
@@ -1147,5 +1349,8 @@ export function monitorMeshtasticProvider(
         reject(new Error("Meshtastic device disconnected during startup"));
       }
     });
-  })();
+  })().catch((error: unknown) => {
+    cleanupOnStartupError?.();
+    throw error;
+  });
 }

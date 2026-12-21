@@ -96,16 +96,30 @@ export type MeshtasticAccountConfig = {
   };
   /** Channel monitoring mode. "digest" (default) appends admitted channel messages to a JSONL log without waking sessions. "session" routes them to agent sessions. */
   groupMonitorMode?: "digest" | "session";
+  /** Footer credit line on reports, the widget and maps (default true). */
+  reportFooter?: boolean;
   /** Digest log limits (digest mode only). Defaults: 72 hours, 5 MiB per account file. */
   groupLog?: {
     /** Drop entries older than this many hours (default 72). */
     retentionHours?: number;
     /** Keep the file at most this many bytes by dropping the oldest entries (default 5242880). */
     maxBytes?: number;
+    /** Also log emoji reactions on monitored channels (default false). */
+    reactions?: boolean;
     /** On public-key channels, log a text only when its sender set OK to MQTT (default false). */
     respectOkToMqtt?: boolean;
     /** With respectOkToMqtt on: node ids that are always logged, e.g. your own handhelds. */
     ownNodes?: Array<string | number>;
+  };
+  /** Keyword alerts on monitored channels (default off): logged group texts that match a keyword go to the alert feed. */
+  groupAlerts?: {
+    enabled?: boolean;
+    /** Words or phrases, matched case-insensitively in the message text only, as whole words where the script has word boundaries. */
+    keywords?: string[];
+    /** Mesh channel indices (0-7) to watch; empty or missing means every monitored channel. */
+    channels?: number[];
+    /** At most this many alerts per rolling hour (default 6); further matches are counted, not written. */
+    maxPerHour?: number;
   };
   /** Detection-sensor alerts (default off): DETECTION_SENSOR_APP packets from listed nodes become a note in the main agent session. */
   sensorAlerts?: {
@@ -176,6 +190,8 @@ export type MeshtasticAccountConfig = {
    * that one message. "off": such DMs go to the agent as before.
    */
   weakDmHold?: "hold" | "off";
+  /** Nodes not heard for this many days leave the node book (default 30, 0 = never). Key pins are kept. */
+  nodeBookExpiryDays?: number;
   /**
    * Pairing challenge gate (issue #33, B1). "verified" (default): pairing
    * challenges are issued only to pki-verified DMs — forged channel-PSK
@@ -214,6 +230,12 @@ export type MeshtasticAccountConfig = {
   pkiManuallyVerified?: string[];
   /** When true, inbound info logs include up to 80 characters of message text (default: metadata only). */
   logInboundMessageContent?: boolean;
+  /**
+   * Seconds without any data from the radio before the connection is rebuilt
+   * (default 300, 0 = off, minimum 60). Uses the existing local heartbeat;
+   * nothing is sent on air.
+   */
+  linkWatchdogSeconds?: number;
   /** Host delivery settings (the channel schema's `streaming` object). */
   streaming?: {
     chunkMode?: "length" | "newline";

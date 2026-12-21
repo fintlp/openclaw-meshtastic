@@ -10,7 +10,11 @@
 - **Emergency / backup channel.** When the internet dies, the mesh doesn't. A node on your LAN keeps your agent reachable when everything else is dark.
 - **Unattended-site monitor.** Put a node somewhere remote (attic, shed, mountain hut with a solar panel) and ask it how it's doing. Meshtastic's telemetry (battery, voltage, channel utilization) rides the same mesh as the chat.
 - **Field-expedition comms hub.** A gateway at base camp, handhelds in the field. Everyone DMs the hub; the hub answers: weather, schedules, "where is everybody."
-- **Node map on demand.** Ask "show me the mesh" on WhatsApp or Telegram and get a link that opens a map of every node your radio knows, with role and last heard. Zero airtime: the plugin keeps a node book file, your agent turns it into a geojson.io link (docs/meshtastic.md, "Node book").
+- **A daily briefing of your mesh.** "What happened on the mesh today?" gets a real answer. Your agent summarizes the channels you choose to log, every hour or every evening, translates what came in other languages, and sends it to your WhatsApp, Telegram or other chat (or by email, if your agent has a mail tool). Logging is off until you turn it on, and it keeps other people's messages for 72 hours at most.
+- **Keyword alerts.** A message to your own chat as soon as someone writes "help", "emergency" or any word you pick on a logged channel. At most 6 alerts an hour, so it never turns into noise.
+- **Station and network statistics.** Ask in plain words: which stations did we hear today, who is closest, which nodes are routers, which ones run low on battery, how busy is the channel, how many packets went bad. The answers come from your radio's own data, with zero airtime.
+- **Node map on demand.** Ask "show me the mesh" on WhatsApp or Telegram and get a map of every station your gateway knows: your gateway in the centre, distance rings and bearings, colour by last heard. It is drawn offline (no map tiles, no network), and the agent sends it as an image or PDF. Zero airtime. An interactive geojson.io link is there too, on request. See [docs/DASHBOARDS.md](docs/DASHBOARDS.md).
+- **Dashboard and station reports with charts.** A live dashboard in the Control UI and the OpenClaw apps, or a station report sent as an image or PDF to any chat or email: stations heard, channel use, the bot's airtime budget and channel traffic per hour. Read-only, no positions or keys. See [docs/DASHBOARDS.md](docs/DASHBOARDS.md).
 - **Mesh-community bot.** A pairing-gated assistant on your local mesh. New contacts get a pairing challenge, you approve the ones you know, and the defaults keep it from ever becoming airtime spam.
 
 Meshtastic is the largest LoRa mesh ecosystem there is: cheap hardware, phone apps for every platform, an enormous community. This plugin deliberately talks to your node the way the official apps do (protobuf over TCP/HTTP/serial), not through MQTT or any broker. Your messages never leave your LAN except over the radio itself.
@@ -193,7 +197,7 @@ A node with the Meshtastic detection sensor module sends a short text when a GPI
 
 - `allowFrom` is required and has no wildcard. Packets from other nodes and from the gateway node itself are ignored.
 - `minIntervalMs` (default 5 minutes, minimum 10 seconds) allows at most one note per node in that window, so a flapping input cannot flood the session. A newer note from the same node replaces one the agent has not seen yet.
-- Sensor packets are channel traffic and unverified: anyone with the channel key can send one under any node number. The note says so, and the sensor text is cut to 80 characters and quoted. Never let an agent act on a sensor note alone for anything with physical consequences.
+- Sensor packets are channel traffic and unverified: anyone with the channel key can send one under any node number. The note says so and carries only the node id and channel: the sensor text and the node name come from the mesh, so they never reach the agent. Never let an agent act on a sensor note alone for anything with physical consequences.
 
 ## Privacy and logging
 
@@ -342,7 +346,7 @@ Both gates are required: a listed channel with no `groupAllowFrom` (and no per-g
 
 **What happens to an admitted channel message** is set by `groupMonitorMode`:
 
-- `"digest"` (default): the message is appended to `~/.openclaw/state/meshtastic-group-log.jsonl` and **no agent session is woken**. Ask your agent "what has the mesh been saying?" when you want a summary. The log keeps 72 hours and at most 5 MiB by default (`groupLog.retentionHours`, `groupLog.maxBytes`), is readable by the gateway user only, and holds the full message text, so treat it as sensitive. To log only senders who set OK to MQTT on default-key channels, turn on `groupLog.respectOkToMqtt` (default off; `groupLog.ownNodes` for your own nodes). Format and agent tips: [docs/GROUP-LOG.md](docs/GROUP-LOG.md).
+- `"digest"` (default): the message is appended to `~/.openclaw/state/meshtastic-group-log.jsonl` and **no agent session is woken**. Ask your agent "what has the mesh been saying?" when you want a summary. The log keeps 72 hours and at most 5 MiB by default (`groupLog.retentionHours`, `groupLog.maxBytes`), is readable by the gateway user only, and holds the full message text, so treat it as sensitive. To log only senders who set OK to MQTT on default-key channels, turn on `groupLog.respectOkToMqtt` (default off; `groupLog.ownNodes` for your own nodes). Format and agent tips: [docs/GROUP-LOG.md](docs/GROUP-LOG.md). Optional on top: periodic summaries and instant keyword alerts (`groupAlerts`, off by default) delivered to your own chat by OpenClaw automations, and `/meshtastic_log_clear` to delete stored messages once you have read them. The bundled operate skill sets them up for you.
 - `"session"`: each admitted message goes to an agent session, as in releases before digest mode. Use it only with a tool-restricted agent. The agent can answer on the channel only if `groupTransmit: true` is also set.
 
 **Upgrading?** Digest is the default for every deployment, including existing ones. If you relied on channel messages reaching agent sessions, set `groupMonitorMode: "session"` after upgrading:
@@ -366,7 +370,7 @@ To route Meshtastic messages to a separate, tool-restricted agent (its own works
       main: { workspace: "~/.openclaw/workspace" },
       mesh: {
         workspace: "~/.openclaw/workspace-mesh",
-        tools: { deny: ["exec", "process", "write", "edit", "apply_patch", "gateway", "sessions_spawn"] },
+        tools: { profile: "minimal" }, // replies only: no shell, no file writes, no sends to other channels or sessions
       },
     },
   },
@@ -376,7 +380,7 @@ To route Meshtastic messages to a separate, tool-restricted agent (its own works
 }
 ```
 
-With one agent, Meshtastic traffic goes to that agent. With two or more, set `agents.defaults.systemAgent` or bind every channel you run, because `channel: "*"` is not a wildcard. [docs/AGENT-SCOPING.md](docs/AGENT-SCOPING.md) explains the recipe, group tool policy and physical actions.
+To let friends chat while only your own nodes reach your main agent, ask your agent to "set up access tiers" (recipe in the operate skill). With one agent, Meshtastic traffic goes to that agent. With two or more, set `agents.defaults.systemAgent` or bind every channel you run, because `channel: "*"` is not a wildcard. [docs/AGENT-SCOPING.md](docs/AGENT-SCOPING.md) explains the recipe, group tool policy and physical actions.
 
 ### 4. Environment variables (default account)
 
@@ -405,7 +409,7 @@ Add `--accept-capabilities` when OpenClaw refuses the update with "requires capa
 
 The Meshtastic node does all decryption, on every transport: TCP, HTTP and serial use the same node API. The node decrypts its own channels with their PSKs and PKI direct messages with its private key, and hands the plugin decoded packets. The plugin keeps no channel keys and never decrypts mesh traffic itself.
 
-**Outbound DMs are always end-to-end encrypted, or not sent.** The plugin sends every DM part with PKI requested (`pki_encrypted`) and, when it knows the recipient's key, binds that key (`public_key`): a key-bound `pkiManuallyVerified` entry first, then the keybook pin, then the key of an eviction tombstone. The radio then refuses instead of falling back to the channel key. It refuses when it has no key for the recipient (`Routing_Error.PKI_FAILED`, or `PKI_SEND_FAIL_PUBLIC_KEY` on firmware 2.8), and when its key differs from the bound one (`PKI_FAILED`). Without the request, firmware 2.5 to 2.7 would encrypt a DM to a node without a known key with the channel key, which anyone in range can read on a default-key channel. A refused DM fails the send with an error that names the reason, and leaves one log line with the node id and key fingerprint (never the text or the full key). So DMs to nodes on firmware before 2.5, and to nodes whose NodeInfo has not reached the gateway radio yet, fail until the radio learns their key. A gateway radio on firmware before 2.5 ignores the PKI request, so the plugin refuses every DM there before anything is sent or any send budget is charged. Only the attached radio's own metadata sets that version, never a metadata reply from another node. When the radio has not reported its firmware version, the plugin sends with the PKI request and logs once per connection that the version is unknown. Channel (group) sends are unchanged: they use the channel key by design and stay behind `groupTransmit`.
+**Outbound DMs are always end-to-end encrypted, or not sent.** The plugin sends every DM part with PKI requested (`pki_encrypted`) and, when it knows the recipient's key, binds that key (`public_key`): a key-bound `pkiManuallyVerified` entry first, then the keybook pin, then the key of an eviction tombstone. The radio then refuses instead of falling back to the channel key. It refuses when it has no key for the recipient (`Routing_Error.PKI_FAILED`, or `PKI_SEND_FAIL_PUBLIC_KEY` on firmware 2.8), and when its key differs from the bound one (`PKI_FAILED`). Without the request, firmware 2.5 to 2.7 would encrypt a DM to a node without a known key with the channel key, which anyone in range can read on a default-key channel. A refused DM fails the send with an error that names the reason, and leaves one log line with the node id and key fingerprint (never the text or the full key). So DMs to nodes on firmware before 2.5, and to nodes whose NodeInfo has not reached the gateway radio yet, fail until the radio learns their key. A gateway radio on firmware before 2.5 ignores the PKI request, so the plugin refuses every DM there before anything is sent or any send budget is charged. Only the attached radio's own metadata sets that version, never a metadata reply from another node. The check fails closed: when the radio has not reported its firmware version yet, a DM waits up to 15 seconds for it (TCP and serial deliver it in the config download at connect; HTTP configures in the background), and is then refused with an error that says the version is unknown. Nothing is sent and no send budget is charged when a connection already exists. The gateway log names the radio's firmware once per connection (`meshtastic: gateway radio firmware <version>`), and a refusal logs `firmware version unknown`. Up to 2026.12.4 an unknown version was only logged and the DM was still sent with the PKI request, which a radio before 2.5 ignores. Channel (group) sends are unchanged: they use the channel key by design and stay behind `groupTransmit`.
 
 A packet that still arrives encrypted belongs to a channel the node does not carry (no channel hash matched, or the hash matched but decoding failed), or is a DM the node could not decrypt. The plugin drops it. The first drop per connection is logged at gateway level, later ones at debug level. Up to 2026.12.3 the plugin tried to decrypt such packets with a key picked by the channel hash and passed the result on as a channel message ([#89](https://github.com/fintlp/openclaw-meshtastic/issues/89)).
 
@@ -415,12 +419,30 @@ Firmware 2.8 adds AES-CCM channels (`ChannelSettings.use_aead`, marked experimen
 
 Note what channel encryption (AES-CTR) does **not** give you: authenticity. A channel packet's `from` field is an unverified claim. See [Sender identity](#sender-identity-what-you-can-and-cannot-trust).
 
+## Versions to run, and why
+
+Keep the radio firmware, OpenClaw and this plugin up to date. Each minimum below exists because something breaks or gets weaker without it. Checked against the Meshtastic firmware releases and advisories in December 2026.
+
+| Component | Minimum | Why | What happens below it |
+|---|---|---|---|
+| Gateway radio firmware | 2.5 | First firmware with end-to-end (PKI, X25519) encryption for DMs. | The plugin refuses every outbound DM, because the radio would send it under the shared channel key. Inbound DMs can never be `pki-verified`. |
+| Gateway radio firmware | 2.6.11 | Fixes CVE-2025-52464: some vendor flashing procedures on 2.5.0 to 2.6.10 gave many devices the same key pair. | DMs may be readable by any device with the duplicated key. Update, then regenerate the node's keys. |
+| Gateway radio firmware | 2.7.15 (recommended floor) | Fixes CVE-2025-53627: earlier 2.5+ firmware accepts a DM without the PKI flag under the channel key and shows it like an encrypted one. | Anyone with the channel key can forge DMs to the node. The plugin grades by the PKI flag itself, so its identity gate still holds, and it logs a startup warning. |
+| Gateway radio firmware | current stable (2.7.26 in December 2026) | Latest fixes. 2.8 is still a pre-release; the plugin reads its packet signatures and AES-CCM channels but has not run on a real 2.8 node. | |
+| Gateway radio firmware version report | must arrive at connect | The plugin only sends DMs once it knows the radio is on 2.5 or newer. | DMs are refused with "has not reported a usable firmware version". Check the connection and the radio firmware. |
+| Peer nodes | 2.5 | They need a key pair to receive end-to-end encrypted DMs. | DMs to them fail (`PKI_FAILED`); they are never sent under the channel key. |
+| OpenClaw host | 2026.10.5 | The SDK APIs the plugin uses (async session envelope, channel prompt hooks, setup contract) exist from this version on. | The plugin does not install. |
+| OpenClaw host 2026.12.x | plugin 2026.12.1 | Older plugins break `openclaw doctor --fix` on 12.x hosts. | `doctor --fix` fails with ENOENT. |
+| This plugin | latest release | Security fixes ship only in the latest release (see SECURITY.md). | Known issues stay open. |
+
 ## Documentation
 
 - [docs/meshtastic.md](docs/meshtastic.md): full configuration reference.
-- [bundled-skills/meshtastic-operate](bundled-skills/meshtastic-operate/SKILL.md): operator skill shipped with the plugin. Run `/meshtastic-operate` from an owner channel for status, pairing, updates and troubleshooting. Telegram shows it as `/meshtastic_operate`, because Telegram command names allow only letters, digits and underscores. Slash command only; it never enters a model prompt.
+- [bundled-skills/meshtastic-operate](bundled-skills/meshtastic-operate/SKILL.md): operator skill shipped with the plugin. Run `/meshtastic-operate` from an owner channel for status, pairing, updates and troubleshooting. Telegram shows it as `/meshtastic_operate`, because Telegram command names allow only letters, digits and underscores. It also loads on its own when you ask an owner channel about the mesh, and refuses requests that come in over the mesh.
+  If `/meshtastic-operate` is missing after install: `openclaw doctor --fix` run before `channels.meshtastic` was configured switches the skill off, and it stays off after you configure the channel (host behaviour). Turn it back on with `openclaw config set skills.entries.meshtastic-operate.enabled true --strict-json`, then restart the gateway.
 - [skills/meshtastic-connect](skills/meshtastic-connect/SKILL.md): the onboarding skill on ClawHub (`@fintlp/meshtastic-connect`), published separately ([skills/CHANGELOG.md](skills/CHANGELOG.md)).
 - [docs/GROUP-LOG.md](docs/GROUP-LOG.md): the channel digest log, its format and limits, and how to have your agent summarize it.
+- [docs/DASHBOARDS.md](docs/DASHBOARDS.md): the live dashboard, station reports and the offline station map, with commands, options and the footer setting.
 - [docs/AGENT-SCOPING.md](docs/AGENT-SCOPING.md): a dedicated, tool-restricted agent for mesh traffic.
 - [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md): verified host/plugin/transport matrix, known interop quirks.
 - [docs/PUBLISHING.md](docs/PUBLISHING.md): the ClawHub release run-book.
@@ -467,7 +489,22 @@ The suite includes a self-maintaining **SDK surface guard** (`src/sdk-surface.te
 npm i -D openclaw@<target> && npx vitest run sdk-surface
 ```
 
-## License boundary
+## License
 
-Plugin scaffolding: MIT. This plugin depends on `@meshtastic/core` and official transport
-packages, which are **GPL-3.0-only**. Review GPL obligations before redistribution.
+The plugin's own code is MIT: see `LICENSE`.
+
+It uses the official Meshtastic JavaScript libraries at runtime, and these are licensed under the GPL-3.0:
+
+| Package | Licence |
+| --- | --- |
+| `@meshtastic/core` | GPL-3.0-only |
+| `@meshtastic/transport-node` (TCP) | GPL-3.0-only |
+| `@meshtastic/transport-http` | GPL-3.0-only |
+| `@meshtastic/transport-node-serial` | GPL-3.0-only |
+| `@meshtastic/protobufs` | GPL-3.0 |
+
+The plugin's build does not copy them into `dist`. npm installs them as separate packages next to the plugin, and the plugin imports them at runtime. Everything else the plugin installs uses a permissive licence (MIT, Apache-2.0, BSD-3-Clause).
+
+If you redistribute the plugin together with these packages, for example in a bundle, an image or an appliance, check what the GPL-3.0 requires for that combined distribution. This note is not legal advice.
+
+CI checks the licences on every pull request with `npm run licenses`. The check reads each runtime package in `npm-shrinkwrap.json` and fails when a package brings a licence that is not on the allowed list, has none, or when one of the GPL packages above changes its licence.

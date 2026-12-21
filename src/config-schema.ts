@@ -130,12 +130,23 @@ const MeshtasticAccountSchemaBase = z
     groupAllowFrom: z.array(z.union([z.string(), z.number()])).optional(),
     groupTransmit: z.boolean().optional(),
     groupMonitorMode: z.enum(["digest", "session"]).optional(),
+    reportFooter: z.boolean().optional(),
     groupLog: z
       .object({
         retentionHours: z.number().int().min(1).max(8760).optional(),
         maxBytes: z.number().int().min(65_536).max(104_857_600).optional(),
+        reactions: z.boolean().optional(),
         respectOkToMqtt: z.boolean().optional(),
         ownNodes: z.array(z.union([z.string(), z.number()])).optional(),
+      })
+      .strict()
+      .optional(),
+    groupAlerts: z
+      .object({
+        enabled: z.boolean().optional(),
+        keywords: z.array(z.string().trim().min(2).max(64)).max(50).optional(),
+        channels: z.array(z.number().int().min(0).max(7)).optional(),
+        maxPerHour: z.number().int().min(1).max(60).optional(),
       })
       .strict()
       .optional(),
@@ -184,10 +195,12 @@ const MeshtasticAccountSchemaBase = z
       .strict()
       .optional(),
     logInboundMessageContent: z.boolean().optional(),
+    linkWatchdogSeconds: z.union([z.literal(0), z.number().int().min(60).max(3_600)]).optional(),
     dmIdentity: z.enum(["known-keys", "strict", "off"]).optional(),
     commandIdentity: z.enum(["verified", "policy"]).optional(),
     pairingIdentity: z.enum(["verified", "any"]).optional(),
     weakDmHold: z.enum(["hold", "off"]).optional(),
+    nodeBookExpiryDays: z.number().int().min(0).max(3650).optional(),
     pkiMismatch: z.enum(["unverified", "drop"]).optional(),
     pkiRepin: MeshtasticNodeIdListSchema.optional(),
     pkiManuallyVerified: MeshtasticManualVerificationListSchema.optional(),
@@ -233,6 +246,7 @@ export const MeshtasticConfigSchema = MeshtasticAccountSchemaBase.extend({
   commandIdentity: z.enum(["verified", "policy"]).optional().default("verified"),
   pairingIdentity: z.enum(["verified", "any"]).optional().default("verified"),
   pkiMismatch: z.enum(["unverified", "drop"]).optional().default("drop"),
+  nodeBookExpiryDays: z.number().int().min(0).max(3650).optional().default(30),
   sessionSendRateLimit: MeshtasticSessionSendRateLimitSchema.optional().default({
     enabled: true,
     maxSends: 10,

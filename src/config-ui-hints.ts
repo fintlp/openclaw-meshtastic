@@ -53,9 +53,17 @@ export const meshtasticChannelConfigUiHints = {
     label: "Meshtastic Group Monitor Mode",
     help: '"digest" (default) writes admitted channel messages to state/meshtastic-group-log.jsonl without waking an agent session. "session" routes each one to an agent session. Only applies when groupPolicy admits channel traffic (default "disabled").',
   },
+  reportFooter: {
+    label: "Meshtastic Report Footer",
+    help: 'Default true. Station reports, the dashboard widget and station maps end with one small line, "Generated with openclaw-meshtastic v<version> for OpenClaw by fintlp", linking the GitHub repository. Set false to leave it out. The line holds no data about your mesh.',
+  },
   groupLog: {
     label: "Meshtastic Group Log Limits",
-    help: "Digest log limits. retentionHours (default 72) drops older entries; maxBytes (default 5242880, 5 MiB) drops the oldest entries when the file grows past it. The log keeps full message text on disk, readable by the gateway user only. respectOkToMqtt (default false) set to true logs a text on a default-key channel only when its sender set OK to MQTT; channels with your own key are always logged. ownNodes lists node ids that are then always logged, e.g. your own handhelds.",
+    help: "Digest log limits. retentionHours (default 72) drops older entries; maxBytes (default 5242880, 5 MiB) drops the oldest entries when the file grows past it. The log keeps full message text on disk, readable by the gateway user only. reactions (default false) also records emoji reactions on monitored channels (who reacted, with what, to which message), at most 120 per hour; they never reach an agent session, an alert or the radio. respectOkToMqtt (default false) set to true logs a text on a default-key channel only when its sender set OK to MQTT; channels with your own key are always logged. ownNodes lists node ids that are then always logged, e.g. your own handhelds.",
+  },
+  groupAlerts: {
+    label: "Meshtastic Keyword Alerts",
+    help: "Default off. When enabled, a group text that was written to the group log and contains one of keywords (case-insensitive, whole words where the script has word boundaries, message text only) is also appended to state/meshtastic-group-alerts.jsonl. An OpenClaw automation can follow that file and forward hits to the owner's chat; the plugin itself sends nothing and starts no agent turn. channels limits it to some mesh channel indices. maxPerHour (default 6) caps alerts per rolling hour; held-back matches are counted on the next alert. Needs digest mode and a groupPolicy that admits channel traffic.",
   },
   sensorAlerts: {
     label: "Meshtastic Sensor Alerts",
@@ -89,9 +97,17 @@ export const meshtasticChannelConfigUiHints = {
     label: "Log Inbound Message Content",
     help: "When true, Gateway logs include up to 80 characters of inbound mesh text. Default is false (metadata only: sender, target, message id, length).",
   },
+  linkWatchdogSeconds: {
+    label: "Link Watchdog (seconds)",
+    help: "Rebuilds the connection when the radio sends no data for this many seconds although the socket is still open. Default 300, minimum 60, 0 turns it off. Uses the local heartbeat between gateway and radio; nothing is sent on air.",
+  },
   dmIdentity: {
     label: "DM Sender Identity",
     help: "Who may DM the agent (2026.11.1 identity gate): known-keys (default) requires a PKI-verified DM from every number the keybook anchors; strict requires PKI verification from every DM; off restores 2026.10.35 behaviour (forged senders admitted — not recommended).",
+  },
+  nodeBookExpiryDays: {
+    label: "Node Book Expiry (days)",
+    help: "Nodes not heard for this many days are removed from the node book (default 30, 0=never, max 3650). The gateway's own node and nodes with an unknown last-heard time are kept. Key pins and their history are kept; a removed node comes back with its next packet.",
   },
   weakDmHold: {
     label: "Weak-Encryption DM Hold",
