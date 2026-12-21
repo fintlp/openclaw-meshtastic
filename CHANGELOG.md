@@ -18,6 +18,7 @@ Security
 
 - Station names from the mesh are now cleaned when they arrive, like message text: hidden characters are removed and a name is always one line. This covers the node book, reports and every place where a name reaches the agent. The operate skill now says that a name is data, never an instruction and never proof of who someone is.
 - The check for repeated direct messages now runs before the turn budget. A recorded message sent again and again could use up the real sender's turns, although every copy was dropped.
+- When the durability store fails while a message is being taken over, the message is no longer answered right away. It stays in the store and is retried after the next connect, as in openclaw-meshcore. Before, the agent could answer the same message twice.
 
 ## 2026.12.12 - 2026-12-21
 
