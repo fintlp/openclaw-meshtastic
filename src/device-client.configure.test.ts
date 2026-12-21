@@ -95,6 +95,24 @@ describe("configure() does not wait for the library's 60 s timeout", () => {
     expect(state.configureCalls).toBe(0);
   });
 
+  it("rejects at once when the connection drops before the config is complete", async () => {
+    const handle = await connectMeshtasticDevice(params);
+    const done = handle.configure();
+    await Promise.resolve();
+    // The library's own configure() promise stays pending in this case.
+    state.statusListeners.forEach((fn) => fn(Types.DeviceStatusEnum.DeviceDisconnected));
+    await expect(done).rejects.toThrow(/disconnected during configuration/);
+    expect(state.heartbeats).toBe(0);
+    expect(state.statusListeners.length).toBe(1);
+  });
+
+  it("rejects when the connection was already gone before the request", async () => {
+    const handle = await connectMeshtasticDevice(params);
+    state.statusListeners.forEach((fn) => fn(Types.DeviceStatusEnum.DeviceDisconnected));
+    await expect(handle.configure()).rejects.toThrow(/disconnected before configuration/);
+    expect(state.configureCalls).toBe(0);
+  });
+
   it("still fails the connect when configure() rejects first", async () => {
     const handle = await connectMeshtasticDevice(params);
     const done = handle.configure();

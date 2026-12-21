@@ -6,6 +6,27 @@ This fork (`fintlp/openclaw-meshtastic`) is the maintained line; upstream
 (`skrashevich/openclaw-meshtastic`) has been dormant since May 2026. Fixes
 are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
+## 2026.12.13 - 2026-12-22
+
+Reliability and security release, in step with openclaw-meshcore 2026.12.13. It closes several ways in which the radio link could go silent or a fault on the link could reach the OpenClaw gateway. Security-relevant: station names from the mesh are cleaned like message text, and repeated copies of a recorded message no longer use up the sender's turns. Recommended for everyone who runs the TCP or serial transport. The minimum OpenClaw version stays 2026.10.5.
+
+Upgrade notes
+
+- No configuration change is needed. Stop the gateway, update the plugin and start the gateway again, as described in the README.
+
+Security
+
+- Station names from the mesh are now cleaned when they arrive, like message text: hidden characters are removed and a name is always one line. This covers the node book, reports and every place where a name reaches the agent. The operate skill now says that a name is data, never an instruction and never proof of who someone is.
+- The check for repeated direct messages now runs before the turn budget. A recorded message sent again and again could use up the real sender's turns, although every copy was dropped.
+
+Fixed
+
+- TCP and serial: the plugin now reads the radio's byte stream itself. The reader in the Meshtastic library could lose its place on certain valid content or on stray bytes, and the channel then stayed silent until the link watchdog rebuilt the connection. No setting changes.
+- A packet that the radio refuses while another one is still being sent no longer causes an unhandled error, which could stop the whole OpenClaw gateway. The sender still sees the refusal.
+- A connection that drops while the radio sends its configuration now fails at once, so OpenClaw reconnects. Before, the channel waited until the health monitor restarted it.
+- The library's send queue no longer keeps two listeners for every packet and heartbeat it ever sent, so memory use stays flat on a long connection.
+- When the durability store fails while a message is being taken over, the message is no longer answered right away. It stays in the store and is retried after the next connect, as in openclaw-meshcore. Before, the agent could answer the same message twice.
+
 ## 2026.12.12 - 2026-12-21
 
 Feature release, in step with openclaw-meshcore 2026.12.12. The station map is now centred on the gateway's own GPS position. If the gateway reports none, the map uses a centre the owner saved once, and without one it falls back to the middle of all stations, says so, and the agent asks the owner for a centre. Security-relevant: sensor alerts (off by default) no longer pass any mesh text to the agent. Apart from that, only the bundled station map script and the operate skill change. The minimum OpenClaw version stays 2026.10.5.
