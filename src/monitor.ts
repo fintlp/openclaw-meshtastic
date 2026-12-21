@@ -36,7 +36,6 @@ import {
   resolveMainSessionKeyFromConfig,
 } from "openclaw/plugin-sdk/system-event-runtime";
 import {
-  decodeSensorText,
   formatSensorAlert,
   resolveSensorAlertPolicy,
   SensorAlertGate,
@@ -559,12 +558,7 @@ export function monitorMeshtasticProvider(
               logger.debug?.(`[${account.accountId}] sensor packet ${packet.id} from ${nodeId}: ${decision}`);
               return;
             }
-            const note = formatSensorAlert({
-              nodeNum: packet.from,
-              nodeName: getNodeLongName(account.accountId, packet.from),
-              text: decodeSensorText(packet.data),
-              channel: packet.channel ?? 0,
-            });
+            const note = formatSensorAlert({ nodeNum: packet.from, channel: packet.channel ?? 0 });
             const queued = enqueueSystemEvent(note, {
               sessionKey: resolveMainSessionKeyFromConfig(),
               contextKey: `meshtastic:sensor:${account.accountId}:${packet.from}`,

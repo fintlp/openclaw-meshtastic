@@ -8,12 +8,16 @@ are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
 ## 2026.12.12 - 2026-12-21
 
-Feature release, in step with openclaw-meshcore 2026.12.12. The station map is now centred on the gateway's own GPS position. If the gateway reports none, the map uses a centre the owner saved once, and without one it falls back to the middle of all stations, says so, and the agent asks the owner for a centre. Only the bundled station map script and the operate skill change: the plugin itself runs exactly as 2026.12.11. The minimum OpenClaw version stays 2026.10.5.
+Feature release, in step with openclaw-meshcore 2026.12.12. The station map is now centred on the gateway's own GPS position. If the gateway reports none, the map uses a centre the owner saved once, and without one it falls back to the middle of all stations, says so, and the agent asks the owner for a centre. Security-relevant: sensor alerts (off by default) no longer pass any mesh text to the agent. Apart from that, only the bundled station map script and the operate skill change. The minimum OpenClaw version stays 2026.10.5.
 
 Upgrade notes
 
 - No configuration change is needed. After the update the agent uses the new script and skill text.
 - A saved centre is a local file in the state directory (meshtastic-map-centre.json, mode 0600). It is never sent on air.
+
+Security
+
+- Sensor alerts carry only the node id and channel. The sensor text and the node name came from the mesh and could be forged by anyone with the channel key, so they no longer reach the main agent session. The owner identifies the sensor by its node id.
 
 Added
 
