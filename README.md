@@ -444,6 +444,7 @@ Keep the radio firmware, OpenClaw and this plugin up to date. Each minimum below
 - [skills/meshtastic-connect](skills/meshtastic-connect/SKILL.md): the onboarding skill on ClawHub (`@fintlp/meshtastic-connect`), published separately ([skills/CHANGELOG.md](skills/CHANGELOG.md)).
 - [docs/GROUP-LOG.md](docs/GROUP-LOG.md): the channel digest log, its format and limits, and how to have your agent summarize it.
 - [docs/DASHBOARDS.md](docs/DASHBOARDS.md): the live dashboard, station reports and the offline station map, with commands, options and the footer setting.
+- [docs/STATUS-PANEL.md](docs/STATUS-PANEL.md): a touch display on the wall with status, history and warnings (Raspberry Pi).
 - [docs/AGENT-SCOPING.md](docs/AGENT-SCOPING.md): a dedicated, tool-restricted agent for mesh traffic.
 - [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md): verified host/plugin/transport matrix, known interop quirks.
 - [docs/PUBLISHING.md](docs/PUBLISHING.md): the ClawHub release run-book.
