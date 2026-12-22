@@ -11,10 +11,15 @@ are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 Fixed
 
 - openclaw message send loads this plugin again. Since 2026.12.9 the command could fail with "must be registered by the declaring plugin", because the OpenClaw command line loads a plugin in a mode in which this plugin did not register its dashboard method. It failed on OpenClaw 2026.10.5 and 2026.12.3. OpenClaw 2026.12.12 hands a normal send to a gateway that runs on the same machine, so there it failed only with --dry-run, without a running gateway, or with a gateway address set in the environment. The gateway itself and the agent's replies were not affected.
+- Long answers arrive complete on fast links. The radio takes one text every 2 seconds and refuses the next one (firmware 2.7.4 and newer). When the confirmation for part one came back faster than that, the rest of the answer was not sent. Two answers at the same time had the same problem. The plugin now keeps 2.3 seconds between texts and retries a refused one once.
+- Firmware 2.8: the log no longer reports a key mismatch for the gateway's own node after it sent a direct message.
+- Firmware 2.8: positions and battery values that the radio sends from its memory after connecting no longer count as just received.
+- A message received while the radio has no clock now carries the current time instead of 1970.
 - openclaw message send now always goes through the running gateway and its connection to the node. Where the command loaded the plugin itself, it opened its own connection before. A node serves one client, so that could cut off the gateway. The command now needs a running gateway.
 
 Changed
 
+- Documentation: a new guide for upgrading nodes to firmware 2.8, which gives every node a new id (docs/FIRMWARE-2.8.md). The plugin was run against the real 2.7.26 and 2.8.3 firmware with a simulated radio.
 - CI: a new check loads the built plugin through the real OpenClaw command line and tries to send a message, on the oldest supported, the newest stable and the beta OpenClaw version. The earlier tests only covered the plugin's own modules, so they could not find a fault that shows up only in the command line.
 
 ## 2026.12.13 - 2026-12-22

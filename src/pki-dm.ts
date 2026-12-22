@@ -10,7 +10,7 @@
 //
 // - refuses with Routing_Error.PKI_FAILED instead of falling back to the
 //   channel key ("Client specifically requested PKI encryption"; every
-//   version since v2.5.0), or PKI_SEND_FAIL_PUBLIC_KEY on 2.8 when it holds
+//   version since v2.5.0), or PKI_SEND_FAIL_PUBLIC_KEY since 2.7.19 when it holds
 //   no key for the recipient (v2.8.3 Router.cpp:1417);
 // - refuses with PKI_FAILED when its NodeDB key differs from the requested
 //   public_key (v2.8.3 Router.cpp:1420, v2.7.15 :623, v2.5.0 :475).

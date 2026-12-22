@@ -169,8 +169,8 @@ the recipient's key, `public_key` set to it. The key comes from a key-bound
 tombstone. With no anchor, `public_key` stays empty and the radio uses the key in its own
 node DB. The radio refuses rather than falling back to the channel key:
 
-- no key for the recipient: `Routing_Error.PKI_FAILED` (firmware 2.5 to 2.7) or
-  `PKI_SEND_FAIL_PUBLIC_KEY` (2.8);
+- no key for the recipient: `Routing_Error.PKI_FAILED` (firmware 2.5 to 2.7.18) or
+  `PKI_SEND_FAIL_PUBLIC_KEY` (2.7.19 and newer);
 - its key differs from the bound key: `PKI_FAILED`.
 
 A refused DM fails the send with a clear error (the agent sees it) and one gateway log line
