@@ -173,6 +173,66 @@
             },
             "additionalProperties": false
           },
+          "radioAlerts": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "noiseRiseDb": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 60
+              },
+              "noiseLimitDbm": {
+                "type": "number",
+                "minimum": -150,
+                "maximum": 0
+              },
+              "receptionDropPercent": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "batteryLowPercent": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 90
+              },
+              "quietHours": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 720
+              },
+              "watchNodes": {
+                "maxItems": 50,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^![0-9a-fA-F]{8}$"
+                    },
+                    "label": {
+                      "type": "string",
+                      "maxLength": 32
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "reminderDays": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 90
+              }
+            },
+            "additionalProperties": false
+          },
           "sensorAlerts": {
             "type": "object",
             "properties": {
@@ -805,6 +865,66 @@
                   },
                   "additionalProperties": false
                 },
+                "radioAlerts": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "noiseRiseDb": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 60
+                    },
+                    "noiseLimitDbm": {
+                      "type": "number",
+                      "minimum": -150,
+                      "maximum": 0
+                    },
+                    "receptionDropPercent": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "batteryLowPercent": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 90
+                    },
+                    "quietHours": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 720
+                    },
+                    "watchNodes": {
+                      "maxItems": 50,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^![0-9a-fA-F]{8}$"
+                          },
+                          "label": {
+                            "type": "string",
+                            "maxLength": 32
+                          }
+                        },
+                        "required": [
+                          "id"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "reminderDays": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 90
+                    }
+                  },
+                  "additionalProperties": false
+                },
                 "sensorAlerts": {
                   "type": "object",
                   "properties": {
@@ -1346,6 +1466,10 @@
         "groupAlerts": {
           "label": "Meshtastic Keyword Alerts",
           "help": "Default off. When enabled, a group text that was written to the group log and contains one of keywords (case-insensitive, whole words where the script has word boundaries, message text only) is also appended to state/meshtastic-group-alerts.jsonl. An OpenClaw automation can follow that file and forward hits to the owner's chat; the plugin itself sends nothing and starts no agent turn. channels limits it to some mesh channel indices. maxPerHour (default 6) caps alerts per rolling hour; held-back matches are counted on the next alert. Needs digest mode and a groupPolicy that admits channel traffic."
+        },
+        "radioAlerts": {
+          "label": "Meshtastic Radio Warnings",
+          "help": "Default off. When enabled, the plugin warns when the noise floor rises (noiseRiseDb, default 6, or noiseLimitDbm, default -95), reception drops (receptionDropPercent, default 50), a node in watchNodes is not heard for quietHours (default 24), or a battery is low. batteryLowPercent (default 20) covers the own radio and watched nodes. Each warning is one line in state/meshtastic-radio-alerts.jsonl, which an OpenClaw automation can forward to the owner's chat; the plugin itself sends nothing, on air or elsewhere, and starts no agent turn. Noise and reception need stationHistoryDays of 14 or more. reminderDays (default 7, 0=never) repeats an open warning."
         },
         "sensorAlerts": {
           "label": "Meshtastic Sensor Alerts",

@@ -121,6 +121,24 @@ export type MeshtasticAccountConfig = {
     /** At most this many alerts per rolling hour (default 6); further matches are counted, not written. */
     maxPerHour?: number;
   };
+  /** Warnings about the radio itself (default off): numbers go to a feed file, nothing is sent on air. */
+  radioAlerts?: {
+    enabled?: boolean;
+    /** Warn when the noise floor is this many dB above its usual level (default 6, 0 = off). */
+    noiseRiseDb?: number;
+    /** Warn when the noise floor is at or above this level (default -95, 0 = off). */
+    noiseLimitDbm?: number;
+    /** Warn when this share of the usual reception is gone (default 50, 0 = off). */
+    receptionDropPercent?: number;
+    /** Battery level in percent at or below which a node or the own radio counts as low (default 20, 0 = off). */
+    batteryLowPercent?: number;
+    /** Warn when a watched node was not heard for this many hours (default 24). */
+    quietHours?: number;
+    /** The owner's own nodes to watch. The label is shown in warnings. */
+    watchNodes?: Array<{ id: string; label?: string }>;
+    /** Remind about an open warning after this many days (default 7, 0 = never). */
+    reminderDays?: number;
+  };
   /** Detection-sensor alerts (default off): DETECTION_SENSOR_APP packets from listed nodes become a note in the main agent session. */
   sensorAlerts?: {
     enabled?: boolean;
