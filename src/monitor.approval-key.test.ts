@@ -155,7 +155,9 @@ describe("approvals and node keys, over a simulated node", () => {
     const decided = () =>
       turns.length > before ||
       lines.some((l) => /held DM with|identity gate drop|drop DM|reply sent|drop reaction/.test(l));
-    await expect.poll(decided, { timeout: 8_000 }).toBe(true);
+    // A pairing reply takes about 5 s per part here (the simulated node does not
+    // confirm it), and how many parts it needs depends on the host's wording.
+    await expect.poll(decided, { timeout: 25_000 }).toBe(true);
     if (turns.length > before) return "turn";
     return lines.some((l) => l.includes("held DM with an unconfirmed key")) ? "held" : "other";
   }
@@ -253,7 +255,7 @@ describe("approvals and node keys, over a simulated node", () => {
     expect(await dm(KEY_A, "/status")).toBe("turn");
     expect(lines.some((l) => l.includes("(pairing)"))).toBe(true);
     expect(lastTurnHasCommands()).toBe(true);
-  }, 30_000);
+  }, 60_000);
 
   it("a pairing store entry that no key asked for is held", async () => {
     store = ["!00000002"];
