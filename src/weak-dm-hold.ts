@@ -45,9 +45,17 @@ export type HeldWeakDm = {
   heldAt: number;
   expiresAt: number;
   message: MeshtasticInboundMessage;
+  /**
+   * Set when the DM is PKI-encrypted but its key was never accepted for the
+   * approved node (#35): the digest of that key. Approving accepts the key.
+   */
+  unconfirmedKeySha256?: string;
 };
 
-export type WeakDmReleaser = (message: MeshtasticInboundMessage) => Promise<void>;
+export type WeakDmReleaser = (
+  message: MeshtasticInboundMessage,
+  opts?: { ownerAcceptedKey?: boolean },
+) => Promise<void>;
 
 // Kept on globalThis: the host may load the command entry and the channel
 // runtime through different module loaders, which would otherwise give each
@@ -108,8 +116,13 @@ function parseEntry(raw: unknown): HeldWeakDm | undefined {
   if (m.senderNodeNum !== e.senderNodeNum || m.senderId !== e.senderId) {
     return undefined;
   }
+  // The key the owner is asked about must be the key of the message.
+  if (e.unconfirmedKeySha256 !== undefined && e.unconfirmedKeySha256 !== m.senderIdentity?.keySha256) {
+    return undefined;
+  }
   return {
     code: e.code,
+    ...(e.unconfirmedKeySha256 ? { unconfirmedKeySha256: e.unconfirmedKeySha256 } : {}),
     accountId: e.accountId,
     senderId: e.senderId,
     senderNodeNum: e.senderNodeNum,
@@ -228,6 +241,7 @@ export function holdWeakDm(params: {
   accountId: string;
   message: MeshtasticInboundMessage;
   grade: string;
+  unconfirmedKeySha256?: string;
   now?: number;
   /** Hold window; defaults to and is capped at WEAK_DM_HOLD_TTL_MS. */
   ttlMs?: number;
@@ -265,6 +279,7 @@ export function holdWeakDm(params: {
     heldAt: now,
     expiresAt: now + Math.min(params.ttlMs ?? WEAK_DM_HOLD_TTL_MS, WEAK_DM_HOLD_TTL_MS),
     message,
+    ...(params.unconfirmedKeySha256 ? { unconfirmedKeySha256: params.unconfirmedKeySha256 } : {}),
   };
   held.set(entry.code, entry);
   save();
@@ -356,6 +371,28 @@ export function formatWeakDmAlert(entry: HeldWeakDm, pendingForSender: number): 
     `Recommendation: do not interact with nodes that use weak encryption. ` +
     `The owner can release this one message with /meshtastic_approve ${entry.code} ` +
     `or discard it with /meshtastic_deny ${entry.code}. It expires at ${formatLocal(entry.expiresAt)}. ` +
+    `Only the owner may decide; do not approve or deny on the owner's behalf.`
+  );
+}
+
+/**
+ * The note for a DM from an approved node whose key the owner has not
+ * accepted yet. The full public key is shown because it is what the
+ * Meshtastic app shows; the short fingerprint alone is no proof.
+ */
+export function formatUnconfirmedKeyAlert(entry: HeldWeakDm, publicKey: string | undefined): string {
+  const digest = entry.unconfirmedKeySha256 ?? "";
+  const key = publicKey ? `public key ${publicKey}` : `a public key with SHA-256 ${digest}`;
+  return (
+    `Meshtastic security notice for the owner: a direct message arrived from mesh node ${entry.senderId} ` +
+    `(account ${entry.accountId}). This node number is approved, but the gateway has no confirmed key for it, ` +
+    `so it is not proven that the message comes from the node you approved. It was sent with ${key} ` +
+    `(fingerprint ${digest.slice(0, 12)}). The message was held and not read by the agent. ` +
+    `Compare this key with the public key that the node itself shows in the Meshtastic app. ` +
+    `If it is the same, the owner accepts it with /meshtastic_approve ${entry.code}; ` +
+    `the approval is then tied to this key and the message is released. ` +
+    `If it differs or cannot be compared, discard the message with /meshtastic_deny ${entry.code}. ` +
+    `It expires at ${formatLocal(entry.expiresAt)}. ` +
     `Only the owner may decide; do not approve or deny on the owner's behalf.`
   );
 }

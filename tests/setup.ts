@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach } from "vitest";
 import { clearAirtimeState } from "../src/airtime.js";
 import { clearTurnBudgetState } from "../src/turn-budget.js";
+import { resetApprovalKeysForTests } from "../src/approval-keys.js";
 import { resetDmReplayHistoryForTests } from "../src/dm-replay.js";
 
 const inheritedTmpdir = process.env.TMPDIR ?? tmpdir();
@@ -40,6 +41,7 @@ beforeAll(() => {
 // a file with setDmReplayPathForTests.
 beforeEach(() => {
   resetDmReplayHistoryForTests({ memoryOnly: true });
+  resetApprovalKeysForTests({ memoryOnly: true });
 });
 
 afterAll(() => {

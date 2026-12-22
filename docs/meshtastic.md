@@ -235,6 +235,17 @@ is phase 2, tracked as issue #7.
   forged message can achieve.
 
 
+### Approvals and node keys
+
+An approval (`allowFrom`, pairing, a mesh entry in `commands.ownerAllowFrom`) is valid for one key of the node (`approvalIdentity: "key"`, the default). Nodes whose key the gateway already knew before the update or before the approval need no step. For any other approved node the first PKI DM is held and the owner gets its full public key in the main session. Compare it with the key the node shows in the Meshtastic app, then use the commands of the next section: approving accepts the key and releases the message.
+
+| Log line | Meaning | What to do |
+|---|---|---|
+| `approved node(s) without a confirmed key: !...` | At start: these nodes are approved, but no key is accepted yet | Nothing until they write; or add `!id=<base64 key>` to `pkiManuallyVerified` |
+| `approval of !... tied to key fp=... (start, upgrade, pairing or owner)` | The approval now has a key, and where it came from | Check the fingerprint if you are in doubt |
+| `held DM with an unconfirmed key from !...` | The owner has to accept the key | Compare the key, then `/meshtastic_approve <code>` or `/meshtastic_deny <code>` |
+| `reason=approval-key-mismatch` | The DM came under another key than the approved one | Treat it as another node. After a confirmed key change use `pkiRepin`, then accept the new key |
+
 ### Held weak-encryption DMs
 
 With `weakDmHold: "hold"` (the default) a DM that did not arrive PKI-encrypted is held instead of reaching the agent, and the owner is told in the main session with the node id and a code. The message text and node name never go into that notice.
@@ -614,6 +625,7 @@ This plugin supports both via official transports; you are not limited to a sing
 | `dmIdentity`     | string   | `"known-keys"` | Identity gate for DMs: `"known-keys"` requires PKI from keybook-anchored numbers, `"strict"` from every DM, `"off"` restores 2026.10.35 |
 | `commandIdentity`  | string   | `"verified"`   | Command authority: `"verified"` only from a PKI-verified DM with continuity, `"policy"` restores 2026.10.35 |
 | `pairingIdentity`  | string   | `"verified"`   | Pairing challenges: `"verified"` only from a PKI-verified DM (forged senders get no reply/request); `"any"` legacy, replies still capped at 3 per 10 minutes per account |
+| `approvalIdentity` | string   | `"key"`        | What a DM approval is valid for: `"key"` ties it to one key of the node and holds the DM of an approved node without an accepted key until the owner approves it; `"number"` accepts any key under the approved node number, as before (not recommended) |
 | `weakDmHold`       | string   | `"hold"`       | DMs that did not arrive PKI-encrypted: `"hold"` keeps them from the agent, tells the owner in the main session without the text, and releases one message only on `/meshtastic_approve <code>` from an owner on a non-mesh channel; `"off"` admits them as before |
 | `nodeBookExpiryDays` | number | `30` | Nodes not heard for this many days leave the node book (0 = never, max 3650). The gateway's own node and nodes with an unknown last-heard time are kept; key pins are kept |
 | `reportFooter` | boolean | `true` | Station reports, the dashboard widget and station maps end with one small line, "Generated with openclaw-meshtastic v<version> for OpenClaw by fintlp", linking the GitHub repository. `false` leaves it out. The line holds no data about your mesh |

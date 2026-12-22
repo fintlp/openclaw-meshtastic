@@ -182,6 +182,14 @@ describe("meshtastic config schema", () => {
     expectInvalidConfig(MeshtasticConfigSchema.safeParse({ pairingIdentity: "open" }));
   });
 
+  it("approvalIdentity defaults to key and rejects bogus values (#35)", () => {
+    const def = expectValidConfig(MeshtasticConfigSchema.safeParse({}));
+    expect(def.approvalIdentity).toBe("key");
+    const number = expectValidConfig(MeshtasticConfigSchema.safeParse({ approvalIdentity: "number" }));
+    expect(number.approvalIdentity).toBe("number");
+    expectInvalidConfig(MeshtasticConfigSchema.safeParse({ approvalIdentity: "off" }));
+  });
+
   it("accepts deny-only sender keys at root/named accounts and the same node in different groups", () => {
     const config = expectValidConfig(
       MeshtasticConfigSchema.safeParse({

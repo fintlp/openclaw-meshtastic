@@ -8,6 +8,14 @@ are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
 ## Unreleased
 
+Upgrade notes
+
+- Approved nodes whose key the gateway already knows keep working without any step. For an approved node whose key is not known yet, the next DM is held once: the owner compares the key shown in the notice and accepts it with /meshtastic_approve CODE from a non-mesh channel. The gateway log names these nodes at start ("approved node(s) without a confirmed key"). To approve such a node in advance, add its key to pkiManuallyVerified.
+
+Security
+
+- A DM approval is now tied to the key of the node, not only to its number (#35). This covers allowFrom, pairing and mesh entries in commands.ownerAllowFrom. Pairing approves the key that asked for the code. An approved node without a known key has its DM held until the owner accepts the key, and after pkiRepin the owner accepts the new key. The new setting approvalIdentity is "key" by default; "number" restores the earlier behaviour and logs a warning. The accepted keys are stored as digests in meshtastic-approval-keys.json in the OpenClaw state folder.
+
 Fixed
 
 - openclaw message send loads this plugin again. Since 2026.12.9 the command could fail with "must be registered by the declaring plugin", because the OpenClaw command line loads a plugin in a mode in which this plugin did not register its dashboard method. It failed on OpenClaw 2026.10.5 and 2026.12.3. OpenClaw 2026.12.12 hands a normal send to a gateway that runs on the same machine, so there it failed only with --dry-run, without a running gateway, or with a gateway address set in the environment. The gateway itself and the agent's replies were not affected.

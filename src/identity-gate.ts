@@ -42,7 +42,7 @@ export type IdentityGateDecision = {
 
 type GateAccountConfig = Pick<
   MeshtasticAccountConfig,
-  "dmIdentity" | "commandIdentity" | "pairingIdentity" | "pkiMismatch" | "pkiManuallyVerified"
+  "dmIdentity" | "commandIdentity" | "pairingIdentity" | "approvalIdentity" | "pkiMismatch" | "pkiManuallyVerified"
 >;
 
 const BROADCAST_NUM = 0xffffffff;
@@ -448,6 +448,12 @@ export function identityGateStartupLines(params: {
     lines.push({
       level: "warn",
       line: `${prefix} WARN pairingIdentity=any — forged channel-PSK senders can trigger pairing replies (airtime; capped at 3 per 10 minutes); set pairingIdentity to "verified"`,
+    });
+  }
+  if (params.accountConfig.approvalIdentity === "number") {
+    lines.push({
+      level: "warn",
+      line: `${prefix} WARN approvalIdentity=number: an approval is valid for any key under the approved node number; set approvalIdentity to "key"`,
     });
   }
   if (commandIdentity === "policy") {
