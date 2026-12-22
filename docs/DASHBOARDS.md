@@ -97,6 +97,8 @@ Once per hour, while the radio is connected, one line goes to `~/.openclaw/state
 
 A reading the radio did not report is left out.
 
+After a gateway restart, the plugin fills its node list from the radio again, and the radio keeps only a limited number of nodes (about 250 on some boards). On a busy mesh `known` and `heard24h` can therefore drop after a restart although the mesh is the same. `heard1h` is hardly affected, so use it to compare days.
+
 It holds numbers only: no names, ids, keys, positions or message text. Nothing is sent on air. Lines older than `stationHistoryDays` are removed. Setting it back to 0 stops the recording and keeps the file; delete the file to remove the history.
 
 The feed `meshtastic.dashboard.snapshot` returns a summary per UTC day in `stationHistory.days`, oldest first: the lowest, middle and highest value of each gauge, and how much each counter grew that day. A restart of the radio is taken into account. `historyDays` sets how many days you get (default 30, at most 90):
