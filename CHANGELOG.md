@@ -12,6 +12,8 @@ Fixed
 
 - openclaw message send loads this plugin again. Since 2026.12.9 the command could fail with "must be registered by the declaring plugin", because the OpenClaw command line loads a plugin in a mode in which this plugin did not register its dashboard method. It failed on OpenClaw 2026.10.5 and 2026.12.3. OpenClaw 2026.12.12 hands a normal send to a gateway that runs on the same machine, so there it failed only with --dry-run, without a running gateway, or with a gateway address set in the environment. The gateway itself and the agent's replies were not affected.
 - openclaw message send now always goes through the running gateway and its connection to the node. Where the command loaded the plugin itself, it opened its own connection before. A node serves one client, so that could cut off the gateway. The command now needs a running gateway.
+- HTTP transport: the channel starts again. The plugin stops the first read of the Meshtastic library on purpose and then took the "disconnected" report of that read for a lost link, so with transport http the channel ended right after every connect. TCP and serial were not affected.
+- HTTP transport: messages are no longer lost or mixed when several wait in the node. The plugin asked for all of them in one reply, which the node sends without separators, so only the last one arrived and it could carry fields of another packet, such as the channel number. The node's configuration was lost the same way. The plugin now reads one message per request until none is left. The 1 MiB limit per reply stays. Tested against a simulated node, not yet on real hardware.
 
 Changed
 
