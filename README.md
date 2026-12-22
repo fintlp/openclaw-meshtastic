@@ -508,3 +508,7 @@ The plugin's build does not copy them into `dist`. npm installs them as separate
 If you redistribute the plugin together with these packages, for example in a bundle, an image or an appliance, check what the GPL-3.0 requires for that combined distribution. This note is not legal advice.
 
 CI checks the licences on every pull request with `npm run licenses`. The check reads each runtime package in `npm-shrinkwrap.json` and fails when a package brings a licence that is not on the allowed list, has none, or when one of the GPL packages above changes its licence.
+
+## Support
+
+This plugin is free and stays free. If it is useful to you, you can [buy me a beer](https://github.com/sponsors/fintlp).
