@@ -15,6 +15,7 @@ Upgrade notes
 Security
 
 - A DM approval is now tied to the key of the node, not only to its number (#35). This covers allowFrom, pairing and mesh entries in commands.ownerAllowFrom. Pairing approves the key that asked for the code. An approved node without a known key has its DM held until the owner accepts the key, and after pkiRepin the owner accepts the new key. The new setting approvalIdentity is "key" by default; "number" restores the earlier behaviour and logs a warning. The accepted keys are stored as digests in meshtastic-approval-keys.json in the OpenClaw state folder.
+- A node that is upgraded to firmware 2.8 gets a new node id and keeps its key. Its DM approval now follows it: a DM under the approved key is accepted from the new id, and the owner gets one notice with both ids. Owner rights, groupAllowFrom, sensor alerts and send targets do not move. This is off with approvalIdentity "number".
 
 Fixed
 

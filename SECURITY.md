@@ -157,6 +157,11 @@ rather than instructional:
   number without an accepted key is held, a DM under another key is dropped,
   and a key learned later never becomes the accepted one by itself. A damaged
   key file makes approvals wait for the owner instead of opening them.
+  A node that firmware 2.8 gave a new number keeps its approval: a PKI DM is
+  accepted under the old one when it is authenticated with exactly the
+  approved key and its number is the one 2.8 derives from that key. The full
+  key decides, never the number. Owner rights do not move, and the owner is
+  told once per node.
   Residual risk: a key pinned before the approval is first-seen (TOFU); use a
   key-bound `pkiManuallyVerified` entry for high-value contacts. Channel
   traffic carries no key, so `groupAllowFrom` stays a list of claims.
