@@ -40,7 +40,7 @@ When the owner asks "what can we do?", "what is this good for?" or similar, answ
 | Keyword alerts | "Tell me when someone writes 'help' or 'emergency'" | Group log and keywords [confirm] plus an automation: recipe sections 1 to 4 |
 | Sensor alerts | "Tell me when the gate sensor fires" | `sensorAlerts` with the sensor node [confirm] |
 | Station history and trends | "How many stations do we hear per day?", "Since when is the noise worse?" | `stationHistoryDays` [confirm] (see Mesh questions). It starts empty when switched on |
-| Radio warnings | "Tell me when reception gets worse", "Tell me when the repeater goes quiet" | `radioAlerts` and `stationHistoryDays` [confirm] plus an automation: `{baseDir}/radio-warnings-recipe.md` |
+| Radio warnings | "Tell me when reception gets worse", "Tell me when the repeater goes quiet", "Only warn me about my own nodes" | `radioAlerts` and `stationHistoryDays` [confirm] plus an automation: `{baseDir}/radio-warnings-recipe.md` |
 | Safety check of the setup | "Is my mesh setup safe?" | Nothing: `openclaw security audit`, key pins, held weak DMs |
 | Being a good neighbour | "Can others see our station stats?" | Nothing to set up: the node's firmware already answers telemetry, LocalStats and traceroute requests from other people's apps. The plugin adds no auto-reply, so nothing is duplicated on air |
 
@@ -152,7 +152,7 @@ Class: **S** security (who can reach the agent or what it may do), **A** airtime
 | `groupLog.retentionHours`, `groupLog.maxBytes` | `72`, 5 MiB | How long the digest keeps strangers' messages on disk | P |
 | `groupLog.respectOkToMqtt`, `groupLog.ownNodes` | `false`, `[]` | Log default-key channel texts only from senders who set OK to MQTT. Own nodes are always logged | P |
 | `groupAlerts` | off, no keywords, 6 per hour | Group texts that were logged and contain a keyword go to an alert feed that an owner automation forwards to the owner's chat. Nothing on air, no agent turn | P |
-| `radioAlerts` | off, no watched nodes | Warnings to the owner when the noise rises, reception drops, a node in `watchNodes` goes quiet (24 h) or a battery is low (own radio or a watched node at 20 %). Local file only, nothing on air, no agent turn. See `{baseDir}/radio-warnings-recipe.md` | P |
+| `radioAlerts` | off, no watched nodes | Warnings to the owner when the noise rises, reception drops, a node in `watchNodes` goes quiet (24 h) or a battery is low (own radio or a watched node at 20 %). Local file only, nothing on air, no agent turn. Limits per node in its `watchNodes` entry: `quietHours`, `batteryLowPercent`, 0 = no such warning for that node. Unlisted nodes never warn. See `{baseDir}/radio-warnings-recipe.md` | P |
 | `sensorAlerts` | off, `allowFrom: []`, 5 min | Detection-sensor packets from the listed node ids become a note in the main session, with no agent turn and nothing on air. Sensor packets are unverified input; never act on one alone | S |
 | `logInboundMessageContent` | `false` | Puts up to 80 characters of message text into the gateway log | P |
 | `linkWatchdogSeconds` | `300` | Reconnects when the radio sends nothing for this long although the connection is open. Local heartbeat only, nothing on air. `0` turns it off | - |
@@ -210,6 +210,7 @@ Useful answers: lowest batteries, nodes on external power, the own radio's packe
 **History: only what OpenClaw recorded.** The radio keeps the current state and no message archive. Anything over time (messages per hour, the busiest sender this week, stations seen per day, trends) needs a record kept by OpenClaw:
 
 - Channel messages: the group log (`meshtastic-group-log.jsonl`, see "State files"). It is opt-in (`groupPolicy` plus digest mode), keeps 72 hours by default, and holds nothing from before it was switched on.
+- Radio warnings ("is anything wrong with the radio?", "what was wrong last week?"): `openclaw gateway call meshtastic.dashboard.snapshot`, field `warnings`: `open`, `past`, `checks` and the watched `nodes`. If `enabled` is false, say that nothing is watched and offer the setup. If `checkedAt` is older than 30 minutes, say that nothing was checked since. `link` shows whether the radio is connected.
 - Station history: off by default. When the owner wants it, set `stationHistoryDays` (for example 90) after an explicit "yes": one line of numbers per hour, no names or positions, nothing on air. Then read the daily summary with `openclaw gateway call meshtastic.dashboard.snapshot --params '{"historyDays": 30}'`, field `stationHistory.days`. Days with fewer than 24 `samples` had gaps; say so. There is nothing from before it was switched on.
 
 When asked for a trend with no record, say so plainly, answer with the current state, and offer the recording option.

@@ -84,6 +84,7 @@ import { collectStationHistory } from "./station-history-source.js";
 import { resolveStationHistoryDays, startStationHistory } from "./station-history.js";
 import { collectRadioReadings, resolveRadioAlertPolicy } from "./radio-alerts-source.js";
 import { startRadioAlerts } from "./radio-alerts.js";
+import { noteLinkState } from "./link-state.js";
 
 type MeshtasticMonitorOptions = {
   accountId?: string;
@@ -245,6 +246,7 @@ export function monitorMeshtasticProvider(
   // node's client slot, or an orphaned watchdog could later end the next,
   // healthy connection.
   let cleanupOnStartupError: (() => void) | null = null;
+  noteLinkState(account.accountId, false);
   return (async () => {
     const handle = await connectMeshtasticDevice({
       accountId: account.accountId,
@@ -1058,6 +1060,7 @@ export function monitorMeshtasticProvider(
     const doCleanup = () => {
       if (settled) return;
       settled = true;
+      noteLinkState(account.accountId, false);
       resolveDisconnected?.();
       for (const unsubscribe of unsubscribers) {
         unsubscribe();
@@ -1067,6 +1070,7 @@ export function monitorMeshtasticProvider(
       void disconnectMeshtasticDevice(account.accountId, handle);
     };
     cleanupOnStartupError = doCleanup;
+    noteLinkState(account.accountId, true);
 
     // Station history, off by default: one line of numbers per hour, local file only.
     unsubscribers.push(

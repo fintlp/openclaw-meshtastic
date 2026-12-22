@@ -30,8 +30,9 @@ openclaw gateway call meshtastic.dashboard.snapshot --params '{"hours":24}'
 
 The answer is JSON: per account the own node, stations heard in 1 h and 24 h,
 the bot's airtime budget, group messages per hour (from the group log, up to
-168 h), the most active senders and the 50 most recently heard stations, plus
-`credit` for the footer line. Parameters: `hours` (1 to 168, default 72) and
+168 h), the most active senders, the 50 most recently heard stations, the link to
+the radio (`link`), the hourly station history (`history`), radio warnings
+(`warnings`), plus `credit` for the footer line. Parameters: `hours` (1 to 168, default 72) and
 `accountId`.
 
 ## Station report
@@ -112,36 +113,7 @@ openclaw gateway call meshtastic.dashboard.snapshot --params '{"historyDays": 60
 
 ## Radio warnings
 
-With `radioAlerts` on, the plugin tells you when the radio gets worse, so you don't have to look at the history yourself. Off by default. It reads numbers the plugin already has and uses no airtime.
-
-```json
-"stationHistoryDays": 90,
-"radioAlerts": {
-  "enabled": true,
-  "watchNodes": [{ "id": "!a1b2c3d4", "label": "Hilltop" }]
-}
-```
-
-| Setting | Default | Warns when |
-|---|---|---|
-| `noiseRiseDb` | `6` | the noise floor is this many dB above its usual level. 0 = off |
-| `noiseLimitDbm` | `-95` | the noise floor is at or above this level, whatever is usual. 0 = off |
-| `receptionDropPercent` | `50` | this share of the usual number of undamaged packets is missing. 0 = off |
-| `quietHours` | `24` | a node in `watchNodes` was not heard for this many hours |
-| `watchNodes` | `[]` | up to 50 nodes, `id` as `!a1b2c3d4`. `label` is your own name for the node |
-| `batteryLowPercent` | `20` | the battery of the own radio or a watched node is at or below this percentage. 0 = off |
-| `reminderDays` | `7` | a warning is still open after this many days. 0 = no reminder |
-
-How it judges:
-
-- Noise and reception use the station history: the last 24 hours (noise) or 72 hours (reception) are compared with the two weeks before. Set `stationHistoryDays` to 14 or more. Whole days are compared, so day and night differences do not matter. A sudden rise of the noise is reported after about 12 to 24 hours, a sudden drop in reception after 1.5 to 3 days.
-- The comparison starts after 3 to 4 days of history for noise and after 11 to 12 days for reception. **It cannot know that a radio was already bad when you switched it on.** That is what `noiseLimitDbm` is for: it works after about 18 hours. A quiet site has around -110 dBm or less.
-- Traffic differs a lot from day to day. The reception warning therefore also needs the last 72 hours to be poorer than any other 72 hours of the two weeks before. If traffic on your mesh swings strongly, expect a false warning now and then. Below about 8 packets a day, reception is not judged at all; the noise check still works there.
-- While a warning is open, the level from before it stays the yardstick. A change of the usual level that lasts 30 days counts as normal from then on.
-- Silence of a node counts only while the gateway is listening. When the gateway or its link to the radio is down, nothing is checked.
-- Last-heard times and battery levels of other nodes are not verified: anyone with the channel key can send them under any node number. Take a warning as a hint.
-
-Each warning, reminder and all-clear is one line in `~/.openclaw/state/meshtastic-radio-alerts.jsonl` (mode 0600). It holds numbers, node ids from your own list and your own labels, never a node name or other text from the mesh. The plugin itself sends nothing. To get the warnings in your chat, let your agent follow `bundled-skills/meshtastic-operate/radio-warnings-recipe.md`: an OpenClaw automation forwards each line without calling a model.
+With `radioAlerts` on, the dashboard and the report also show open and past warnings about the radio: more noise, fewer packets, a quiet node or a low battery. Off by default, set per node, no airtime. See [RADIO-WARNINGS.md](RADIO-WARNINGS.md), which also describes the feed for a status panel of your own.
 
 ## Look and footer
 

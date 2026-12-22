@@ -5,7 +5,10 @@ import { cleanRadioAlertLabel, type BatteryReading, type RadioAlertPolicy, type 
 /** Nodes send their battery level every few hours at most; an older one says nothing about now. */
 const BATTERY_MAX_AGE_S = 24 * 3600;
 
-export type MeshtasticRadioAlertsConfig = RadioAlertsConfig & { batteryLowPercent?: number };
+export type MeshtasticRadioAlertsConfig = Omit<RadioAlertsConfig, "watchNodes"> & {
+  batteryLowPercent?: number;
+  watchNodes?: Array<{ id: string; label?: string; quietHours?: number; batteryLowPercent?: number }>;
+};
 
 export function resolveRadioAlertPolicy(config: MeshtasticRadioAlertsConfig = {}): RadioAlertPolicy {
   const low = config.batteryLowPercent ?? 20;
@@ -16,7 +19,7 @@ export function resolveRadioAlertPolicy(config: MeshtasticRadioAlertsConfig = {}
     quietHours: config.quietHours ?? 24,
     reminderDays: config.reminderDays ?? 7,
     // 101 percent means the node runs on external power.
-    battery: { low, ok: Math.min(100, low + 10), confirm: 1, format: (value) => `${Math.round(value)} %` },
+    battery: { low, okFor: (limit) => Math.min(100, limit + 10), confirm: 1, unit: "%", format: (value) => `${Math.round(value)} %` },
   };
 }
 
@@ -37,7 +40,7 @@ export function collectRadioReadings(
   nowMs: number,
 ): RadioReadings {
   const nodes = new Map<string, RadioReadings["nodes"][number]>();
-  for (const { id, label } of config?.watchNodes ?? []) {
+  for (const { id, label, quietHours, batteryLowPercent } of config?.watchNodes ?? []) {
     const num = Number.parseInt(id.replace(/^!/, ""), 16); // the config schema only lets !xxxxxxxx through
     const record = readLiveNode(accountId, num);
     const shortId = formatMeshtasticNodeId(num);
@@ -46,6 +49,8 @@ export function collectRadioReadings(
       label: cleanRadioAlertLabel(label),
       heardMark: record?.lastHeard || undefined,
       battery: battery(record?.deviceMetrics, nowMs),
+      quietHours,
+      batteryLow: batteryLowPercent,
     });
   }
   return { ownBattery: battery(readLiveNode(accountId)?.deviceMetrics, nowMs), nodes: [...nodes.values()] };

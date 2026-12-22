@@ -157,9 +157,18 @@ const MeshtasticAccountSchemaBase = z
         noiseLimitDbm: z.number().min(-150).max(0).optional(),
         receptionDropPercent: z.number().min(0).max(100).optional(),
         batteryLowPercent: z.number().int().min(0).max(90).optional(),
-        quietHours: z.number().int().min(1).max(720).optional(),
+        quietHours: z.number().int().min(0).max(720).optional(),
         watchNodes: z
-          .array(z.object({ id: z.string().regex(/^![0-9a-fA-F]{8}$/), label: z.string().max(32).optional() }).strict())
+          .array(
+            z
+              .object({
+                id: z.string().regex(/^![0-9a-fA-F]{8}$/),
+                label: z.string().max(32).optional(),
+                quietHours: z.number().int().min(0).max(720).optional(),
+                batteryLowPercent: z.number().int().min(0).max(90).optional(),
+              })
+              .strict(),
+          )
           .max(50)
           .optional(),
         reminderDays: z.number().int().min(0).max(90).optional(),

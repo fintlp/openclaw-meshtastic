@@ -27,6 +27,11 @@ const telemetry = (from: number, batteryLevel: number, at = NOW_S) =>
 const watchNodes = [{ id: "!0000002A", label: "Garage" }, { id: "!0000002b" }];
 
 describe("readings from the node book", () => {
+  it("hands over the limits of a single node", () => {
+    const nodes = [{ id: "!0000002a", quietHours: 0, batteryLowPercent: 35 }];
+    expect(collectRadioReadings(ACCT, { watchNodes: nodes }, NOW_S * 1000).nodes[0]).toMatchObject({ quietHours: 0, batteryLow: 35 });
+  });
+
   it("takes last heard and live battery of watched nodes, and never a name from the mesh", () => {
     recordNodeInfo(ACCT, {
       num: 42,
@@ -67,7 +72,8 @@ describe("radioAlerts settings", () => {
   it("is off by default and accepts sensible values only", () => {
     expect(MeshtasticConfigSchema.parse({ host: "192.0.2.10" }).radioAlerts).toBeUndefined();
     expect(parse({ enabled: true, watchNodes, quietHours: 12, noiseLimitDbm: 0, batteryLowPercent: 0 })).toBe(true);
-    for (const bad of [{ watchNodes: ["!0000002a"] }, { watchNodes: [{ id: "Garage" }] }, { quietHours: 0 }, { noiseLimitDbm: 10 }, { typo: 1 }]) {
+    expect(parse({ enabled: true, quietHours: 0, watchNodes: [{ id: "!0000002a", quietHours: 48, batteryLowPercent: 0 }] })).toBe(true);
+    for (const bad of [{ watchNodes: ["!0000002a"] }, { watchNodes: [{ id: "Garage" }] }, { quietHours: -1 }, { noiseLimitDbm: 10 }, { typo: 1 }]) {
       expect(parse(bad)).toBe(false);
     }
   });

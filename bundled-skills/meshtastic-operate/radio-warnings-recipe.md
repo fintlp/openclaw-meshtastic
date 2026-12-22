@@ -15,9 +15,10 @@ Needs a plugin version with `radioAlerts` (see CHANGELOG) and OpenClaw 2026.10.5
 
 1. **Where:** which chat, and the target in it (`openclaw channels list` shows what is configured).
 2. **Nodes:** Which nodes to watch, if any: their own nodes, or a router or repeater the owner depends on. Offer the ones from the node list, by name and id. A handheld that is switched off every night is a poor choice.
-3. **Labels:** a short name per watched node, in the owner's own words. Never copy the name a node gives itself: it comes from the mesh, and the label is shown in every warning.
+3. **Which warnings per node:** quiet, battery, or both, and other limits if the owner wants them. Suggest both for the owner's own remote nodes, and only "quiet" for someone else's node.
+4. **Labels:** a short name per watched node, in the owner's own words. Never copy the name a node gives itself: it comes from the mesh, and the label is shown in every warning.
 
-Tell the owner what is checked:
+Tell the owner that nodes that are not on the list never cause a warning, and what is checked:
 
 | Warning | When | Setting (default) |
 |---|---|---|
@@ -36,6 +37,12 @@ Noise and reception need the station history (one line of numbers per hour, no n
 openclaw config get channels.meshtastic.stationHistoryDays
 openclaw config set channels.meshtastic.stationHistoryDays 90 --strict-json
 openclaw config set channels.meshtastic.radioAlerts '{"enabled":true,"watchNodes":[{"id":"!a1b2c3d4","label":"Garage"}]}' --strict-json
+```
+
+Limits for a single node go into its entry; without them the general values count, and 0 switches that warning off for that node only:
+
+```json
+{"id":"!a1b2c3d4","label":"Garage","quietHours":48,"batteryLowPercent":0}
 ```
 
 Leave `stationHistoryDays` alone when it is already 14 or more. Setting `radioAlerts` replaces the whole object, so include every key. 0 switches a single check off (`noiseRiseDb`, `noiseLimitDbm`, `receptionDropPercent`, `batteryLowPercent`).
@@ -96,11 +103,11 @@ The message should arrive within a minute. Check with `openclaw automations list
 - **Quiet node:** it can be off, out of range, or its battery is empty. Several nodes at once point to the gateway's own radio.
 - **Battery:** the owner charges it. A low reading on a node without a battery means the check should be off (0).
 
-What is open now: `$HOME/.openclaw/state/meshtastic-radio-alerts-state.json`, field `active`. Read it, never edit it.
+What is open now, what was wrong before and what is watched: `openclaw gateway call meshtastic.dashboard.snapshot`, field `warnings`. The dashboard widget and the station report show it too; pin the widget again if it was pinned before this feature (`{baseDir}/monitor-recipe.md` section 10).
 
 What is not covered: when the gateway or its connection to the radio is down, nothing is checked. `openclaw channels status` shows that.
 
 ## 6. Change or remove
 
-- Values: set `radioAlerts` again (step 2).
+- Values, or adding and removing nodes: read the current value first (`openclaw config get channels.meshtastic.radioAlerts`), change only what the owner asked for, and set the whole object again (step 2).
 - Off: `openclaw config set channels.meshtastic.radioAlerts.enabled false --strict-json`, then `openclaw automations remove <job-id>`.
