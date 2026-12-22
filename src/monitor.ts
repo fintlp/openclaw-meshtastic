@@ -28,7 +28,7 @@ import { cleanMeshText } from "./mesh-text.js";
 import { handleMeshtasticInbound } from "./inbound.js";
 import { ChannelKeyTable, formatPublicChannelWarning } from "./channel-key.js";
 import { mayLogGroupText, resolveOkToMqttPolicy } from "./ok-to-mqtt.js";
-import { resolveMeshtasticEffectiveGroupMatch } from "./policy.js";
+import { resolveMeshtasticEffectiveGroupMatch, resolveMeshtasticRuntimeGroupPolicy } from "./policy.js";
 import { registerWeakDmReleaser } from "./weak-dm-hold.js";
 import { DEFAULT_DURABILITY_CONFIG, type DurabilityStore } from "./durability.js";
 import {
@@ -498,6 +498,7 @@ export function monitorMeshtasticProvider(
     // dedupes on its own.
     const BITFIELD_MAX_ENTRIES = 2000;
     const packetBitfields = new Map<string, number | undefined>();
+    const groupsDisabled = resolveMeshtasticRuntimeGroupPolicy({ cfg, account }) === "disabled";
     const recordBitfield = (from: number, id: number, bitfield: number | undefined) => {
       const key = `${from}:${id}`;
       packetBitfields.delete(key);
@@ -792,6 +793,13 @@ export function monitorMeshtasticProvider(
         return;
       }
       if (dispatchOpts?.replayOf === undefined) {
+        // groupPolicy "disabled" ends here, before the message text can reach
+        // a log, the activity record or a custom onMessage consumer.
+        // handleMeshtasticInbound checks the policy again (replays use it).
+        if (message.isGroup && groupsDisabled) {
+          runtime.log?.(`meshtastic: drop group sender ${message.senderId} (policy=disabled)`);
+          return;
+        }
         // console.log, not logger.info: the plugin child logger's info lines
         // never reach gateway.log (verified live; ctx.log and console.* do —
         // meshcore#38 pattern). Inbound mesh messages are airtime evidence
