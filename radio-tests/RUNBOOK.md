@@ -148,6 +148,10 @@ air.
 
 Ctrl-C stops the run. It finishes the current wait and sends nothing more.
 
+The tests call the OpenClaw that is installed on the host, never the copy in the
+clone's `node_modules`, also when started with `npx`. Set `openclawBin` in the
+config to a full path if `openclaw` is not in your PATH.
+
 Opt-in groups, added with `--with`:
 
 - `cli`: two operator DMs through `openclaw message send` (to the peer, and
