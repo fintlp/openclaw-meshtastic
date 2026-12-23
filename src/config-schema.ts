@@ -202,6 +202,7 @@ const MeshtasticAccountSchemaBase = z
     approvalIdentity: z.enum(["key", "number"]).optional(),
     weakDmHold: z.enum(["hold", "off"]).optional(),
     nodeBookExpiryDays: z.number().int().min(0).max(3650).optional(),
+    stationHistoryDays: z.number().int().min(0).max(365).optional(),
     pkiMismatch: z.enum(["unverified", "drop"]).optional(),
     pkiRepin: MeshtasticNodeIdListSchema.optional(),
     pkiManuallyVerified: MeshtasticManualVerificationListSchema.optional(),
@@ -249,6 +250,7 @@ export const MeshtasticConfigSchema = MeshtasticAccountSchemaBase.extend({
   approvalIdentity: z.enum(["key", "number"]).optional().default("key"),
   pkiMismatch: z.enum(["unverified", "drop"]).optional().default("drop"),
   nodeBookExpiryDays: z.number().int().min(0).max(3650).optional().default(30),
+  stationHistoryDays: z.number().int().min(0).max(365).optional().default(0),
   sessionSendRateLimit: MeshtasticSessionSendRateLimitSchema.optional().default({
     enabled: true,
     maxSends: 10,

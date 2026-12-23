@@ -169,8 +169,8 @@ the recipient's key, `public_key` set to it. The key comes from a key-bound
 tombstone. With no anchor, `public_key` stays empty and the radio uses the key in its own
 node DB. The radio refuses rather than falling back to the channel key:
 
-- no key for the recipient: `Routing_Error.PKI_FAILED` (firmware 2.5 to 2.7) or
-  `PKI_SEND_FAIL_PUBLIC_KEY` (2.8);
+- no key for the recipient: `Routing_Error.PKI_FAILED` (firmware 2.5 to 2.7.18) or
+  `PKI_SEND_FAIL_PUBLIC_KEY` (2.7.19 and newer);
 - its key differs from the bound key: `PKI_FAILED`.
 
 A refused DM fails the send with a clear error (the agent sees it) and one gateway log line
@@ -630,6 +630,7 @@ This plugin supports both via official transports; you are not limited to a sing
 | `approvalIdentity` | string   | `"key"`        | What a DM approval is valid for: `"key"` ties it to one key of the node and holds the DM of an approved node without an accepted key until the owner approves it; `"number"` accepts any key under the approved node number, as before (not recommended) |
 | `weakDmHold`       | string   | `"hold"`       | DMs that did not arrive PKI-encrypted: `"hold"` keeps them from the agent, tells the owner in the main session without the text, and releases one message only on `/meshtastic_approve <code>` from an owner on a non-mesh channel; `"off"` admits them as before |
 | `nodeBookExpiryDays` | number | `30` | Nodes not heard for this many days leave the node book (0 = never, max 3650). The gateway's own node and nodes with an unknown last-heard time are kept; key pins are kept |
+| `stationHistoryDays` | number | `0` | Save one line of numbers per hour and keep it this many days (0 = off, max 365), to see how the mesh changes over time. See [DASHBOARDS.md](DASHBOARDS.md), "Station history" |
 | `reportFooter` | boolean | `true` | Station reports, the dashboard widget and station maps end with one small line, "Generated with openclaw-meshtastic v<version> for OpenClaw by fintlp", linking the GitHub repository. `false` leaves it out. The line holds no data about your mesh |
 | `pkiMismatch`    | string   | `"drop"` | Key-mismatch admission: `"drop"` refuses, `"unverified"` admits marked (legacy; an anchored mismatch is dropped under `known-keys`/`strict` anyway) |
 | `pkiRepin`       | array    | `[]`          | Node ids whose stored key pins are cleared at channel start (rotation remediation; remove after re-pin) |

@@ -113,8 +113,9 @@ const CONFIG = {
 };
 
 type Fn = (p: never) => void;
+type MonitorOptions = Parameters<typeof monitorMeshtasticProvider>[0];
 
-async function start(extra: Record<string, unknown> = {}) {
+async function start(extra: Record<string, unknown> = {}, opts: Partial<MonitorOptions> = {}) {
   const subs: Record<string, Fn[]> = {};
   const events = new Proxy({} as Record<string, unknown>, {
     get: (_t, name: string) => ({
@@ -136,6 +137,7 @@ async function start(extra: Record<string, unknown> = {}) {
     config: { channels: { meshtastic: { host: "192.0.2.10" } } } as CoreConfig,
     runtime: { log: vi.fn(), error: vi.fn() } as never,
     abortSignal: abort.signal,
+    ...opts,
   });
   await vi.waitFor(() => expect(handle.configure).toHaveBeenCalled());
   const base = { from: 2, to: 0xffffffff, channel: 0 };
@@ -262,5 +264,46 @@ describe("digest isolation", () => {
     radio.react(402, "\u{1F44D}");
     await radio.stop();
     expect(readGroupLogEntries()).toEqual([]);
+  });
+
+  // groupPolicy "disabled" (issue openclaw-meshcore#65): nothing of a group
+  // message gets past the monitor, whatever the other group settings say.
+  describe.each(["digest", "session"])('groupPolicy "disabled" in %s mode', (groupMonitorMode) => {
+    it.each<[string, Record<string, unknown>]>([
+      ["no other group settings", { groups: undefined }],
+      ["a matching groups entry", {}],
+      ["wildcard senders", { groupAllowFrom: ["*"], allowFrom: ["*"], dmPolicy: "open" }],
+      ["a wildcard sender list on the channel", { groups: { "channel:0": { allowFrom: ["*"], requireMention: false } } }],
+      ["a wildcard group", { groupAllowFrom: ["*"], groups: { "*": { allowFrom: ["*"], requireMention: false } } }],
+    ])("drops everything with %s", async (_name, extra) => {
+      const host = hostRuntime();
+      spies.runtime.mockReturnValue(host);
+      const log = vi.fn();
+      const onMessage = vi.fn();
+      const statusSink = vi.fn();
+      const radio = await start(
+        { groupPolicy: "disabled", groupMonitorMode, groupLog: { reactions: true }, logInboundMessageContent: true, ...extra },
+        { onMessage, statusSink, runtime: { log, error: vi.fn() } as never },
+      );
+      radio.text(500, "sos SECRET");
+      radio.text(501, "/status SECRET");
+      radio.react(502, "\u{1F44D}");
+      await radio.stop();
+
+      expectNothingLeft();
+      expect(onMessage).not.toHaveBeenCalled();
+      expect(readGroupLogEntries()).toEqual([]);
+      expect(existsSync(feed)).toBe(false);
+      expect(host.channel.activity.record).not.toHaveBeenCalled();
+      expect(statusSink.mock.calls.some(([patch]) => "lastInboundAt" in patch)).toBe(false);
+      // One line per message, without its text.
+      expect(log.mock.calls.filter(([line]) => String(line).includes("drop group"))).toEqual(
+        Array.from({ length: 3 }, () => ["meshtastic: drop group sender !00000002 (policy=disabled)"]),
+      );
+      // The text reached no log line either, although logging it is switched on.
+      const written = JSON.stringify([log.mock.calls, vi.mocked(console.log).mock.calls]);
+      expect(written).not.toContain("SECRET");
+      expect(written).not.toContain("inbound group");
+    });
   });
 });

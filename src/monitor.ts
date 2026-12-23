@@ -28,7 +28,7 @@ import { cleanMeshText } from "./mesh-text.js";
 import { handleMeshtasticInbound } from "./inbound.js";
 import { ChannelKeyTable, formatPublicChannelWarning } from "./channel-key.js";
 import { mayLogGroupText, resolveOkToMqttPolicy } from "./ok-to-mqtt.js";
-import { resolveMeshtasticEffectiveGroupMatch } from "./policy.js";
+import { resolveMeshtasticEffectiveGroupMatch, resolveMeshtasticRuntimeGroupPolicy } from "./policy.js";
 import { resetApprovalKey, syncApprovalKeysAtStart } from "./approval-keys.js";
 import { registerWeakDmReleaser } from "./weak-dm-hold.js";
 import { DEFAULT_DURABILITY_CONFIG, type DurabilityStore } from "./durability.js";
@@ -81,6 +81,8 @@ import {
 } from "./channel-info.js";
 import { readXeddsaSigned } from "./unknown-fields.js";
 import type { CoreConfig, MeshtasticInboundMessage, MeshtasticSenderIdentity } from "./types.js";
+import { collectStationHistory } from "./station-history-source.js";
+import { resolveStationHistoryDays, startStationHistory } from "./station-history.js";
 
 type MeshtasticMonitorOptions = {
   accountId?: string;
@@ -154,6 +156,15 @@ type SensorPacket = {
   data?: Uint8Array;
 };
 
+/** Below this (2020-09-13) the radio had no clock; firmware 2.8 then omits rx_time. */
+const MIN_PLAUSIBLE_RX_TIME_MS = 1_600_000_000_000;
+
+/** Receive time from the radio, or now when the radio did not know the time. */
+function receivedAtMs(rxTime: Date | undefined): number {
+  const at = rxTime?.getTime?.();
+  return at !== undefined && at >= MIN_PLAUSIBLE_RX_TIME_MS ? at : Date.now();
+}
+
 export function buildInboundMessage(params: {
   packet: MeshtasticPacket;
   myNodeNum: number | null;
@@ -190,7 +201,7 @@ export function buildInboundMessage(params: {
     senderId,
     ...(params.senderIdentity ? { senderIdentity: params.senderIdentity } : {}),
     text,
-    timestamp: params.packet.rxTime?.getTime?.() ?? Date.now(),
+    timestamp: receivedAtMs(params.packet.rxTime),
     isGroup,
     meshChannel,
     replyToId: String(params.packet.id),
@@ -517,6 +528,7 @@ export function monitorMeshtasticProvider(
     // dedupes on its own.
     const BITFIELD_MAX_ENTRIES = 2000;
     const packetBitfields = new Map<string, number | undefined>();
+    const groupsDisabled = resolveMeshtasticRuntimeGroupPolicy({ cfg, account }) === "disabled";
     const recordBitfield = (from: number, id: number, bitfield: number | undefined) => {
       const key = `${from}:${id}`;
       packetBitfields.delete(key);
@@ -811,6 +823,13 @@ export function monitorMeshtasticProvider(
         return;
       }
       if (dispatchOpts?.replayOf === undefined) {
+        // groupPolicy "disabled" ends here, before the message text can reach
+        // a log, the activity record or a custom onMessage consumer.
+        // handleMeshtasticInbound checks the policy again (replays use it).
+        if (message.isGroup && groupsDisabled) {
+          runtime.log?.(`meshtastic: drop group sender ${message.senderId} (policy=disabled)`);
+          return;
+        }
         // console.log, not logger.info: the plugin child logger's info lines
         // never reach gateway.log (verified live; ctx.log and console.* do —
         // meshcore#38 pattern). Inbound mesh messages are airtime evidence
@@ -958,8 +977,11 @@ export function monitorMeshtasticProvider(
               // Dropped encrypted+pki packets do NOT feed the keybook.
               const pkiEncrypted = meshPacket.pkiEncrypted === true;
               const publicKey = meshtasticKeyBytesToBase64(meshPacket.publicKey) ?? undefined;
+              // The radio's copy of a DM the gateway sent carries the
+              // RECIPIENT's key (firmware 2.8 hands it over decoded). It says
+              // nothing about our own key.
               const observation =
-                pkiEncrypted && publicKey
+                pkiEncrypted && publicKey && meshPacket.from !== handle.myNodeNum
                   ? (observeNodeKey(account.accountId, meshPacket.from, publicKey, "pki-packet") ??
                     undefined)
                   : undefined;
@@ -1083,6 +1105,16 @@ export function monitorMeshtasticProvider(
       void disconnectMeshtasticDevice(account.accountId, handle);
     };
     cleanupOnStartupError = doCleanup;
+
+    // Station history, off by default: one line of numbers per hour, local file only.
+    unsubscribers.push(
+      startStationHistory({
+        accountId: account.accountId,
+        retentionDays: resolveStationHistoryDays(account.config.stationHistoryDays),
+        collect: (nowMs) => collectStationHistory({ accountId: account.accountId }, nowMs),
+        log: (line) => console.log(line),
+      }),
+    );
 
     unsubscribers.push(
       handle.device.events.onDeviceStatus.subscribe((status: unknown) => {

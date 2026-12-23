@@ -10,6 +10,7 @@
  *
  * Fields read here (checked against meshtastic/protobufs v2.8.3):
  * - MeshPacket.xeddsa_signed, field 22, bool (mesh.proto)
+ * - MeshPacket.transport_mechanism, field 21, enum (mesh.proto)
  * - ChannelSettings.use_aead, field 8, bool (channel.proto)
  *
  * Every reader is fail safe: anything malformed, missing or of the wrong wire
@@ -23,6 +24,7 @@
  */
 
 export const MESH_PACKET_XEDDSA_SIGNED_FIELD = 22;
+export const MESH_PACKET_TRANSPORT_MECHANISM_FIELD = 21;
 export const CHANNEL_SETTINGS_USE_AEAD_FIELD = 8;
 
 const WIRE_TYPE_VARINT = 0;
@@ -111,6 +113,34 @@ function readFlag(message: unknown, property: string, fieldNo: number): boolean 
  */
 export function readXeddsaSigned(meshPacket: unknown): boolean {
   return readFlag(meshPacket, "xeddsaSigned", MESH_PACKET_XEDDSA_SIGNED_FIELD);
+}
+
+/** MeshPacket.TransportMechanism.TRANSPORT_LORA */
+const TRANSPORT_LORA = 1;
+
+/**
+ * MeshPacket.transport_mechanism is TRANSPORT_LORA: the radio marks the packet
+ * as heard over its own LoRa receiver. False when absent or unreadable.
+ */
+export function readIsLoraPacket(meshPacket: unknown): boolean {
+  try {
+    if (!meshPacket || typeof meshPacket !== "object") {
+      return false;
+    }
+    const { transportMechanism, $unknown } = meshPacket as { transportMechanism?: unknown; $unknown?: unknown };
+    if (typeof transportMechanism === "number") {
+      return transportMechanism === TRANSPORT_LORA;
+    }
+    if (!Array.isArray($unknown)) {
+      return false;
+    }
+    const last = ($unknown as UnknownField[])
+      .filter((f) => f?.no === MESH_PACKET_TRANSPORT_MECHANISM_FIELD && f.wireType === WIRE_TYPE_VARINT)
+      .at(-1)?.data;
+    return last instanceof Uint8Array && last.length === 1 && last[0] === TRANSPORT_LORA;
+  } catch {
+    return false;
+  }
 }
 
 /**
