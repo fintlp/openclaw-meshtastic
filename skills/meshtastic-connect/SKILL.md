@@ -23,6 +23,7 @@ What people ask for once it runs:
 - "Tell me when someone writes 'help' or 'emergency' on the channel"
 - "Which stations did we hear today, and who is closest?"
 - "Which nodes are low on battery?" or "How busy is the channel?"
+- "Do we hear more stations than last month?" or "Since when is the noise worse?"
 - "Show me a map of the mesh" or "Send me a station report with charts"
 - "Can I reach my agent by radio when the internet is down?"
 
@@ -44,6 +45,7 @@ If the plugin is already installed, these questions belong to the bundled `mesht
 - **Keyword alerts:** a note to the owner's chat as soon as someone writes "help", "emergency" or any word they pick (at most 6 alerts per hour).
 - **Station stats from the radio:** who was heard in the last hour or today, hops and signal, which nodes are routers or came via MQTT, other nodes' battery, voltage and channel use, and the own radio's packet counters and noise floor.
 - **Dashboard and reports:** a live dashboard in the Control UI and the OpenClaw apps, refreshed every minute, or a station report with charts (stations heard, channel traffic per hour, channel use, the bot's airtime budget) sent as an image to any chat or email.
+- **Trends over days and weeks** (plugin 2026.12.14 and newer): an optional station history shows how the mesh changes: stations heard per day, noise floor, channel load, received and damaged packets. It is off by default and saves numbers only.
 - **Station map:** an offline map with the gateway in the centre, distance rings, bearings and colour by last heard. No map tiles, no network, for the owner only.
 
 **A good neighbour on air**
@@ -51,7 +53,7 @@ If the plugin is already installed, these questions belong to the bundled `mesht
 - New contacts need approval, the bot never transmits on channels unless the owner turns that on, and it stays under 9% airtime per rolling hour (EU868 allows 10%). Circuit breakers stop a runaway session before it can flood the mesh.
 - Stats, dashboard, report and map only read what the radio already reports: zero airtime.
 
-Summaries and keyword alerts need channel logging, which is off by default because it stores other people's channel messages for up to 72 hours. The operate skill asks before turning it on. Stats, dashboard, report and map work right away, with no setting change.
+Summaries and keyword alerts need channel logging, which is off by default because it stores other people's channel messages for up to 72 hours. The operate skill asks before turning it on. Trends need the station history, one setting (`stationHistoryDays`) that starts with an empty record. Stats, dashboard, report and map work right away, with no setting change.
 
 ## Prerequisites (check BEFORE installing)
 
@@ -64,6 +66,7 @@ Summaries and keyword alerts need channel logging, which is off by default becau
 - **Minimum OpenClaw: 2026.10.5.** The plugin declares it in `peerDependencies`, `compat.pluginApi` and `install.minHostVersion`.
 - **Use plugin 2026.12.3 or newer before running `openclaw channels status --probe` on a live gateway with TCP.** In older versions the probe opens a second TCP client, and the node firmware closes the running channel's connection when a new client connects, so the channel can restart after a probe.
 - **OpenClaw 2026.12.x needs plugin 2026.12.1 or newer.** Older plugin versions make `openclaw doctor --fix` fail with an ENOENT on `@serialport/parser-delimiter`. Updating the plugin fixes it, no hand edit needed.
+- **Use plugin 2026.12.14 or newer for `openclaw message send`.** With plugin 2026.12.9 to 2026.12.13 the command can fail with "must be registered by the declaring plugin" or open a second connection to the node. It needs a running gateway. The agent's own replies are not affected.
 - **OpenClaw 2026.10.5 or newer needs plugin 2026.10.24 or newer.** Older plugins fail to register at gateway boot with: The requested module 'openclaw/plugin-sdk/extension-shared' does not provide an export named 'runStoppablePassiveMonitor'.
 - Transports: TCP (4403) is verified daily in production. HTTP (the node's web server, port 80, or 443 with TLS) and USB serial are implemented and test-covered but not yet run on production hardware.
 - Current matrix: [docs/COMPATIBILITY.md](https://github.com/fintlp/openclaw-meshtastic/blob/main/docs/COMPATIBILITY.md) in fintlp/openclaw-meshtastic.
@@ -157,7 +160,8 @@ When the user wants to change a setting after setup: explain what it does, its d
 For users who log channel traffic (group log in digest mode), the plugin adds two owner features. Nothing here transmits on the mesh.
 
 - **Channel monitor:** periodic summaries of the channel log and instant keyword alerts (`groupAlerts`, off by default, at most 6 alerts per hour) delivered to the owner's own chat by OpenClaw automations, plus a reminder to clear the log. The owner deletes what they have read with `/meshtastic_log_clear` (status), `/meshtastic_log_clear until <time>` or `/meshtastic_log_clear all`, from a non-mesh chat. Setup is a step-by-step recipe in the bundled operate skill: run `/meshtastic-operate` (on Telegram `/meshtastic_operate`) and ask for the channel monitor. Turning on channel logging stores strangers' messages for up to 72 hours: the recipe asks before that and before email delivery.
-- **Station stats:** station statistics read from the radio: other nodes' last reported battery, voltage, channel use and uptime, and the own radio's packet counters and noise floor, in `~/.openclaw/state/meshtastic-nodes.json`. Read-only. Ask the agent ("which nodes have low battery?", "how busy is the channel?"); the operate skill explains what is current state and what would need a recorded history.
+- **Station stats:** station statistics read from the radio: other nodes' last reported battery, voltage, channel use and uptime, and the own radio's packet counters and noise floor, in `~/.openclaw/state/meshtastic-nodes.json`. Read-only. Ask the agent ("which nodes have low battery?", "how busy is the channel?"); the operate skill explains what is current state and what needs a recorded history.
+- **Station history (plugin 2026.12.14 and newer):** off by default. With an explicit "yes" from the user, `openclaw config set channels.meshtastic.stationHistoryDays 90 --strict-json` saves one line of numbers per hour and keeps it for that many days (up to 365). No names, ids, positions or message text, and nothing on air. The record starts empty, so a trend needs some days. Ask the agent ("how many stations did we hear per day?"). Before going back to an older plugin version, run `openclaw config unset channels.meshtastic.stationHistoryDays`: older versions refuse the setting. Guide: [docs/DASHBOARDS.md](https://github.com/fintlp/openclaw-meshtastic/blob/main/docs/DASHBOARDS.md), "Station history".
 
 ## Maintenance & support
 
