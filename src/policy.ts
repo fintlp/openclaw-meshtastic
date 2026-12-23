@@ -2,8 +2,27 @@ import { resolveToolsBySender } from "openclaw/plugin-sdk/channel-policy";
 import type { GroupToolPolicyConfig } from "openclaw/plugin-sdk/config-contracts";
 import { normalizeAccountId } from "openclaw/plugin-sdk/account-id";
 import { resolveMergedAccountConfig } from "openclaw/plugin-sdk/account-resolution";
+import {
+  resolveAllowlistProviderRuntimeGroupPolicy,
+  resolveDefaultGroupPolicy,
+} from "openclaw/plugin-sdk/runtime-group-policy";
 import type { ResolvedMeshtasticAccount } from "./accounts.js";
 import type { CoreConfig, MeshtasticAccountConfig, MeshtasticGroupConfig } from "./types.js";
+
+/**
+ * The group policy that admission applies: the account's own value, else the
+ * host's rules for a missing one.
+ */
+export function resolveMeshtasticRuntimeGroupPolicy(params: {
+  cfg: CoreConfig;
+  account: ResolvedMeshtasticAccount;
+}): "open" | "allowlist" | "disabled" {
+  return resolveAllowlistProviderRuntimeGroupPolicy({
+    providerConfigPresent: params.cfg.channels?.meshtastic !== undefined,
+    groupPolicy: params.account.config.groupPolicy,
+    defaultGroupPolicy: resolveDefaultGroupPolicy(params.cfg),
+  }).groupPolicy;
+}
 
 export type MeshtasticGroupMatch = {
   allowed: boolean;

@@ -6,6 +6,17 @@ This fork (`fintlp/openclaw-meshtastic`) is the maintained line; upstream
 (`skrashevich/openclaw-meshtastic`) has been dormant since May 2026. Fixes
 are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
+## Unreleased
+
+Security
+
+- groupPolicy "disabled" now drops a channel message as soon as it arrives. The policy already kept such a message away from the agent, the group log and the keyword alerts. But its text was still written to the log when logInboundMessageContent was on, it counted as inbound activity in the channel status, and in session mode code that calls the monitor with its own onMessage handler still received it (the plugin itself does not do that). Now the only trace is one log line per message, without the text. Direct messages and the other group policies do not change. Security-relevant: it changes what is received. Same change in openclaw-meshcore.
+
+Fixed
+
+- HTTP transport: the channel starts again. The plugin stops the first read of the Meshtastic library on purpose and then took the "disconnected" report of that read for a lost link, so with transport http the channel ended right after every connect. TCP and serial were not affected.
+- HTTP transport: messages are no longer lost or mixed when several wait in the node. The plugin asked for all of them in one reply, which the node sends without separators, so only the last one arrived and it could carry fields of another packet, such as the channel number. The node's configuration was lost the same way. The plugin now reads one message per request until none is left. The 1 MiB limit per reply stays. Tested against a simulated node, not yet on real hardware.
+
 ## 2026.12.14 - 2026-12-23
 
 Feature and bug fix release, in step with openclaw-meshcore 2026.12.14. New is an optional station history, which shows how the mesh changes over days and weeks. The command openclaw message send works again on all supported OpenClaw versions. The minimum OpenClaw version stays 2026.10.5.

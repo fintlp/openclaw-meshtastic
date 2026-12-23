@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  installHttpTransportBackpressure,
+  installHttpTransportReader,
   MAX_FROMRADIO_RESPONSE_BYTES,
   readFromRadioBody,
 } from "./device-client.js";
@@ -87,7 +87,7 @@ describe("readFromRadioBody", () => {
   });
 });
 
-describe("installHttpTransportBackpressure", () => {
+describe("installHttpTransportReader", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -98,7 +98,7 @@ describe("installHttpTransportBackpressure", () => {
     const firstRead = new AbortController();
     const transport = {
       url: "http://192.0.2.10:4433",
-      receiveBatchRequests: false,
+      closingByUser: false,
       inflightReadController: firstRead as AbortController | undefined,
       fromDeviceController: { enqueue: (o: { type: string; data: Uint8Array }) => enqueued.push(o) },
       emitStatus: (s: unknown) => statuses.push(s),
@@ -107,21 +107,38 @@ describe("installHttpTransportBackpressure", () => {
     return { transport, enqueued, statuses, firstRead };
   }
 
-  it("aborts the library's first unlimited read and asks for batch replies", () => {
+  it("aborts the library's first unlimited read", () => {
     const { transport, firstRead } = fakeTransport();
-    installHttpTransportBackpressure(transport as never);
+    installHttpTransportReader(transport as never);
     expect(firstRead.signal.aborted).toBe(true);
-    expect(transport.receiveBatchRequests).toBe(true);
   });
 
-  it("enqueues a normal reply as one packet", async () => {
+  it("asks for one message per request until the node has none left", async () => {
     const { transport, enqueued } = fakeTransport();
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(new Uint8Array([7, 8, 9]))));
-    installHttpTransportBackpressure(transport as never);
+    const replies = [[7, 8, 9], [10], []];
+    const fetchMock = vi.fn(async (_url: string) => new Response(new Uint8Array(replies.shift()!)));
+    vi.stubGlobal("fetch", fetchMock);
+    installHttpTransportReader(transport as never);
     await transport.readFromRadio();
-    expect(enqueued).toHaveLength(1);
-    expect(Array.from(enqueued[0]!.data)).toEqual([7, 8, 9]);
+    expect(enqueued.map((o) => Array.from(o.data))).toEqual([[7, 8, 9], [10]]);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    for (const [url] of fetchMock.mock.calls) {
+      expect(url).toBe("http://192.0.2.10:4433/api/v1/fromradio?all=false");
+    }
     expect(transport.inflightReadController).toBeUndefined();
+  });
+
+  it("stops between two requests when the transport is closed", async () => {
+    const { transport, enqueued } = fakeTransport();
+    const fetchMock = vi.fn(async () => {
+      transport.closingByUser = true;
+      return new Response(new Uint8Array([1]));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    installHttpTransportReader(transport as never);
+    await transport.readFromRadio();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(enqueued).toHaveLength(1);
   });
 
   it("refuses an oversized reply: throws, enqueues nothing, clears the in-flight read", async () => {
@@ -131,7 +148,7 @@ describe("installHttpTransportBackpressure", () => {
       "fetch",
       vi.fn(async () => new Response(endlessStream(64 * 1024, counter))),
     );
-    installHttpTransportBackpressure(transport as never);
+    installHttpTransportReader(transport as never);
     await expect(transport.readFromRadio()).rejects.toThrow(/too large/);
     expect(enqueued).toHaveLength(0);
     expect(counter.cancelled).toBe(true);
