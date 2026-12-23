@@ -192,6 +192,8 @@ export type MeshtasticAccountConfig = {
   weakDmHold?: "hold" | "off";
   /** Nodes not heard for this many days leave the node book (default 30, 0 = never). Key pins are kept. */
   nodeBookExpiryDays?: number;
+  /** Save one line of numbers per hour (stations heard, own radio) and keep it this many days (default 0 = off, max 365). */
+  stationHistoryDays?: number;
   /**
    * Pairing challenge gate (issue #33, B1). "verified" (default): pairing
    * challenges are issued only to pki-verified DMs — forged channel-PSK
