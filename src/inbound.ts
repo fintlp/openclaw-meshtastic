@@ -56,8 +56,18 @@ import {
   consumePairingReplyBudget,
   evaluateIdentityGate,
   logIdentityGateDrop,
+  manualEntryFor,
+  ownerMeshNodeNums,
 } from "./identity-gate.js";
 import {
+  acceptApprovalKey,
+  checkApprovalKey,
+  hasApprovalKey,
+  keySha256OfBase64,
+  notePairingKey,
+} from "./approval-keys.js";
+import {
+  formatUnconfirmedKeyAlert,
   formatWeakDmAlert,
   holdWeakDm,
   isWeakDmGrade,
@@ -70,7 +80,7 @@ import { sendMessageMeshtastic } from "./send.js";
 import { resolveChunkLimitBytes } from "./chunk-limit.js";
 import { resolveMeshtasticDisableBlockStreaming } from "./block-streaming.js";
 import { formatReactionNote, isOwnSentPacket } from "./tapback.js";
-import { revalidateSignedIdentity } from "./node-book.js";
+import { getNodeKeyPin, revalidateSignedIdentity } from "./node-book.js";
 import type { CoreConfig, MeshtasticInboundMessage } from "./types.js";
 
 const CHANNEL_ID = "meshtastic" as const;
@@ -139,39 +149,108 @@ async function holdAndNotify(params: {
   runtime: RuntimeEnv;
   grade: string;
   core: { system?: unknown };
+  /** Set when the DM is held for its key, not for weak encryption. */
+  keySha256?: string;
 }): Promise<void> {
-  const { message, account, runtime } = params;
+  const { message, account, runtime, keySha256 } = params;
+  const what = keySha256 ? "DM with an unconfirmed key" : "weak-encryption DM";
   try {
     const result = holdWeakDm({
       accountId: account.accountId,
       message,
       grade: params.grade,
+      ...(keySha256 ? { unconfirmedKeySha256: keySha256 } : {}),
       ttlMs: resolveWeakDmHoldTtlMs(account.config.groupLog?.retentionHours),
     });
     if (result.status === "duplicate") {
       runtime.log?.(
-        `meshtastic: weak-encryption DM from ${message.senderId} already held (packet ${message.messageId})`,
+        `meshtastic: ${what} from ${message.senderId} already held (packet ${message.messageId})`,
       );
       return;
     }
     if (result.status !== "held") {
       runtime.log?.(
-        `meshtastic: drop weak-encryption DM from ${message.senderId} (hold ${result.status}, grade=${params.grade})`,
+        `meshtastic: drop ${what} from ${message.senderId} (hold ${result.status}, grade=${params.grade})`,
       );
       return;
     }
     const outcome = await notifyOwnerInMainSession({
       system: params.core.system,
-      text: formatWeakDmAlert(result.entry, result.pendingForSender),
+      text: keySha256
+        ? formatUnconfirmedKeyAlert(result.entry, pinnedKeyMatching(account.accountId, message.senderNodeNum, keySha256))
+        : formatWeakDmAlert(result.entry, result.pendingForSender),
       contextKey: `meshtastic:weak-dm:${account.accountId}:${message.senderNodeNum}`,
       log: (line) => runtime.log?.(line),
     });
     runtime.log?.(
-      `meshtastic: held weak-encryption DM from ${message.senderId} (grade=${params.grade} code=${result.entry.code} owner notice=${outcome})`,
+      `meshtastic: held ${what} from ${message.senderId} (grade=${params.grade} code=${result.entry.code} owner notice=${outcome})`,
     );
   } catch (err) {
-    runtime.error?.(`meshtastic: weak-encryption DM hold failed, message dropped: ${String(err)}`);
+    runtime.error?.(`meshtastic: ${what} hold failed, message dropped: ${String(err)}`);
   }
+}
+
+/** The full key of the sender, when the keybook holds the one this packet was verified with. */
+function pinnedKeyMatching(accountId: string, num: number, keySha256: string): string | undefined {
+  const publicKey = getNodeKeyPin(accountId, num)?.publicKey;
+  return publicKey && keySha256OfBase64(publicKey) === keySha256 ? publicKey : undefined;
+}
+
+/**
+ * Approval key check (#35), after access admitted a DM. Only a sender that is
+ * admitted by its number is checked: a "*" entry approves nobody in
+ * particular, so an unlisted sender under it has no approval to take over.
+ */
+function resolveApprovalKeyVerdict(params: {
+  message: MeshtasticInboundMessage;
+  account: ResolvedMeshtasticAccount;
+  config: CoreConfig;
+  storeAllowFrom: string[];
+  grade: string;
+  ownerAcceptedKey: boolean;
+  log: (line: string) => void;
+}): { verdict: "ok" | "mismatch" | "unverified" } | { verdict: "unconfirmed"; keySha256: string } {
+  const { message, account, log } = params;
+  const num = message.senderNodeNum;
+  if ((account.config.approvalIdentity ?? "key") !== "key") {
+    return { verdict: "ok" };
+  }
+  const candidates = buildMeshtasticAllowlistCandidates(num);
+  const lists = (entries: Array<string | number> | undefined, ids: string[]) =>
+    (entries ?? []).some((entry) => ids.includes(normalizeMeshtasticAllowEntry(entry)));
+  const paired = lists(params.storeAllowFrom, candidates);
+  const approvedByNumber =
+    paired ||
+    lists(account.config.allowFrom, candidates) ||
+    ownerMeshNodeNums(params.config).has(num) ||
+    !lists(account.config.allowFrom, ["*"]);
+  // A key-bound pkiManuallyVerified entry already passed the identity gate.
+  if (!approvedByNumber || manualEntryFor(account.config.pkiManuallyVerified, num)?.key) {
+    return { verdict: "ok" };
+  }
+  if (params.grade !== "pki-verified") {
+    // Not proven at all. The weak-DM hold and commandIdentity decide, unless
+    // this approval already has a key. dmIdentity "off" keeps its meaning.
+    return {
+      verdict:
+        (account.config.dmIdentity ?? "known-keys") !== "off" && hasApprovalKey(account.accountId, num)
+          ? "unverified"
+          : "ok",
+    };
+  }
+  const pin = getNodeKeyPin(account.accountId, num);
+  const keySha256 = message.senderIdentity?.keySha256 ?? (pin ? keySha256OfBase64(pin.publicKey) : undefined);
+  if (!keySha256) {
+    return { verdict: "unverified" };
+  }
+  const verdict = checkApprovalKey({ accountId: account.accountId, num, keySha256, paired, log });
+  if (verdict !== "unconfirmed") {
+    return { verdict };
+  }
+  if (params.ownerAcceptedKey) {
+    return { verdict: acceptApprovalKey(account.accountId, num, keySha256, log) ? "ok" : "mismatch" };
+  }
+  return { verdict, keySha256 };
 }
 
 async function deliverMeshtasticReply(params: {
@@ -270,6 +349,8 @@ export async function handleMeshtasticInbound(params: {
    * gate (identity, access, budgets) runs again with the current config.
    */
   weakDmApproved?: boolean;
+  /** Set only when the owner accepted the key of this held DM (#35). */
+  ownerAcceptedKey?: boolean;
 }): Promise<void> {
   const { account, config, runtime } = params;
   // Hidden characters (Unicode tag characters, bidi controls, zero-width
@@ -387,12 +468,16 @@ export async function handleMeshtasticInbound(params: {
       ? "allowlist"
       : groupPolicy;
 
+  let storeAllowFrom: string[] = [];
   const access = await createChannelIngressResolver({
     channelId: CHANNEL_ID,
     accountId: account.accountId,
     identity: meshtasticIngressIdentity,
     cfg: config as OpenClawConfig,
-    readStoreAllowFrom: async () => await pairing.readAllowFromStore(),
+    readStoreAllowFrom: async () => {
+      storeAllowFrom = await pairing.readAllowFromStore();
+      return storeAllowFrom;
+    },
   }).message({
     subject: createMeshtasticIngressSubject(message),
     conversation: {
@@ -446,6 +531,43 @@ export async function handleMeshtasticInbound(params: {
       `meshtastic: replay event ${params.replayOf} no longer admitted (${access.ingress.admission}) — claim released`,
     );
     return;
+  }
+
+  // Approval key check (#35): before anything reaches a session, reactions
+  // included. An approval without a key is held for the owner, never dropped
+  // silently and never given to the agent.
+  if (!message.isGroup && access.ingress.admission === "dispatch") {
+    const approval = resolveApprovalKeyVerdict({
+      message,
+      account,
+      config,
+      storeAllowFrom,
+      grade: gate.grade,
+      ownerAcceptedKey: params.ownerAcceptedKey === true,
+      log: (line) => runtime.log?.(line),
+    });
+    if (approval.verdict === "unconfirmed" && !message.reaction) {
+      await holdAndNotify({ message, account, runtime, grade: gate.grade, core, keySha256: approval.keySha256 });
+      if (params.replayOf !== undefined) {
+        params.durability?.markDispatched(account.accountId, params.replayOf);
+      }
+      return;
+    }
+    if (approval.verdict !== "ok") {
+      const reason = `approval-key-${approval.verdict}`;
+      logIdentityGateDrop({
+        accountId: account.accountId,
+        senderNodeNum: message.senderNodeNum,
+        senderId: message.senderId,
+        isGroup: false,
+        decision: { ...gate, action: "drop", reason },
+        log: (line) => runtime.log?.(line),
+      });
+      if (params.replayOf !== undefined) {
+        params.durability?.deadLetter(account.accountId, params.replayOf, `identity-gate:${reason}`);
+      }
+      return;
+    }
   }
 
   // Tapback (#95): a reaction becomes a system event on the routed session,
@@ -557,7 +679,18 @@ export async function handleMeshtasticInbound(params: {
     await pairing.issueChallenge({
       senderId: message.senderId,
       senderIdLine: `Your Meshtastic node id: ${message.senderId}`,
-      meta: { name: message.senderId },
+      meta: {
+        name: message.senderId,
+        ...(message.senderIdentity?.keyFp ? { keyFp: message.senderIdentity.keyFp } : {}),
+      },
+      // The approval that follows is for the key that asked for the code.
+      onCreated: () =>
+        notePairingKey(
+          account.accountId,
+          message.senderNodeNum,
+          gate.grade === "pki-verified" ? message.senderIdentity?.keySha256 : undefined,
+          (line) => runtime.log?.(line),
+        ),
       sendPairingReply: async (text) => {
         // Pairing replies carry their own budget (B1): even with
         // pairingIdentity "any" a spray can never consume the agent's.

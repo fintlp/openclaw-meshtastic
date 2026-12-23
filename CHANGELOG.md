@@ -8,9 +8,14 @@ are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
 ## Unreleased
 
+Upgrade notes
+
+- Approved nodes whose key the gateway already knows keep working without any step. For an approved node whose key is not known yet, the next DM is held once: the owner compares the key shown in the notice and accepts it with /meshtastic_approve CODE from a non-mesh channel. The gateway log names these nodes at start ("approved node(s) without a confirmed key"). To approve such a node in advance, add its key to pkiManuallyVerified.
+
 Security
 
 - groupPolicy "disabled" now drops a channel message as soon as it arrives. The policy already kept such a message away from the agent, the group log and the keyword alerts. But its text was still written to the log when logInboundMessageContent was on, it counted as inbound activity in the channel status, and in session mode code that calls the monitor with its own onMessage handler still received it (the plugin itself does not do that). Now the only trace is one log line per message, without the text. Direct messages and the other group policies do not change. Security-relevant: it changes what is received. Same change in openclaw-meshcore.
+- A DM approval is now tied to the key of the node, not only to its number (#35). This covers allowFrom, pairing and mesh entries in commands.ownerAllowFrom. Pairing approves the key that asked for the code. An approved node without a known key has its DM held until the owner accepts the key, and after pkiRepin the owner accepts the new key. The new setting approvalIdentity is "key" by default; "number" restores the earlier behaviour and logs a warning. The accepted keys are stored as digests in meshtastic-approval-keys.json in the OpenClaw state folder.
 
 Fixed
 
