@@ -229,6 +229,13 @@ export type MeshtasticAccountConfig = {
    */
   pairingIdentity?: "verified" | "any";
   /**
+   * What a DM approval is valid for (issue #35). "key" (default): the node
+   * number with one key; a DM under a key the owner has not accepted is held.
+   * "number": the node number alone, as before; logged at start, not
+   * recommended.
+   */
+  approvalIdentity?: "key" | "number";
+  /**
    * Command authority over the mesh (issue #33). "verified" (default):
    * commands run only from a pki-verified DM with key continuity; everything
    * else reaches the agent as plain text (CommandInterpretationSuppressed).

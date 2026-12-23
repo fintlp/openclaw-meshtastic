@@ -1,6 +1,7 @@
 import { buildChannelInboundEventContext } from "openclaw/plugin-sdk/channel-inbound";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResolvedMeshtasticAccount } from "./accounts.js";
+import { acceptApprovalKey } from "./approval-keys.js";
 import { handleMeshtasticInbound } from "./inbound.js";
 import type { RuntimeEnv } from "./runtime-api.js";
 import { clearMeshtasticRuntime, setMeshtasticRuntime } from "./runtime.js";
@@ -231,10 +232,11 @@ describe("inbound PKI sender identity (issue #7)", () => {
   });
 
   it("a pki-verified message carries grade and fingerprint in structured context", async () => {
+    acceptApprovalKey("default", 2, "ab".repeat(32));
     const capture: { ctxPayload?: Record<string, unknown> } = {};
     const inboundRun = installDispatchRuntime(capture);
     await handleMeshtasticInbound({
-      message: createMessage({ grade: "pki-verified", keyFp: "001122334455" }),
+      message: createMessage({ grade: "pki-verified", keyFp: "001122334455", keySha256: "ab".repeat(32) }),
       account: createAccount(),
       config: { channels: { meshtastic: { host: "192.0.2.10" } } } as CoreConfig,
       runtime: createRuntimeEnv(),

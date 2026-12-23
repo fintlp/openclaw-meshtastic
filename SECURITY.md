@@ -148,6 +148,18 @@ rather than instructional:
   with no commands and no known-contact session): `dmIdentity: "strict"`
   closes that gap, and the grade itself still trusts the attached radio and
   first-seen pinning unless a contact is key-bound.
+- **A DM approval is tied to the node's key (issue #35).** `allowFrom`, the
+  pairing store and mesh owner entries name a node number. With
+  `approvalIdentity: "key"` (the default) each approval is valid for one key:
+  the key that asked for the pairing code, the key pinned before the approval
+  (or before the update that brought this check), or the key the owner accepted
+  with `/meshtastic_approve` from a non-mesh channel. A DM from an approved
+  number without an accepted key is held, a DM under another key is dropped,
+  and a key learned later never becomes the accepted one by itself. A damaged
+  key file makes approvals wait for the owner instead of opening them.
+  Residual risk: a key pinned before the approval is first-seen (TOFU); use a
+  key-bound `pkiManuallyVerified` entry for high-value contacts. Channel
+  traffic carries no key, so `groupAllowFrom` stays a list of claims.
 - **Firmware 2.8 packet signatures are shown, never trusted for rights**
   (#90): a broadcast the attached radio reports as XEdDSA-signed, whose key
   is the keybook pin, is annotated `signed`, without a key fingerprint (the
@@ -222,6 +234,7 @@ What is stored where (paths under `~/.openclaw`):
 | Gateway log | OpenClaw log files | No by default; up to 80 characters per message with `logInboundMessageContent: true` | Host log rotation |
 | Pairing requests and approved senders | `state/openclaw.sqlite` (host) | No | Until removed |
 | DM replay history | `state/meshtastic-dm-replay.json`, named accounts `state/meshtastic-dm-replay.<accountId>.json` (mode 0600) | No: sender id, packet id and time of each admitted DM | 30 days, at most 10 000 entries per account |
+| Approval keys | `state/meshtastic-approval-keys*.json` (mode 0600) | No: node number and SHA-256 of the accepted key | Until the node is paired or re-pinned again |
 | Node book and key book | `state/meshtastic-nodes*.json`, `state/meshtastic-keys*.json` (mode 0600) | No | Capped, see README |
 
 The model provider also receives every message the agent handles, under its own retention terms. An agent with file or memory tools can copy content elsewhere; that is outside the plugin's control.

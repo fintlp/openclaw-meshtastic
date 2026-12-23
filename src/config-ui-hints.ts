@@ -125,6 +125,10 @@ export const meshtasticChannelConfigUiHints = {
     label: "Pairing Identity",
     help: "Who may request a pairing code: verified (default) only from a PKI-verified DM — forged senders get no reply, no airtime, no request. any restores 2026.10.35 behaviour (pairing replies still capped at 3 per 10 minutes per account). Pre-2.5 firmware nodes cannot pair under verified.",
   },
+  approvalIdentity: {
+    label: "Approval Identity",
+    help: "What a DM approval (allowFrom, pairing, mesh owner) is valid for: key (default) ties it to the node's key; when the gateway does not know the key of an approved node yet, the first DM is held and the owner accepts the key with /meshtastic_approve <code> from a non-mesh channel. number accepts any key for an approved node number, as before (not recommended).",
+  },
   commandIdentity: {
     label: "Command Identity",
     help: "When mesh messages may run commands: verified (default) only from a PKI-verified DM with key continuity; policy restores 2026.10.35 behaviour (forged senders are command-capable — not recommended).",
