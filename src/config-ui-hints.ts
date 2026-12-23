@@ -109,6 +109,10 @@ export const meshtasticChannelConfigUiHints = {
     label: "Node Book Expiry (days)",
     help: "Nodes not heard for this many days are removed from the node book (default 30, 0=never, max 3650). The gateway's own node and nodes with an unknown last-heard time are kept. Key pins and their history are kept; a removed node comes back with its next packet.",
   },
+  stationHistoryDays: {
+    label: "Station History (days)",
+    help: "Saves one line of numbers per hour, so you can ask how the mesh changed over time: stations heard, noise floor, channel load, received and damaged packets. Kept for this many days (default 0 = off, max 365) in ~/.openclaw/state/meshtastic-station-history.jsonl, mode 0600. No names, ids, keys, positions or message text, and nothing is sent on air.",
+  },
   weakDmHold: {
     label: "Weak-Encryption DM Hold",
     help: "hold (default): a DM that did not arrive PKI-encrypted is not given to the agent. It is held for up to 36 h (kept in ~/.openclaw/state/meshtastic-held-dms.json, mode 0600), the owner is told in the main session without the text, and only /meshtastic_approve <code> from the owner on a non-mesh channel releases that one message (/meshtastic_deny discards it). The owner must be listed in commands.ownerAllowFrom (for example whatsapp:+43...). off: such DMs go to the agent as before.",

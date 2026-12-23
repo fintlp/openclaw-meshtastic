@@ -14,7 +14,26 @@ Upgrade notes
 
 Security
 
+- groupPolicy "disabled" now drops a channel message as soon as it arrives. The policy already kept such a message away from the agent, the group log and the keyword alerts. But its text was still written to the log when logInboundMessageContent was on, it counted as inbound activity in the channel status, and in session mode code that calls the monitor with its own onMessage handler still received it (the plugin itself does not do that). Now the only trace is one log line per message, without the text. Direct messages and the other group policies do not change. Security-relevant: it changes what is received. Same change in openclaw-meshcore.
 - A DM approval is now tied to the key of the node, not only to its number (#35). This covers allowFrom, pairing and mesh entries in commands.ownerAllowFrom. Pairing approves the key that asked for the code. An approved node without a known key has its DM held until the owner accepts the key, and after pkiRepin the owner accepts the new key. The new setting approvalIdentity is "key" by default; "number" restores the earlier behaviour and logs a warning. The accepted keys are stored as digests in meshtastic-approval-keys.json in the OpenClaw state folder.
+
+Fixed
+
+- HTTP transport: the channel starts again. The plugin stops the first read of the Meshtastic library on purpose and then took the "disconnected" report of that read for a lost link, so with transport http the channel ended right after every connect. TCP and serial were not affected.
+- HTTP transport: messages are no longer lost or mixed when several wait in the node. The plugin asked for all of them in one reply, which the node sends without separators, so only the last one arrived and it could carry fields of another packet, such as the channel number. The node's configuration was lost the same way. The plugin now reads one message per request until none is left. The 1 MiB limit per reply stays. Tested against a simulated node, not yet on real hardware.
+
+## 2026.12.14 - 2026-12-23
+
+Feature and bug fix release, in step with openclaw-meshcore 2026.12.14. New is an optional station history, which shows how the mesh changes over days and weeks. The command openclaw message send works again on all supported OpenClaw versions. The minimum OpenClaw version stays 2026.10.5.
+
+Upgrade notes
+
+- No configuration change is needed. Stop the gateway, update the plugin and start the gateway again, as described in the README.
+- The station history is off until you set `stationHistoryDays`. Before you go back to an older version, remove this setting first: openclaw config unset channels.meshtastic.stationHistoryDays. Older versions refuse a setting they do not know.
+
+Added
+
+- Station history, off by default. With `stationHistoryDays` above 0 the plugin saves one line of numbers per hour and keeps it for that many days, so the owner can ask how the mesh changed over days or weeks: stations heard, noise floor, channel load, received and damaged packets. Numbers only: no names, ids, keys, positions or message text. Nothing is sent on air. The dashboard feed gets a daily summary (`stationHistory`, parameter `historyDays`). In step with openclaw-meshcore.
 
 Fixed
 
