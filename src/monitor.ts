@@ -28,7 +28,8 @@ import { cleanMeshText } from "./mesh-text.js";
 import { handleMeshtasticInbound } from "./inbound.js";
 import { ChannelKeyTable, formatPublicChannelWarning } from "./channel-key.js";
 import { mayLogGroupText, resolveOkToMqttPolicy } from "./ok-to-mqtt.js";
-import { resolveMeshtasticEffectiveGroupMatch } from "./policy.js";
+import { resolveMeshtasticEffectiveGroupMatch, resolveMeshtasticRuntimeGroupPolicy } from "./policy.js";
+import { resetApprovalKey, syncApprovalKeysAtStart } from "./approval-keys.js";
 import { registerWeakDmReleaser } from "./weak-dm-hold.js";
 import { DEFAULT_DURABILITY_CONFIG, type DurabilityStore } from "./durability.js";
 import {
@@ -80,6 +81,8 @@ import {
 } from "./channel-info.js";
 import { readXeddsaSigned } from "./unknown-fields.js";
 import type { CoreConfig, MeshtasticInboundMessage, MeshtasticSenderIdentity } from "./types.js";
+import { collectStationHistory } from "./station-history-source.js";
+import { resolveStationHistoryDays, startStationHistory } from "./station-history.js";
 
 type MeshtasticMonitorOptions = {
   accountId?: string;
@@ -386,6 +389,7 @@ export function monitorMeshtasticProvider(
         continue;
       }
       const clearedFp = clearNodeKeyPin(account.accountId, num);
+      resetApprovalKey(account.accountId, num, (line) => console.log(line));
       setRepinMarker(account.accountId, num, Math.floor(Date.now() / 1000));
       console.log(
         clearedFp
@@ -394,6 +398,23 @@ export function monitorMeshtasticProvider(
       );
     }
     pruneRepinMarkers(account.accountId, repinNums);
+
+    // Approval keys (#35): before configure(), so a key the node reports or
+    // the mesh sends from here on never counts as known.
+    const approvalsWithoutKey = syncApprovalKeysAtStart({
+      accountId: account.accountId,
+      accountConfig: account.config,
+      coreConfig: cfg,
+      log: (line) => console.log(line),
+    });
+    if (approvalsWithoutKey.length > 0 && (account.config.approvalIdentity ?? "key") === "key") {
+      const shown = approvalsWithoutKey.slice(0, 10).map(formatMeshtasticNodeId).join(", ");
+      const more = approvalsWithoutKey.length > 10 ? ` and ${approvalsWithoutKey.length - 10} more` : "";
+      console.log(
+        `[${account.accountId}] meshtastic: approved node(s) without a confirmed key: ${shown}${more}. ` +
+          "Their next PKI DM is held until the owner accepts the key with /meshtastic_approve",
+      );
+    }
 
     // Packet provenance map (issue #7), keyed by (from, id) — NEVER by bare
     // packet id: ids are per-node rolling counters, unique to neither sender
@@ -507,6 +528,7 @@ export function monitorMeshtasticProvider(
     // dedupes on its own.
     const BITFIELD_MAX_ENTRIES = 2000;
     const packetBitfields = new Map<string, number | undefined>();
+    const groupsDisabled = resolveMeshtasticRuntimeGroupPolicy({ cfg, account }) === "disabled";
     const recordBitfield = (from: number, id: number, bitfield: number | undefined) => {
       const key = `${from}:${id}`;
       packetBitfields.delete(key);
@@ -801,6 +823,13 @@ export function monitorMeshtasticProvider(
         return;
       }
       if (dispatchOpts?.replayOf === undefined) {
+        // groupPolicy "disabled" ends here, before the message text can reach
+        // a log, the activity record or a custom onMessage consumer.
+        // handleMeshtasticInbound checks the policy again (replays use it).
+        if (message.isGroup && groupsDisabled) {
+          runtime.log?.(`meshtastic: drop group sender ${message.senderId} (policy=disabled)`);
+          return;
+        }
         // console.log, not logger.info: the plugin child logger's info lines
         // never reach gateway.log (verified live; ctx.log and console.* do —
         // meshcore#38 pattern). Inbound mesh messages are airtime evidence
@@ -869,7 +898,7 @@ export function monitorMeshtasticProvider(
     // An owner-approved weak-encryption DM re-enters here, with every gate
     // evaluated again; only the hold is skipped for that one message.
     unsubscribers.push(
-      registerWeakDmReleaser(account.accountId, async (message) => {
+      registerWeakDmReleaser(account.accountId, async (message, releaseOpts) => {
         try {
           await handleMeshtasticInbound({
           message,
@@ -881,6 +910,7 @@ export function monitorMeshtasticProvider(
           statusSink: opts.statusSink,
           durability: opts.durability,
           weakDmApproved: true,
+          ownerAcceptedKey: releaseOpts?.ownerAcceptedKey === true,
         });
         } catch (err) {
           console.error(
@@ -1075,6 +1105,16 @@ export function monitorMeshtasticProvider(
       void disconnectMeshtasticDevice(account.accountId, handle);
     };
     cleanupOnStartupError = doCleanup;
+
+    // Station history, off by default: one line of numbers per hour, local file only.
+    unsubscribers.push(
+      startStationHistory({
+        accountId: account.accountId,
+        retentionDays: resolveStationHistoryDays(account.config.stationHistoryDays),
+        collect: (nowMs) => collectStationHistory({ accountId: account.accountId }, nowMs),
+        log: (line) => console.log(line),
+      }),
+    );
 
     unsubscribers.push(
       handle.device.events.onDeviceStatus.subscribe((status: unknown) => {

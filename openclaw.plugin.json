@@ -570,6 +570,14 @@
               "any"
             ]
           },
+          "approvalIdentity": {
+            "default": "key",
+            "type": "string",
+            "enum": [
+              "key",
+              "number"
+            ]
+          },
           "weakDmHold": {
             "type": "string",
             "enum": [
@@ -582,6 +590,12 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 3650
+          },
+          "stationHistoryDays": {
+            "default": 0,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 365
           },
           "pkiMismatch": {
             "default": "drop",
@@ -1173,6 +1187,13 @@
                     "any"
                   ]
                 },
+                "approvalIdentity": {
+                  "type": "string",
+                  "enum": [
+                    "key",
+                    "number"
+                  ]
+                },
                 "weakDmHold": {
                   "type": "string",
                   "enum": [
@@ -1184,6 +1205,11 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 3650
+                },
+                "stationHistoryDays": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 365
                 },
                 "pkiMismatch": {
                   "type": "string",
@@ -1265,7 +1291,9 @@
           "dmIdentity",
           "commandIdentity",
           "pairingIdentity",
+          "approvalIdentity",
           "nodeBookExpiryDays",
+          "stationHistoryDays",
           "pkiMismatch"
         ],
         "additionalProperties": false
@@ -1379,6 +1407,10 @@
           "label": "Node Book Expiry (days)",
           "help": "Nodes not heard for this many days are removed from the node book (default 30, 0=never, max 3650). The gateway's own node and nodes with an unknown last-heard time are kept. Key pins and their history are kept; a removed node comes back with its next packet."
         },
+        "stationHistoryDays": {
+          "label": "Station History (days)",
+          "help": "Saves one line of numbers per hour, so you can ask how the mesh changed over time: stations heard, noise floor, channel load, received and damaged packets. Kept for this many days (default 0 = off, max 365) in ~/.openclaw/state/meshtastic-station-history.jsonl, mode 0600. No names, ids, keys, positions or message text, and nothing is sent on air."
+        },
         "weakDmHold": {
           "label": "Weak-Encryption DM Hold",
           "help": "hold (default): a DM that did not arrive PKI-encrypted is not given to the agent. It is held for up to 36 h (kept in ~/.openclaw/state/meshtastic-held-dms.json, mode 0600), the owner is told in the main session without the text, and only /meshtastic_approve <code> from the owner on a non-mesh channel releases that one message (/meshtastic_deny discards it). The owner must be listed in commands.ownerAllowFrom (for example whatsapp:+43...). off: such DMs go to the agent as before."
@@ -1386,6 +1418,10 @@
         "pairingIdentity": {
           "label": "Pairing Identity",
           "help": "Who may request a pairing code: verified (default) only from a PKI-verified DM — forged senders get no reply, no airtime, no request. any restores 2026.10.35 behaviour (pairing replies still capped at 3 per 10 minutes per account). Pre-2.5 firmware nodes cannot pair under verified."
+        },
+        "approvalIdentity": {
+          "label": "Approval Identity",
+          "help": "What a DM approval (allowFrom, pairing, mesh owner) is valid for: key (default) ties it to the node's key; when the gateway does not know the key of an approved node yet, the first DM is held and the owner accepts the key with /meshtastic_approve <code> from a non-mesh channel. number accepts any key for an approved node number, as before (not recommended)."
         },
         "commandIdentity": {
           "label": "Command Identity",
@@ -1412,7 +1448,7 @@
       {
         "id": "dashboard.snapshot",
         "method": "meshtastic.dashboard.snapshot",
-        "description": "Read-only Meshtastic station overview: own radio, stations heard, airtime, and group-log activity per hour. No positions, keys or message text."
+        "description": "Read-only Meshtastic station overview: own radio, stations heard, airtime, group-log activity per hour, and daily numbers when station history is on. No positions, keys or message text."
       }
     ]
   }

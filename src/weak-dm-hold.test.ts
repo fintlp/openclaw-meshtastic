@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResolvedMeshtasticAccount } from "./accounts.js";
+import { acceptApprovalKey } from "./approval-keys.js";
 import { handleMeshtasticInbound } from "./inbound.js";
 import type { RuntimeEnv } from "./runtime-api.js";
 import { clearMeshtasticRuntime, setMeshtasticRuntime } from "./runtime.js";
@@ -217,7 +218,10 @@ describe("weak-encryption DM hold", () => {
   });
 
   it("does not hold a PKI-encrypted DM", async () => {
-    const { inboundRun } = await deliver({ identity: { grade: "pki-verified", keyFp: "abcd" } });
+    acceptApprovalKey("default", 2, "ab".repeat(32));
+    const { inboundRun } = await deliver({
+      identity: { grade: "pki-verified", keyFp: "abcd", keySha256: "ab".repeat(32) },
+    });
     expect(inboundRun).toHaveBeenCalledTimes(1);
     expect(listHeldWeakDms()).toHaveLength(0);
     expect(notifyMock).not.toHaveBeenCalled();

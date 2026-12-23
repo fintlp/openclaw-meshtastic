@@ -192,6 +192,8 @@ export type MeshtasticAccountConfig = {
   weakDmHold?: "hold" | "off";
   /** Nodes not heard for this many days leave the node book (default 30, 0 = never). Key pins are kept. */
   nodeBookExpiryDays?: number;
+  /** Save one line of numbers per hour (stations heard, own radio) and keep it this many days (default 0 = off, max 365). */
+  stationHistoryDays?: number;
   /**
    * Pairing challenge gate (issue #33, B1). "verified" (default): pairing
    * challenges are issued only to pki-verified DMs — forged channel-PSK
@@ -201,6 +203,13 @@ export type MeshtasticAccountConfig = {
    * by the separate pairing-reply budget (3 per 10 minutes per account).
    */
   pairingIdentity?: "verified" | "any";
+  /**
+   * What a DM approval is valid for (issue #35). "key" (default): the node
+   * number with one key; a DM under a key the owner has not accepted is held.
+   * "number": the node number alone, as before; logged at start, not
+   * recommended.
+   */
+  approvalIdentity?: "key" | "number";
   /**
    * Command authority over the mesh (issue #33). "verified" (default):
    * commands run only from a pki-verified DM with key continuity; everything

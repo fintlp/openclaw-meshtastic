@@ -117,13 +117,13 @@ export function weakDmRefusal(ctx: CommandContext): string {
 function listText(): string {
   const items = listHeldWeakDms();
   if (items.length === 0) {
-    return "No weak-encryption Meshtastic DMs are held.";
+    return "No Meshtastic DMs are held.";
   }
   const lines = items.map(
     (item) =>
-      `${item.code}: from ${item.senderId} (account ${item.accountId}, grade ${item.grade}), expires ${new Date(item.expiresAt).toISOString().slice(0, 16).replace("T", " ")} UTC`,
+      `${item.code}: from ${item.senderId} (account ${item.accountId}, ${item.unconfirmedKeySha256 ? `key fp=${item.unconfirmedKeySha256.slice(0, 12)} not confirmed` : `grade ${item.grade}`}), expires ${new Date(item.expiresAt).toISOString().slice(0, 16).replace("T", " ")} UTC`,
   );
-  return `Held weak-encryption Meshtastic DMs:\n${lines.join("\n")}`;
+  return `Held Meshtastic DMs:\n${lines.join("\n")}`;
 }
 
 export async function handleWeakDmApprove(ctx: CommandContext): Promise<CommandResult> {
@@ -142,6 +142,14 @@ export async function handleWeakDmApprove(ctx: CommandContext): Promise<CommandR
   if (!release) {
     return {
       text: `Meshtastic account ${entry.accountId} is not running, so message ${code} from ${entry.senderId} was discarded.`,
+    };
+  }
+  if (entry.unconfirmedKeySha256) {
+    void release(entry.message, { ownerAcceptedKey: true }).catch(() => undefined);
+    return {
+      text:
+        `Accepted key fp=${entry.unconfirmedKeySha256.slice(0, 12)} for ${entry.senderId} and released message ${code} ` +
+        `to the agent. The approval of this node is valid for this key only; the gateway log confirms it.`,
     };
   }
   // The agent turn runs in the background; the releaser logs its own errors.
@@ -174,7 +182,7 @@ export function registerWeakDmCommands(api: CommandApi): void {
   }
   api.registerCommand({
     name: "meshtastic_approve",
-    description: "Owner only: release one held weak-encryption Meshtastic DM (code), or list held DMs",
+    description: "Owner only: release one held Meshtastic DM (code) and accept its key where asked, or list held DMs",
     acceptsArgs: true,
     requireAuth: true,
     requiredScopes: [OWNER_COMMAND_SCOPE],
@@ -182,7 +190,7 @@ export function registerWeakDmCommands(api: CommandApi): void {
   });
   api.registerCommand({
     name: "meshtastic_deny",
-    description: "Owner only: discard one held weak-encryption Meshtastic DM (code), or list held DMs",
+    description: "Owner only: discard one held Meshtastic DM (code), or list held DMs",
     acceptsArgs: true,
     requireAuth: true,
     requiredScopes: [OWNER_COMMAND_SCOPE],

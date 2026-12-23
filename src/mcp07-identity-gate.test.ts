@@ -2,6 +2,7 @@ import { buildChannelInboundEventContext } from "openclaw/plugin-sdk/channel-inb
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResolvedMeshtasticAccount } from "./accounts.js";
+import { acceptApprovalKey } from "./approval-keys.js";
 import { resetPairingReplyBudgetForTests } from "./identity-gate.js";
 import { handleMeshtasticInbound } from "./inbound.js";
 import type { RuntimeEnv } from "./runtime-api.js";
@@ -257,6 +258,7 @@ describe("MCP07 identity gate (2026.11.1)", () => {
 
   it("T5 default: pki-verified DM with continuity is admitted with command authority", async () => {
     pinWithContinuity(2);
+    acceptApprovalKey("default", 2, sha256(KEY_A));
     hasControlCommandMock.mockReturnValue(true);
     const r = await run({ identity: { grade: "pki-verified", keyFp: "001122334455" }, text: "/status" });
     expect(r.dispatched).toBe(true);
@@ -264,9 +266,13 @@ describe("MCP07 identity gate (2026.11.1)", () => {
     expect(r.capture.ctxPayload?.CommandAuthorized).toBe(true);
   });
 
-  it("T6 default: pki-verified FIRST-CONTACT DM is admitted but commands are suppressed", async () => {
+  it("T6 default: pki-verified FIRST-CONTACT DM under the accepted key is admitted but commands are suppressed", async () => {
     hasControlCommandMock.mockReturnValue(true);
-    const r = await run({ identity: { grade: "pki-verified", keyFp: "001122334455", firstContact: true }, text: "/status" });
+    acceptApprovalKey("default", 2, sha256(KEY_A));
+    const r = await run({
+      identity: { grade: "pki-verified", keyFp: "001122334455", keySha256: sha256(KEY_A), firstContact: true },
+      text: "/status",
+    });
     expect(r.dispatched).toBe(true);
     expect(suppressed(r.capture.ctxPayload)).toBe(true);
   });
@@ -457,6 +463,7 @@ describe("MCP07 identity gate (2026.11.1)", () => {
 
   it("T26 a stored pki-verified DM whose key still matches the anchor replays normally", async () => {
     pinWithContinuity(2, KEY_A);
+    acceptApprovalKey("default", 2, sha256(KEY_A));
     const durability = {
       findDuplicate: vi.fn(() => null),
       intake: vi.fn(() => ({ id: 7, duplicate: false })),
@@ -515,6 +522,8 @@ describe("MCP07 identity gate (2026.11.1)", () => {
   it("B1-T3 after a spray, a verified contact's turn still runs (the agent budget is untouched)", async () => {
     resetPairingReplyBudgetForTests();
     const acct = account({ dmPolicy: "pairing", allowFrom: ["!00000002"], pairingIdentity: "any" });
+    pinWithContinuity(2);
+    acceptApprovalKey("default", 2, sha256(KEY_A));
     for (let i = 0; i < 10; i += 1) {
       const num = 0x00003000 + i;
       const senderId = "!" + num.toString(16).padStart(8, "0");

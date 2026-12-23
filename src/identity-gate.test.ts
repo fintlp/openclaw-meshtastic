@@ -347,6 +347,18 @@ describe("identity gate startup lines (T24 unit level)", () => {
     expect(lines[1]!.line).toContain("commandIdentity=policy");
   });
 
+  it("approvalIdentity=number warns; the default stays silent (#35)", () => {
+    const linesFor = (accountConfig: { approvalIdentity?: "key" | "number" }) =>
+      identityGateStartupLines({
+        accountId: "default",
+        accountConfig,
+        transport: "tcp",
+        coreConfig: ISOLATED_CFG,
+      });
+    expect(linesFor({ approvalIdentity: "number" }).map((l) => l.level)).toEqual(["warn"]);
+    expect(linesFor({})).toEqual([]);
+  });
+
   it("pairingIdentity=any warns; the verified default stays silent (B1)", () => {
     const any = identityGateStartupLines({
       accountId: "default",
