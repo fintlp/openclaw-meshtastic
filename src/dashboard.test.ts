@@ -10,9 +10,12 @@ import {
   DASHBOARD_MAX_HOURS,
   resetDashboardCacheForTests,
   resolveDashboardHours,
+  resolveHistoryDays,
 } from "./dashboard.js";
 import { resetGroupLogStateForTests, setGroupLogPathForTests } from "./group-log.js";
-import { recordNodeInfo, resetNodeBookForTests, setNodeBookPathForTests, setNodeBookSelf } from "./node-book.js";
+import { recordNodeInfo, recordTelemetry, resetNodeBookForTests, setNodeBookPathForTests, setNodeBookSelf } from "./node-book.js";
+import { collectStationHistory } from "./station-history-source.js";
+import { recordStationHistory, setStationHistoryPathForTests } from "./station-history.js";
 
 const ACCT = "default";
 const NOW_MS = Date.parse("2026-01-10T12:30:00Z");
@@ -300,5 +303,101 @@ describe("dashboard method registration", () => {
       { method: DASHBOARD_METHOD, scope: "operator.read" },
       { method: REPORT_METHOD, scope: "operator.write" },
     ]);
+  });
+});
+
+describe("station history in the feed", () => {
+  beforeEach(() => setStationHistoryPathForTests(join(dir, "history.jsonl")));
+  afterEach(() => setStationHistoryPathForTests(undefined));
+
+  it("is absent while it is off, and holds daily numbers when it is on", () => {
+    seedNodes();
+    recordTelemetry(
+      ACCT,
+      {
+        from: 1,
+        data: {
+          variant: {
+            case: "localStats",
+            value: { uptimeSeconds: 600, channelUtilization: 8.5, airUtilTx: 1.5, numPacketsTx: 4, numPacketsRx: 50, numPacketsRxBad: 2, noiseFloor: -112 },
+          },
+        },
+      },
+      NOW_S,
+    );
+    const input = { accountId: ACCT };
+    recordStationHistory(ACCT, 30, (now) => collectStationHistory(input, now), NOW_MS);
+    expect(buildDashboardSnapshot([input], { now: NOW_MS }).accounts[0]!.stationHistory).toBeUndefined();
+    const on = buildDashboardSnapshot([{ ...input, stationHistoryDays: 90 }], { now: NOW_MS, historyDays: "7" }).accounts[0]!;
+    expect(on.stationHistory).toMatchObject({ retentionDays: 90, days: [{ date: "2026-01-10", samples: 1 }] });
+    const gauges = on.stationHistory!.days[0]!.gauges;
+    // the same numbers the dashboard shows for this moment
+    expect(gauges.heard24h!.max).toBe(on.stations.heard24h);
+    expect(gauges.known!.max).toBe(on.stations.total);
+  });
+
+  it("saves numbers only: no names, ids, keys or positions", () => {
+    seedNodes();
+    recordTelemetry(
+      ACCT,
+      {
+        from: 1,
+        data: {
+          variant: {
+            case: "localStats",
+            value: { uptimeSeconds: 600, channelUtilization: 8.5, airUtilTx: 1.5, numPacketsTx: 4, numPacketsRx: 50, numPacketsRxBad: 2, noiseFloor: -112 },
+          },
+        },
+      },
+      NOW_S,
+    );
+    recordStationHistory(ACCT, 30, (now) => collectStationHistory({ accountId: ACCT }, now), NOW_MS);
+    const saved = JSON.parse(readFileSync(join(dir, "history.jsonl"), "utf8"));
+    expect(saved).toEqual({
+      ts: "2026-01-10T12:30:00.000Z",
+      gauges: {
+        known: 4,
+        heard1h: 2,
+        heard24h: 3,
+        direct24h: 0,
+        mqtt24h: 1,
+        snrMedian24h: -2.9,
+        channelPercent: 8.5,
+        txPercent: 1.5,
+        noiseFloorDbm: -112,
+        batteryPercent: 101,
+      },
+      counters: { rx: 50, rxBad: 2, tx: 4 },
+      uptimeS: 600,
+    });
+  });
+
+  it("saves nothing before the radio has reported itself", () => {
+    expect(collectStationHistory({ accountId: ACCT }, NOW_MS)).toBeUndefined();
+  });
+
+  it("leaves out own-radio readings that are too old", () => {
+    seedNodes();
+    recordTelemetry(
+      ACCT,
+      {
+        from: 1,
+        data: {
+          variant: {
+            case: "localStats",
+            value: { uptimeSeconds: 600, channelUtilization: 8.5, airUtilTx: 1.5, numPacketsTx: 4, numPacketsRx: 50, numPacketsRxBad: 2, noiseFloor: -112 },
+          },
+        },
+      },
+      NOW_S,
+    );
+    const later = collectStationHistory({ accountId: ACCT }, NOW_MS + 3 * 3_600_000)!;
+    expect(later.gauges.noiseFloorDbm).toBeUndefined();
+    expect(later.counters!.rx).toBeUndefined();
+    expect(later.gauges.known).toBeGreaterThan(0);
+  });
+
+  it("clamps the requested days", () => {
+    expect([undefined, "", "x", 0, 7.9, 9999].map(resolveHistoryDays)).toEqual([30, 30, 30, 1, 7, 90]);
   });
 });
