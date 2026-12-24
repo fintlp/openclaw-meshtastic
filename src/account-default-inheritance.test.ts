@@ -20,6 +20,7 @@ const DEFAULTED_KEYS = {
   dmIdentity: "known-keys",
   commandIdentity: "verified",
   pairingIdentity: "verified",
+  approvalIdentity: "key",
   pkiMismatch: "drop",
 } as const;
 

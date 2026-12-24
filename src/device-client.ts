@@ -1,7 +1,8 @@
 import { MeshDevice, Types } from "@meshtastic/core";
 import { setAccountRadio, setNodeAirtime } from "./airtime.js";
+import { recordPresetName } from "./channel-info.js";
 import { installDeviceQueueGuard } from "./device-queue-guard.js";
-import { meshtasticRadioFromLoraConfig } from "./lora-radio.js";
+import { meshtasticPresetName, meshtasticRadioFromLoraConfig } from "./lora-radio.js";
 import { installStreamFraming } from "./stream-framing.js";
 import { TransportHTTP } from "@meshtastic/transport-http";
 import type { MeshtasticTransport } from "./transport.js";
@@ -34,7 +35,7 @@ const devices = new Map<string, MeshtasticDeviceHandle>();
 
 type MeshtasticHttpTransportInternals = {
   url: string;
-  receiveBatchRequests?: boolean;
+  closingByUser?: boolean;
   inflightReadController?: AbortController;
   fromDeviceController?: {
     enqueue: (output: { type: "packet"; data: Uint8Array }) => void;
@@ -64,9 +65,9 @@ function toMeshtasticHttpTransportInternals(
 }
 
 /**
- * Largest /api/v1/fromradio reply the HTTP transport accepts, in bytes. One
- * FromRadio packet is at most a few hundred bytes, and a full batch
- * (?all=true) of a node's queue stays far below this. The limit only exists so
+ * Largest /api/v1/fromradio reply the HTTP transport accepts, in bytes. A
+ * reply holds one FromRadio message of at most 512 bytes, so a real node stays
+ * far below this. The limit only exists so
  * that a faulty or hostile host at the configured address cannot fill the
  * gateway's memory with one endless reply.
  */
@@ -123,14 +124,26 @@ export async function readFromRadioBody(
 }
 
 /**
- * Replace the library's fromradio poll with one that asks for the whole
- * queue in one reply (?all=true) and reads it with a size limit. The library
- * constructor starts its own first poll synchronously; that read is aborted
- * here before any network data can arrive (only microtasks run between the
- * constructor and this call), so the library's unlimited arrayBuffer() read
- * never completes.
+ * Replace the library's fromradio poll with one that reads every reply with a
+ * size limit. Each request asks for a single message (?all=false), and one
+ * poll repeats it until the node has nothing left.
+ *
+ * Never ask for ?all=true here: the firmware then writes all waiting
+ * FromRadio messages back to back, without lengths between them. Protobuf
+ * reads such a reply as ONE message in which later fields overwrite or merge
+ * into earlier ones, so all but the last message are lost and the last one
+ * can carry fields of another sender's packet. The web server of Linux
+ * meshtasticd ignores the parameter and always sends one message, so the loop
+ * is needed there too.
+ *
+ * The library constructor starts its own first poll synchronously; that read
+ * is aborted here before its request goes out (only microtasks run between
+ * the constructor and this call), so the library's unlimited arrayBuffer()
+ * read never completes and the node hands out no message to it. The library
+ * reports the aborted read as a disconnect, which is dropped: the monitor
+ * would take it for a lost link and end the channel right after the connect.
  */
-export function installHttpTransportBackpressure(
+export function installHttpTransportReader(
   transport: Awaited<ReturnType<typeof TransportHTTP.create>>,
 ): void {
   const http = toMeshtasticHttpTransportInternals(transport);
@@ -138,31 +151,41 @@ export function installHttpTransportBackpressure(
     return;
   }
 
-  http.receiveBatchRequests = true;
+  const emitStatus = http.emitStatus?.bind(http);
+  let ownReadStarted = false;
+  http.emitStatus = (next, reason) => {
+    if (!ownReadStarted && (reason === "read-timeout" || reason === "read-error")) {
+      return;
+    }
+    emitStatus?.(next, reason);
+  };
   http.inflightReadController?.abort();
   http.readFromRadio = async () => {
-    const inflight = new AbortController();
-    http.inflightReadController = inflight;
-    const signal = AbortSignal.any([inflight.signal, AbortSignal.timeout(7_000)]);
-    try {
-      const response = await fetch(`${http.url}/api/v1/fromradio?all=true`, {
-        method: "GET",
-        headers: { Accept: "application/x-protobuf" },
-        signal,
-      });
-      if (!response.ok) {
-        throw new Error(`fromradio ${response.status} ${response.statusText}`);
-      }
-      http.emitStatus?.(Types.DeviceStatusEnum.DeviceConnected);
-      const data = await readFromRadioBody(response);
-      if (data.byteLength > 0) {
-        http.fromDeviceController?.enqueue({
-          type: "packet",
-          data,
+    ownReadStarted = true;
+    // disconnect() can run between two requests, when no read is in flight
+    // that it could abort.
+    while (!http.closingByUser) {
+      const inflight = new AbortController();
+      http.inflightReadController = inflight;
+      const signal = AbortSignal.any([inflight.signal, AbortSignal.timeout(7_000)]);
+      try {
+        const response = await fetch(`${http.url}/api/v1/fromradio?all=false`, {
+          method: "GET",
+          headers: { Accept: "application/x-protobuf" },
+          signal,
         });
+        if (!response.ok) {
+          throw new Error(`fromradio ${response.status} ${response.statusText}`);
+        }
+        emitStatus?.(Types.DeviceStatusEnum.DeviceConnected);
+        const data = await readFromRadioBody(response);
+        if (data.byteLength === 0) {
+          return;
+        }
+        http.fromDeviceController?.enqueue({ type: "packet", data });
+      } finally {
+        http.inflightReadController = undefined;
       }
-    } finally {
-      http.inflightReadController = undefined;
     }
   };
 }
@@ -194,7 +217,7 @@ export async function createMeshtasticTransport(params: {
     default: {
       const address = buildMeshtasticTransportAddress(params.host, params.port);
       const httpTransport = await TransportHTTP.create(address, params.tls);
-      installHttpTransportBackpressure(httpTransport);
+      installHttpTransportReader(httpTransport);
       return httpTransport;
     }
   }
@@ -373,15 +396,15 @@ export async function connectMeshtasticDevice(params: {
     }
   });
 
-  // LoRa settings for airtime accounting. Optional chaining: older cores and
+  // LoRa settings for airtime accounting and the name of an unnamed primary
+  // channel. Optional chaining: older cores and
   // test doubles may not expose the event. Never throws (gateway rule).
   device.events.onConfigPacket?.subscribe((config: { payloadVariant?: { case?: string; value?: unknown } }) => {
     try {
       if (config?.payloadVariant?.case === "lora") {
-        setAccountRadio(
-          params.accountId,
-          meshtasticRadioFromLoraConfig(config.payloadVariant.value as Parameters<typeof meshtasticRadioFromLoraConfig>[0]),
-        );
+        const lora = config.payloadVariant.value as Parameters<typeof meshtasticRadioFromLoraConfig>[0];
+        setAccountRadio(params.accountId, meshtasticRadioFromLoraConfig(lora));
+        recordPresetName(params.accountId, meshtasticPresetName(lora));
       }
     } catch {
       // Keep the last known (or fallback) radio settings.

@@ -76,7 +76,7 @@ Enable plaintext excerpts only when you need short-lived debugging and trust log
 | `transport` | Package | Typical use |
 | ----------- | ------- | ----------- |
 | `tcp` (default) | `@meshtastic/transport-node` | Native protobuf TCP on port **4403** (firmware Wi‑Fi, or [go-meshtastic-serial2tcp](https://github.com/skrashevich/go-meshtastic-serial2tcp)) |
-| `http` | `@meshtastic/transport-http` | Node firmware web server API on port **80** (HTTPS 443, self-signed). Not yet tested on a live node |
+| `http` | `@meshtastic/transport-http` | Node firmware web server API on port **80** (HTTPS 443, self-signed). Receiving tested on a live node; not suited for DMs yet, see below |
 | `serial` | `@meshtastic/transport-node-serial` | USB serial on the Gateway host (`/dev/ttyUSB0`, etc.) |
 
 All modes use `@meshtastic/core` `MeshDevice` with the shared Meshtastic protobuf definitions.
@@ -84,6 +84,8 @@ All modes use `@meshtastic/core` `MeshDevice` with the shared Meshtastic protobu
 ### HTTP (`transport: "http"`)
 
 ESP32 nodes with WiFi serve the API on port **80** (and HTTPS on 443 with a self-signed certificate the gateway does not trust). The firmware does not start the web server when the display mode is COLOR or the build excludes it. Linux `meshtasticd` serves HTTPS on 9443 by default. Packets arrive decrypted by the node. The web server has no login, so the network advice in the README section "Network exposure" applies to it too.
+
+**Direct messages over HTTP are not usable with the default settings.** On this transport the plugin does not read the PKI proof of a packet yet. A DM from a node whose key the plugin already knows is therefore dropped with the log reason `known-key-unverified`, and any other DM is held for the owner. The node itself hands over its list of known keys at the start, so most DMs fall under the first case. Keep the strict defaults and use TCP or serial for DMs. After a connect the node first sends its station list, one message per request: with 250 stations this took about a minute, and messages that arrive in that time show up late.
 
 ```json5
 {
@@ -161,6 +163,10 @@ AES-CCM channels (`ChannelSettings.use_aead`, firmware 2.8, experimental upstrea
 status as `meshChannels`, and in the channel directory names. The tag proves the sender holds
 the channel key, not which node sent the packet, so the sender grade stays `psk-grade`.
 
+A primary channel without a name of its own keeps an empty `name` in `meshChannels`. Its
+`presetName` holds what the apps show instead, for example `LongFast`, or `Custom` when the node
+uses no preset. It is for display only.
+
 ### Outbound DMs (PKI only)
 
 Every DM part is sent as a MeshPacket with `pki_encrypted` set and, when the plugin knows
@@ -234,6 +240,17 @@ is phase 2, tracked as issue #7.
   `groupTransmit: false` (default), and receive-only channel defaults bound what a
   forged message can achieve.
 
+
+### Approvals and node keys
+
+An approval (`allowFrom`, pairing, a mesh entry in `commands.ownerAllowFrom`) is valid for one key of the node (`approvalIdentity: "key"`, the default). Nodes whose key the gateway already knew before the update or before the approval need no step. For any other approved node the first PKI DM is held and the owner gets its full public key in the main session. Compare it with the key the node shows in the Meshtastic app, then use the commands of the next section: approving accepts the key and releases the message.
+
+| Log line | Meaning | What to do |
+|---|---|---|
+| `approved node(s) without a confirmed key: !...` | At start: these nodes are approved, but no key is accepted yet | Nothing until they write; or add `!id=<base64 key>` to `pkiManuallyVerified` |
+| `approval of !... tied to key fp=... (start, upgrade, pairing or owner)` | The approval now has a key, and where it came from | Check the fingerprint if you are in doubt |
+| `held DM with an unconfirmed key from !...` | The owner has to accept the key | Compare the key, then `/meshtastic_approve <code>` or `/meshtastic_deny <code>` |
+| `reason=approval-key-mismatch` | The DM came under another key than the approved one | Treat it as another node. After a confirmed key change use `pkiRepin`, then accept the new key |
 
 ### Held weak-encryption DMs
 
@@ -614,6 +631,7 @@ This plugin supports both via official transports; you are not limited to a sing
 | `dmIdentity`     | string   | `"known-keys"` | Identity gate for DMs: `"known-keys"` requires PKI from keybook-anchored numbers, `"strict"` from every DM, `"off"` restores 2026.10.35 |
 | `commandIdentity`  | string   | `"verified"`   | Command authority: `"verified"` only from a PKI-verified DM with continuity, `"policy"` restores 2026.10.35 |
 | `pairingIdentity`  | string   | `"verified"`   | Pairing challenges: `"verified"` only from a PKI-verified DM (forged senders get no reply/request); `"any"` legacy, replies still capped at 3 per 10 minutes per account |
+| `approvalIdentity` | string   | `"key"`        | What a DM approval is valid for: `"key"` ties it to one key of the node and holds the DM of an approved node without an accepted key until the owner approves it; `"number"` accepts any key under the approved node number, as before (not recommended) |
 | `weakDmHold`       | string   | `"hold"`       | DMs that did not arrive PKI-encrypted: `"hold"` keeps them from the agent, tells the owner in the main session without the text, and releases one message only on `/meshtastic_approve <code>` from an owner on a non-mesh channel; `"off"` admits them as before |
 | `nodeBookExpiryDays` | number | `30` | Nodes not heard for this many days leave the node book (0 = never, max 3650). The gateway's own node and nodes with an unknown last-heard time are kept; key pins are kept |
 | `stationHistoryDays` | number | `0` | Save one line of numbers per hour and keep it this many days (0 = off, max 365), to see how the mesh changes over time. See [DASHBOARDS.md](DASHBOARDS.md), "Station history" |

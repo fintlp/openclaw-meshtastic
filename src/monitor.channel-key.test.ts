@@ -199,7 +199,8 @@ describe("Meshtastic public channel visibility (#83)", () => {
 
   it("does not warn when groupPolicy is disabled", async () => {
     resolveAccountMock.mockReturnValue(account({ groupPolicy: "disabled" }));
-    await runOnce([{ index: 0, role: PRIMARY, psk: DEFAULT_KEY }]);
+    // A direct message, because a disabled channel message never gets this far.
+    await runOnce([{ index: 0, role: PRIMARY, psk: DEFAULT_KEY }], { type: "direct", to: 123 });
     expect(publicWarnings(warnSpy)).toEqual([]);
   });
 
