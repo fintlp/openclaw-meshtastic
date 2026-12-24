@@ -21,6 +21,26 @@ const PRESETS: Record<number, [bwKhz: number, sf: number, cr: number]> = {
   8: [500, 7, 5], // SHORT_TURBO
 };
 
+/** What the firmware and the apps show as the name of an unnamed channel (DisplayFormatters.cpp). */
+const PRESET_NAMES: Record<number, string> = {
+  0: "LongFast",
+  1: "LongSlow",
+  3: "MediumSlow",
+  4: "MediumFast",
+  5: "ShortSlow",
+  6: "ShortFast",
+  7: "LongMod",
+  8: "ShortTurbo",
+  9: "LongTurbo",
+  10: "LiteFast",
+  11: "LiteSlow",
+  12: "NarrowFast",
+  13: "NarrowSlow",
+  14: "TinyFast",
+  15: "TinySlow",
+  16: "MediumTurbo",
+};
+
 /** Firmware shorthand for fractional custom bandwidths (kHz). */
 const CUSTOM_BANDWIDTH_KHZ: Record<number, number> = {
   31: 31.25,
@@ -83,6 +103,14 @@ export function meshtasticRadioFromLoraConfig(cfg: LoraConfigLike | undefined): 
     codingRate: cfg.codingRate,
     preambleSymbols: MESHTASTIC_PREAMBLE_SYMBOLS,
   };
+}
+
+/** The preset's name as the firmware shows it, "Custom" without a preset, undefined for a preset that is not known here. */
+export function meshtasticPresetName(cfg: LoraConfigLike | undefined): string | undefined {
+  if (!cfg) {
+    return undefined;
+  }
+  return cfg.usePreset === false ? "Custom" : PRESET_NAMES[cfg.modemPreset ?? 0];
 }
 
 /** Time on air of one packet carrying textBytes of text. */

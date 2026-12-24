@@ -34,6 +34,7 @@ If you upgrade the gateway node, everybody who writes to it needs its new contac
 |---|---|
 | `channels.meshtastic.allowFrom` | DM approval |
 | `channels.meshtastic.groupAllowFrom`, `sensorAlerts.allowFrom` | channel senders, sensor alerts |
+| `channels.meshtastic.radioAlerts.watchNodes` | nodes watched for silence and low battery |
 | `channels.meshtastic.pkiManuallyVerified` | entries are `!id` or `!id=<key>`; the key part stays the same |
 | `channels.meshtastic.pkiRepin` | remove an entry for the old id |
 | `commands.ownerAllowFrom` | owner commands |
