@@ -41,6 +41,7 @@ When the owner asks "what can we do?", "what is this good for?" or similar, answ
 | Sensor alerts | "Tell me when the gate sensor fires" | `sensorAlerts` with the sensor node [confirm] |
 | Station history and trends | "How many stations do we hear per day?", "Since when is the noise worse?" | `stationHistoryDays` [confirm] (see Mesh questions). It starts empty when switched on |
 | Radio warnings | "Tell me when reception gets worse", "Tell me when the repeater goes quiet", "Only warn me about my own nodes" | `radioAlerts` and `stationHistoryDays` [confirm] plus an automation: `{baseDir}/radio-warnings-recipe.md` |
+| Status panel on the wall | "Can I have a display with the mesh status?" | A Raspberry Pi with a touch display, see "Status panel" |
 | Safety check of the setup | "Is my mesh setup safe?" | Nothing: `openclaw security audit`, key pins, held weak DMs |
 | Being a good neighbour | "Can others see our station stats?" | Nothing to set up: the node's firmware already answers telemetry, LocalStats and traceroute requests from other people's apps. The plugin adds no auto-reply, so nothing is duplicated on air |
 
@@ -287,6 +288,16 @@ Any other graphic you draw for the owner (charts, status images) uses the same l
 - Numbers, labels and axes in a monospace font; small upper-case labels; thin rules instead of boxes with shadows; square bars, no rounded corners or gradients.
 - Large enough to read on a phone: at least 12 px text at the size it is shown.
 - End with one small muted line: "Generated with openclaw-meshtastic v<version> for OpenClaw by fintlp". Take plugin and version from the `credit` field of `openclaw gateway call meshtastic.dashboard.snapshot`. If that field is missing, `reportFooter` is false: leave the line out (and pass `--no-footer` to station-map.py).
+
+## Status panel (display on the wall)
+
+A ready-made project shows status, history and warnings of Meshtastic and MeshCore on a Raspberry Pi with a touch display: https://github.com/fintlp/mesh-monitor-station (guide: docs/STATUS-PANEL.md in the plugin repository). Tell the owner:
+
+- The setup assistant on the display asks how to read each node. For a node that this plugin uses the answer is always "Through OpenClaw", never "Network" or "USB cable": a node serves one connection at a time, so a second one would push the gateway off.
+- Pairing is the job of the separate ClawHub skill `mesh-station-connect` (`openclaw skills install @fintlp/mesh-station-connect`) [confirm]. It pairs, checks and disconnects the station by chat, with its own questions to the owner. Without that skill, do not run a pairing command yourself and do not ask for the code on the display.
+- The station gets only numbers at first. Names, channel messages and a map are off until the owner allows each of them. That skill explains it.
+- History and warnings on the panel need `stationHistoryDays` and `radioAlerts`, see `{baseDir}/radio-warnings-recipe.md`.
+- If the panel shows OLD DATA, the skill `mesh-station-connect` can check the sending. LINK DOWN means the plugin lost the node: see Troubleshooting.
 
 ## Never without the owner's explicit decision
 
