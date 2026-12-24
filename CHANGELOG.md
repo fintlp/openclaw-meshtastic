@@ -8,6 +8,12 @@ are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
 ## Unreleased
 
+Added
+
+- Radio warnings, off by default. With `radioAlerts` on, the plugin notices when the noise floor rises, reception drops, a node on your list goes quiet or a battery runs low (own radio and listed nodes). It compares the last day (noise) or three days (reception) with the two weeks before (needs `stationHistoryDays` of 14 or more) and writes a line to a local file, which an OpenClaw automation forwards to your chat. Each listed node can have its own limits (`quietHours`, `batteryLowPercent`, 0 = off); nodes that are not listed never cause a warning. One message per fault, a reminder every 7 days, and an all-clear. The dashboard and the report show open and past warnings and the noise floor over time, and the feed has new fields for a status panel (`warnings`, `history`, `link`). Guide: docs/RADIO-WARNINGS.md. Nothing is sent on air, no model is called, and no text from the mesh gets into a warning. The operate skill has a setup recipe (radio-warnings-recipe.md). In step with openclaw-meshcore.
+
+## 2026.12.15 - 2026-12-24
+
 Upgrade notes
 
 - Approved nodes whose key the gateway already knows keep working without any step. For an approved node whose key is not known yet, the next DM is held once: the owner compares the key shown in the notice and accepts it with /meshtastic_approve CODE from a non-mesh channel. The gateway log names these nodes at start ("approved node(s) without a confirmed key"). To approve such a node in advance, add its key to pkiManuallyVerified.
@@ -19,12 +25,16 @@ Security
 
 Added
 
-- Radio warnings, off by default. With `radioAlerts` on, the plugin notices when the noise floor rises, reception drops, a node on your list goes quiet or a battery runs low (own radio and listed nodes). It compares the last day (noise) or three days (reception) with the two weeks before (needs `stationHistoryDays` of 14 or more) and writes a line to a local file, which an OpenClaw automation forwards to your chat. Each listed node can have its own limits (`quietHours`, `batteryLowPercent`, 0 = off); nodes that are not listed never cause a warning. One message per fault, a reminder every 7 days, and an all-clear. The dashboard and the report show open and past warnings and the noise floor over time, and the feed has new fields for a status panel (`warnings`, `history`, `link`). Guide: docs/RADIO-WARNINGS.md. Nothing is sent on air, no model is called, and no text from the mesh gets into a warning. The operate skill has a setup recipe (radio-warnings-recipe.md). In step with openclaw-meshcore.
+- The account status names the primary channel when it has no name of its own: `meshChannels` then carries `presetName`, for example LongFast, as the apps show it. `name` stays empty as before.
 
 Fixed
 
 - HTTP transport: the channel starts again. The plugin stops the first read of the Meshtastic library on purpose and then took the "disconnected" report of that read for a lost link, so with transport http the channel ended right after every connect. TCP and serial were not affected.
-- HTTP transport: messages are no longer lost or mixed when several wait in the node. The plugin asked for all of them in one reply, which the node sends without separators, so only the last one arrived and it could carry fields of another packet, such as the channel number. The node's configuration was lost the same way. The plugin now reads one message per request until none is left. The 1 MiB limit per reply stays. Tested against a simulated node, not yet on real hardware.
+- HTTP transport: messages are no longer lost or mixed when several wait in the node. The plugin asked for all of them in one reply, which the node sends without separators, so only the last one arrived and it could carry fields of another packet, such as the channel number. The node's configuration was lost the same way. The plugin now reads one message per request until none is left. The 1 MiB limit per reply stays. Tested on a real node: the link stayed up and several quick messages arrived once each and in order.
+
+Docs
+
+- HTTP transport: the docs now say plainly that direct messages are not usable over HTTP with the default settings. The plugin does not read the PKI proof of a packet on this transport yet, so a DM from a node with a known key is dropped and any other DM is held. The README said before that every DM is held. Use TCP or serial for direct messages.
 
 ## 2026.12.14 - 2026-12-23
 
