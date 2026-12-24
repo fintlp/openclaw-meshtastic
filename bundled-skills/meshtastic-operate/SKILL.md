@@ -290,9 +290,10 @@ Any other graphic you draw for the owner (charts, status images) uses the same l
 A ready-made project shows status, history and warnings of Meshtastic and MeshCore on a Raspberry Pi with a touch display: https://github.com/fintlp/mesh-monitor-station (guide: docs/STATUS-PANEL.md in the plugin repository). Tell the owner:
 
 - The setup assistant on the display asks how to read each node. For a node that this plugin uses the answer is always "Through OpenClaw", never "Network" or "USB cable": a node serves one connection at a time, so a second one would push the gateway off.
-- The display shows a code. The owner types the shown command on the gateway computer. Do not run it yourself and do not ask for the code: it pairs a new device with this computer [confirm].
+- Pairing is the job of the separate ClawHub skill `mesh-station-connect` (`openclaw skills install @fintlp/mesh-station-connect`) [confirm]. It pairs, checks and disconnects the station by chat, with its own questions to the owner. Without that skill, do not run a pairing command yourself and do not ask for the code on the display.
+- The station gets only numbers at first. Names, channel messages and a map are off until the owner allows each of them. That skill explains it.
 - History and warnings on the panel need `stationHistoryDays` and `radioAlerts`, see `{baseDir}/radio-warnings-recipe.md`.
-- If the panel shows OLD DATA, check on the gateway computer that the sending service runs. LINK DOWN means the plugin lost the node: see Troubleshooting.
+- If the panel shows OLD DATA, the skill `mesh-station-connect` can check the sending. LINK DOWN means the plugin lost the node: see Troubleshooting.
 
 ## Never without the owner's explicit decision
 
