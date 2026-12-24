@@ -479,6 +479,14 @@ export function getNodeLongName(accountId: string, num: number): string | undefi
   return name ? name : undefined;
 }
 
+/** Last-heard time and device metrics of one node, or of the own radio without `num`. Read-only: never creates an entry. */
+export function readLiveNode(
+  accountId: string,
+  num = selfNums.get(accountId),
+): Pick<MeshtasticNodeRecord, "lastHeard" | "deviceMetrics"> | undefined {
+  return num === undefined ? undefined : books.get(accountId)?.get(num);
+}
+
 /** Evict the least-recently-heard node that is not this account's self node. */
 function evictOldestNonSelf(book: Map<number, NodeState>, accountId: string): boolean {
   let oldestNum: number | null = null;
