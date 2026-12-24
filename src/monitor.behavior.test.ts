@@ -73,6 +73,16 @@ describe("buildInboundMessage", () => {
     });
   });
 
+  it("uses the current time when the radio had no clock", () => {
+    const at = (rxTime: unknown) =>
+      buildInboundMessage({ packet: { ...basePacket, rxTime } as never, myNodeNum: 123 })?.timestamp ?? 0;
+    const before = Date.now();
+    expect(at(new Date(0))).toBeGreaterThanOrEqual(before);
+    expect(at(new Date(Number.NaN))).toBeGreaterThanOrEqual(before);
+    expect(at(undefined)).toBeGreaterThanOrEqual(before);
+    expect(at(new Date(1_790_000_000_000))).toBe(1_790_000_000_000);
+  });
+
   it("drops from=0 protobuf default echoes", () => {
     expect(
       buildInboundMessage({

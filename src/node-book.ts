@@ -10,6 +10,7 @@ import type { MeshtasticSenderIdentity } from "./types.js";
 import {
   LOCAL_STATS_NOISE_FLOOR_FIELD,
   LOCAL_STATS_NUM_TX_DROPPED_FIELD,
+  readIsLoraPacket,
   readUnknownInt32,
   readUnknownUint32,
 } from "./unknown-fields.js";
@@ -26,7 +27,8 @@ import {
  * Timestamp rule: `lastHeard` only ever comes from the radio's own NodeInfo
  * value or from a live MeshPacket's rxTime. The library stamps the replayed
  * position and user events with the current time, so those are never used as
- * "heard" evidence.
+ * "heard" evidence. Firmware 2.8 also replays stored positions and telemetry
+ * as MeshPackets after the config download; see isReplayedNodeState.
  */
 export type MeshtasticNodeRecord = {
   /** Node id in Meshtastic notation, e.g. "!a1b2c3d4". */
@@ -87,7 +89,7 @@ export type MeshtasticDeviceMetrics = {
   /** The node's own transmit share of the last hour, percent. */
   airUtilTx?: number;
   uptimeSeconds?: number;
-  /** Epoch seconds the gateway received these live; missing when they came from the connect replay. */
+  /** Epoch seconds the gateway received these live; missing when they came from the radio's node database. */
   at?: number;
 };
 
@@ -762,7 +764,13 @@ function decodeLocalStats(value: unknown): Omit<MeshtasticLocalStats, "at"> | nu
  * node's entry, and so do the readings of a weather sensor; LocalStats are accepted only from this gateway's own radio,
  * which sends them to the connected client (never over the air).
  */
-export function recordTelemetry(accountId: string, packet: unknown, nowSeconds?: number): void {
+export function recordTelemetry(
+  accountId: string,
+  packet: unknown,
+  nowSeconds?: number,
+  /** The packet came from the radio's node database (isReplayedNodeState). */
+  replayed = false,
+): void {
   if (!packet || typeof packet !== "object") return;
   const p = packet as { from?: unknown; data?: { variant?: { case?: unknown; value?: unknown } } };
   if (!validNodeNum(p.from)) return;
@@ -773,11 +781,16 @@ export function recordTelemetry(accountId: string, packet: unknown, nowSeconds?:
     if (!metrics) return;
     const state = upsert(accountId, p.from);
     if (!state) return;
-    state.deviceMetrics = { ...metrics, at: now };
+    // Same rule as in recordNodeInfo: stored metrics have no time of their own
+    // and never replace a live sample.
+    if (replayed && state.deviceMetrics?.at !== undefined) return;
+    state.deviceMetrics = replayed ? metrics : { ...metrics, at: now };
     markChanged(accountId);
     return;
   }
   if (variant?.case === "environmentMetrics") {
+    // A reading always carries its receive time, and a replayed one has none.
+    if (replayed) return;
     const environment = decodeEnvironment(variant.value);
     if (!environment) return;
     const state = upsert(accountId, p.from);
@@ -821,8 +834,21 @@ export function recordPosition(accountId: string, packet: unknown): void {
 }
 
 /**
- * Raw MeshPacket (live traffic only; the connect replay never emits these).
- * The only source of fresh "heard" evidence between connects.
+ * True for a packet firmware 2.8 builds from its node database. After the
+ * config download it sends the stored position, telemetry and status of every
+ * node as an ordinary broadcast (PhoneAPI::makeReplay*Packet), marked as heard
+ * over LoRa. Only the RSSI is missing, which a packet that really came over
+ * LoRa always has. rx_time is when the node was last heard, or absent when the
+ * radio has no clock.
+ */
+export function isReplayedNodeState(packet: unknown): boolean {
+  if (!packet || typeof packet !== "object") return false;
+  const p = packet as { to?: unknown; rxRssi?: unknown };
+  return p.to === 0xffffffff && !p.rxRssi && readIsLoraPacket(packet);
+}
+
+/**
+ * Raw MeshPacket. The only source of fresh "heard" evidence between connects.
  */
 export function recordMeshPacket(accountId: string, packet: unknown, nowSeconds?: number): void {
   if (!packet || typeof packet !== "object") return;
@@ -831,7 +857,10 @@ export function recordMeshPacket(accountId: string, packet: unknown, nowSeconds?
   const state = upsert(accountId, p.from);
   if (!state) return;
   const now = nowSeconds ?? Math.floor(Date.now() / 1000);
-  const rx = finite(p.rxTime) && p.rxTime > 0 ? p.rxTime : now;
+  // A replayed packet without a receive time says nothing about when the node
+  // was heard; a live one was heard just now.
+  const unknownTime = isReplayedNodeState(packet) ? 0 : now;
+  const rx = finite(p.rxTime) && p.rxTime > 0 ? p.rxTime : unknownTime;
   // A node clock far in the future must not pin the entry as "heard forever".
   const heard = Math.min(rx, now + 300);
   if (heard > state.lastHeard) state.lastHeard = heard;
@@ -1749,15 +1778,23 @@ export function subscribeNodeBook(
   hook("onNodeInfoPacket", (p) => recordNodeInfo(accountId, p));
   hook("onUserPacket", (p) => recordUser(accountId, p));
   hook("onPositionPacket", (p) => recordPosition(accountId, p));
+  // The typed telemetry event has no transport fields. The library dispatches
+  // the raw packet first, synchronously, so remember the last replayed one.
+  let replayed: { from?: unknown; id?: unknown } | undefined;
   hook("onMeshPacket", (p) => {
+    replayed = isReplayedNodeState(p) ? (p as { from?: unknown; id?: unknown }) : undefined;
     recordMeshPacket(accountId, p);
     const packet = p as { from?: unknown; viaMqtt?: unknown; payloadVariant?: unknown };
-    // What the node sent itself or got over the internet did not reach it by radio.
-    if (validNodeNum(packet?.from) && packet.from !== selfNums.get(accountId) && packet.viaMqtt !== true) {
+    // What the node sent itself, replayed from its memory or got over the internet did not reach it by radio.
+    if (!replayed && validNodeNum(packet?.from) && packet.from !== selfNums.get(accountId) && packet.viaMqtt !== true) {
       countPacket(accountId, packetKindOf(packet.payloadVariant));
     }
   });
-  hook("onTelemetryPacket", (p) => recordTelemetry(accountId, p));
+  hook("onTelemetryPacket", (p) => {
+    const t = p as { from?: unknown; id?: unknown } | undefined;
+    const isReplay = replayed !== undefined && t?.from === replayed.from && t?.id === replayed.id;
+    recordTelemetry(accountId, p, undefined, isReplay);
+  });
   hook("onMyNodeInfo", (p) =>
     setNodeBookSelf(accountId, (p as { myNodeNum?: number } | undefined)?.myNodeNum),
   );

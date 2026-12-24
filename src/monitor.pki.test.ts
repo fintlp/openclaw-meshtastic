@@ -8,6 +8,7 @@ import {
   crc32ForNodeKey,
   flushNodeBookWrites,
   getNodeKeyPin,
+  recentKeyMismatches,
   getRepinMarker,
   observeNodeKey,
   resetNodeBookForTests,
@@ -272,6 +273,19 @@ describe("monitor PKI sender identity (issue #7)", () => {
     expect(getNodeKeyPin("default", num)?.publicKey).toBe(
       Buffer.from(key(0x11)).toString("base64"),
     );
+    abortController.abort();
+    await monitorPromise;
+  });
+
+  it("ignores the recipient key on the radio's copy of the gateway's own DM (firmware 2.8)", async () => {
+    const { consoleLogSpy, subs, abortController, monitorPromise } = await startMonitor();
+    for (const fn of subs.onNodeInfoPacket ?? []) {
+      fn({ num: MY_NUM, user: { longName: "Gateway", publicKey: key(0x11) } } as never);
+    }
+    fireRawMeshPacket(subs, decodedPkiPacket({ from: MY_NUM, to: SENDER, publicKey: key(0x22) }));
+    expect(recentKeyMismatches("default")).toEqual([]);
+    expect(consoleLogSpy).not.toHaveBeenCalledWith(expect.stringContaining("pki key mismatch"));
+    expect(getNodeKeyPin("default", MY_NUM)?.publicKey).toBe(Buffer.from(key(0x11)).toString("base64"));
     abortController.abort();
     await monitorPromise;
   });

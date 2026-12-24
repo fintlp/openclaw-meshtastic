@@ -159,6 +159,15 @@ type SensorPacket = {
   data?: Uint8Array;
 };
 
+/** Below this (2020-09-13) the radio had no clock; firmware 2.8 then omits rx_time. */
+const MIN_PLAUSIBLE_RX_TIME_MS = 1_600_000_000_000;
+
+/** Receive time from the radio, or now when the radio did not know the time. */
+function receivedAtMs(rxTime: Date | undefined): number {
+  const at = rxTime?.getTime?.();
+  return at !== undefined && at >= MIN_PLAUSIBLE_RX_TIME_MS ? at : Date.now();
+}
+
 export function buildInboundMessage(params: {
   packet: MeshtasticPacket;
   myNodeNum: number | null;
@@ -195,7 +204,7 @@ export function buildInboundMessage(params: {
     senderId,
     ...(params.senderIdentity ? { senderIdentity: params.senderIdentity } : {}),
     text,
-    timestamp: params.packet.rxTime?.getTime?.() ?? Date.now(),
+    timestamp: receivedAtMs(params.packet.rxTime),
     isGroup,
     meshChannel,
     replyToId: String(params.packet.id),
@@ -972,8 +981,11 @@ export function monitorMeshtasticProvider(
               // Dropped encrypted+pki packets do NOT feed the keybook.
               const pkiEncrypted = meshPacket.pkiEncrypted === true;
               const publicKey = meshtasticKeyBytesToBase64(meshPacket.publicKey) ?? undefined;
+              // The radio's copy of a DM the gateway sent carries the
+              // RECIPIENT's key (firmware 2.8 hands it over decoded). It says
+              // nothing about our own key.
               const observation =
-                pkiEncrypted && publicKey
+                pkiEncrypted && publicKey && meshPacket.from !== handle.myNodeNum
                   ? (observeNodeKey(account.accountId, meshPacket.from, publicKey, "pki-packet") ??
                     undefined)
                   : undefined;

@@ -16,6 +16,14 @@ Added
 Fixed
 
 - The noise floor of the own radio is read again from its status reports. The Meshtastic library decodes received packets with an older protocol version that does not know this value, so it was always missing: in the station statistics, on the dashboard, in the report and in the station history. The count of packets the radio dropped before sending was missing for the same reason. A station history has noise values only from this version on.
+- Long answers arrive complete on fast links. The radio takes one text every 2 seconds and refuses the next one (firmware 2.7.4 and newer). When the confirmation for part one came back faster than that, the rest of the answer was not sent. Two answers at the same time had the same problem. The plugin now keeps 2.3 seconds between texts and retries a refused one once.
+- Firmware 2.8: the log no longer reports a key mismatch for the gateway's own node after it sent a direct message.
+- Firmware 2.8: positions, battery values and weather readings that the radio sends from its memory after connecting no longer count as just received.
+- A message received while the radio has no clock now carries the current time instead of 1970.
+
+Changed
+
+- Documentation: a new guide for upgrading nodes to firmware 2.8, which gives every node a new id (docs/FIRMWARE-2.8.md). The plugin was run against the real 2.7.26 and 2.8.3 firmware with a simulated radio.
 
 ## 2026.12.15 - 2026-12-24
 
