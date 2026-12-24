@@ -76,7 +76,7 @@ Enable plaintext excerpts only when you need short-lived debugging and trust log
 | `transport` | Package | Typical use |
 | ----------- | ------- | ----------- |
 | `tcp` (default) | `@meshtastic/transport-node` | Native protobuf TCP on port **4403** (firmware Wi‑Fi, or [go-meshtastic-serial2tcp](https://github.com/skrashevich/go-meshtastic-serial2tcp)) |
-| `http` | `@meshtastic/transport-http` | Node firmware web server API on port **80** (HTTPS 443, self-signed). Not yet tested on a live node |
+| `http` | `@meshtastic/transport-http` | Node firmware web server API on port **80** (HTTPS 443, self-signed). Receiving tested on a live node; not suited for DMs yet, see below |
 | `serial` | `@meshtastic/transport-node-serial` | USB serial on the Gateway host (`/dev/ttyUSB0`, etc.) |
 
 All modes use `@meshtastic/core` `MeshDevice` with the shared Meshtastic protobuf definitions.
@@ -84,6 +84,8 @@ All modes use `@meshtastic/core` `MeshDevice` with the shared Meshtastic protobu
 ### HTTP (`transport: "http"`)
 
 ESP32 nodes with WiFi serve the API on port **80** (and HTTPS on 443 with a self-signed certificate the gateway does not trust). The firmware does not start the web server when the display mode is COLOR or the build excludes it. Linux `meshtasticd` serves HTTPS on 9443 by default. Packets arrive decrypted by the node. The web server has no login, so the network advice in the README section "Network exposure" applies to it too.
+
+**Direct messages over HTTP are not usable with the default settings.** On this transport the plugin does not read the PKI proof of a packet yet. A DM from a node whose key the plugin already knows is therefore dropped with the log reason `known-key-unverified`, and any other DM is held for the owner. The node itself hands over its list of known keys at the start, so most DMs fall under the first case. Keep the strict defaults and use TCP or serial for DMs. After a connect the node first sends its station list, one message per request: with 250 stations this took about a minute, and messages that arrive in that time show up late.
 
 ```json5
 {
@@ -160,6 +162,10 @@ AES-CCM channels (`ChannelSettings.use_aead`, firmware 2.8, experimental upstrea
 `aes-ctr` or `aes-ccm`) in the `node channels:` gateway log line at connect, in the account
 status as `meshChannels`, and in the channel directory names. The tag proves the sender holds
 the channel key, not which node sent the packet, so the sender grade stays `psk-grade`.
+
+A primary channel without a name of its own keeps an empty `name` in `meshChannels`. Its
+`presetName` holds what the apps show instead, for example `LongFast`, or `Custom` when the node
+uses no preset. It is for display only.
 
 ### Outbound DMs (PKI only)
 
@@ -639,6 +645,7 @@ This plugin supports both via official transports; you are not limited to a sing
 | `groupLog` | object | `{ retentionHours: 72, maxBytes: 5242880, reactions: false, respectOkToMqtt: false, ownNodes: [] }` | Group log settings: `reactions` also logs emoji reactions, `retentionHours` 1 to 8760, `maxBytes` 65536 to 104857600, `respectOkToMqtt: true` skips default-key channel texts whose sender did not set OK to MQTT, `ownNodes` are always logged |
 | `inboundTurnBudget` | object | on, follows the send limits: 10 per sender, 26 per account / 10 min on LongFast | Caps admitted agent turns. Default derived from `sessionSendRateLimit` (per sender) and the effective `sendRateLimit` (per account, follows `airtimeBudget`); `perSender`, `perAccount` and `windowMs` can only tighten it. Excess is dropped before routing with one log line per sender and window. Replays are not charged. |
 | `groupAlerts` | object | `{ enabled: false, keywords: [], maxPerHour: 6 }` | Keyword alerts: logged group texts that contain a keyword (whole word, any case, text only) are appended to `state/meshtastic-group-alerts.jsonl` for an owner automation. Up to 50 keywords of 2 to 64 characters, optional `channels` (0 to 7), `maxPerHour` 1 to 60. Nothing on air, no agent turn. See [GROUP-LOG.md](GROUP-LOG.md) |
+| `radioAlerts` | object | `{ enabled: false, watchNodes: [] }` | Warnings when the noise floor rises, reception drops, a watched node goes quiet or a battery is low. Written to `state/meshtastic-radio-alerts.jsonl` for an automation to forward; nothing on air. Needs `stationHistoryDays` of 14 or more for noise and reception. Limits can be set per node. See [RADIO-WARNINGS.md](RADIO-WARNINGS.md) |
 | `sensorAlerts` | object | `{ enabled: false, allowFrom: [], minIntervalMs: 300000 }` | Detection-sensor packets from the listed node ids become a note in the main agent session (no agent turn, nothing on air). No wildcard; one note per node per `minIntervalMs` (min 10000). Packets are unverified. See README "Sensor alerts". |
 | `groupAllowFrom` | array    | `[]`          | Allowed broadcast senders (empty + allowlist = nobody admitted, fail-closed) |
 | `groups`         | object   | `{}`          | Per-channel policy (`channel:0`, etc.) |

@@ -1,9 +1,12 @@
 import { airtimeBudgetMs, airtimeUsedMs, getNodeAirtime, resolveAirtimeBudget, type AirtimeBudgetConfig } from "./airtime.js";
+import { readLinkState } from "./link-state.js";
+import { readRadioAlertState, radioWarningsView, type RadioWarnings } from "./radio-alerts.js";
+import { collectRadioReadings, resolveRadioAlertPolicy, type MeshtasticRadioAlertsConfig } from "./radio-alerts-source.js";
 import { reportCredit, type ReportCredit } from "./credit.js";
 import { statSync } from "node:fs";
 import { getGroupLogPath, readGroupLogEntries, type GroupLogEntry } from "./group-log.js";
 import { buildNodeBook, readNodeBook, type MeshtasticNodeBookFile, type MeshtasticNodeRecord } from "./node-book.js";
-import { resolveStationHistoryDays, stationHistoryDays, type StationHistoryDay } from "./station-history.js";
+import { readStationHistory, resolveStationHistoryDays, stationHistoryDays, type StationHistoryDay } from "./station-history.js";
 
 /**
  * Read-only dashboard feed (B-50).
@@ -36,6 +39,7 @@ export type DashboardAccountInput = {
   groupMonitorMode?: string;
   groupLogRetentionHours?: number;
   stationHistoryDays?: number;
+  radioAlerts?: MeshtasticRadioAlertsConfig;
   reportFooter?: boolean;
 };
 
@@ -100,6 +104,12 @@ export type DashboardAccount = {
     perChannel: Array<{ channel: string; count: number }>;
     topSenders: Array<{ name: string; count: number }>;
   };
+  /** Connection between the gateway and the radio; missing until the first connect. */
+  link?: { connected: boolean; since?: string; restarts?: number };
+  /** Hourly lines of the station history inside `hours`, oldest first; `days` 0 = off. Only in the dashboard feed. */
+  history?: { days: number; rows: Array<{ ts: string; gauges: Record<string, number> }> };
+  /** Open and past radio warnings. Only in the dashboard feed. */
+  warnings?: RadioWarnings;
   /** Daily numbers, only when stationHistoryDays is on. */
   stationHistory?: { retentionDays: number; days: StationHistoryDay[] };
   nodes: DashboardNodeRow[];
@@ -365,6 +375,36 @@ function stationHistory(input: DashboardAccountInput, days: number, nowMs: numbe
   return { retentionDays, days: rows };
 }
 
+function safe<T>(fn: () => T, fallback: T): T {
+  try {
+    return fn();
+  } catch {
+    return fallback;
+  }
+}
+
+function hourlyHistory(input: DashboardAccountInput, hours: number, nowMs: number): NonNullable<DashboardAccount["history"]> {
+  const days = resolveStationHistoryDays(input.stationHistoryDays);
+  const inWindow = ({ ts }: { ts: string }) => {
+    const age = nowMs - Date.parse(ts);
+    return age <= hours * HOUR_S * 1000 && age >= -HOUR_S * 1000;
+  };
+  const rows = days > 0 ? safe(() => readStationHistory(input.accountId).filter(inWindow), []) : [];
+  return { days, rows: rows.map(({ ts, gauges }) => ({ ts, gauges })) };
+}
+
+function warnings(input: DashboardAccountInput, nowMs: number): RadioWarnings {
+  const config = input.radioAlerts;
+  const policy = resolveRadioAlertPolicy(config);
+  const off = () => radioWarningsView(undefined, { nodes: [] }, policy);
+  return config?.enabled === true
+    ? safe(
+        () => radioWarningsView(readRadioAlertState(input.accountId), collectRadioReadings(input.accountId, config, nowMs), policy),
+        { ...off(), enabled: true },
+      )
+    : off();
+}
+
 export function buildDashboardAccount(input: DashboardAccountInput, hours: number, nowMs: number, historyDays?: number): DashboardAccount {
   const nowS = Math.floor(nowMs / 1000);
   const book = loadBook(input.accountId);
@@ -381,7 +421,11 @@ export function buildDashboardAccount(input: DashboardAccountInput, hours: numbe
   if (historyDays !== undefined) {
     const history = stationHistory(input, historyDays, nowMs);
     if (history) account.stationHistory = history;
+    account.history = hourlyHistory(input, hours, nowMs);
+    account.warnings = warnings(input, nowMs);
   }
+  const link = readLinkState(input.accountId);
+  if (link) account.link = link;
   if (self) {
     const m = self.deviceMetrics;
     account.own = {
