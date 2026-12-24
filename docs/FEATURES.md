@@ -14,7 +14,7 @@ Everything this plugin can do, on one page: what it is, whether it is on, how to
 - [Who gets in](#who-gets-in): pairing, end-to-end encryption, identity check, approvals tied to keys, held weak DMs, key rotation, replay protection, access tiers, security audit
 - [Airtime and flood protection](#airtime-and-flood-protection): airtime budget, busy channel brake, send limits, turn budget
 - [Reliability](#reliability): messages survive a restart, link watchdog, crash protection
-- [Monitoring and reports](#monitoring-and-reports): node book, dashboard, report, map, history, summaries, alerts
+- [Monitoring and reports](#monitoring-and-reports): node book, dashboard, report, map, history, radio warnings, summaries, alerts
 - [Commands and skills](#commands-and-skills)
 - [Not possible, on purpose](#not-possible-on-purpose)
 
@@ -23,7 +23,7 @@ Everything this plugin can do, on one page: what it is, whether it is on, how to
 | Feature | Default | Setting or command | More | Tests |
 | --- | --- | --- | --- | --- |
 | Connect over TCP | on, port 4403 | `transport`, `host`, `port` | [Transports](meshtastic.md#transport-modes) | `transport`, `stream-framing`, `device-client.configure` |
-| Connect over HTTP or HTTPS. Works again **(next)**, not tested on a real node yet | off | `transport: "http"`, `tls` | [HTTP](meshtastic.md#http-transport-http) | `device-client.http`, `device-client.http-node`, `monitor.http` |
+| Connect over HTTP or HTTPS. HTTP is tested on a real node. Direct messages do not work over it with the default settings | off | `transport: "http"`, `tls` | [HTTP](meshtastic.md#http-transport-http) | `device-client.http`, `device-client.http-node`, `monitor.http` |
 | Connect over USB serial. Not tested on a real node yet | off | `transport: "serial"`, `serialPath`, `baudRate` | [Serial](meshtastic.md#serial-transport-serial) | `transport`, `stream-framing` |
 | Setup wizard that checks the node before it saves anything | - | `openclaw onboard` | [First DM](../README.md#from-a-node-on-your-lan-to-your-first-dm-in-3-minutes) | `setup-detect`, `setup-core`, `setup-group-write` |
 | Setup in one line | - | `openclaw channels add meshtastic` | [First DM](../README.md#from-a-node-on-your-lan-to-your-first-dm-in-3-minutes) | `setup-contract` |
@@ -68,7 +68,7 @@ Listening and transmitting are two separate switches, and both are off.
 | New contacts need your approval | on | `dmPolicy: "pairing"`, `allowFrom`, `openclaw pairing approve` | [DM policies](meshtastic.md#dm-policies) | `inbound.behavior` |
 | Replies go out only with end-to-end encryption (PKI) | on, no switch | - | [Outbound DMs](meshtastic.md#outbound-dms-pki-only) | `send.pki`, `pki-dm.encode`, on air: `cli-dm-unknown-key` |
 | Check that a sender is who the number says | on | `dmIdentity`, `commandIdentity`, `pairingIdentity`, `pkiMismatch` | [Trust model](meshtastic.md#sender-identity-trust-model) | `identity-gate`, `mcp07-identity-gate`, `monitor.pki` |
-| An approval counts for one key of a node, not only for its number **(next)** | on | `approvalIdentity` | [Approvals and keys](meshtastic.md#approvals-and-node-keys) | `approval-keys`, `monitor.approval-key` |
+| An approval counts for one key of a node, not only for its number | on | `approvalIdentity` | [Approvals and keys](meshtastic.md#approvals-and-node-keys) | `approval-keys`, `monitor.approval-key` |
 | Weakly encrypted DMs wait for the owner | on | `weakDmHold`, `/meshtastic_approve`, `/meshtastic_deny` | [Held DMs](meshtastic.md#held-weak-encryption-dms) | `weak-dm-hold`, `weak-dm-notify`, on air: `weak-dm` |
 | Accept a new key after a reset, or confirm a key by hand | - | `pkiRepin`, `pkiManuallyVerified` | [Key book](meshtastic.md#key-book-sender-key-pins) | `node-book.keys` |
 | Mark signed channel messages (node firmware 2.8) | on | - | [Trust model](meshtastic.md#sender-identity-trust-model) | `monitor.signed`, `signed-grade` |
@@ -108,6 +108,7 @@ All of it reads what the radio already knows. Nothing goes on air, and alerts go
 | Station report as a picture or PDF | on request | `meshtastic.dashboard.report` | [Report](DASHBOARDS.md#station-report) | `dashboard` |
 | Station map, drawn offline | on request | ask the agent | [Map](DASHBOARDS.md#station-map) | `station-map` |
 | Station history: one line of numbers per hour | off | `stationHistoryDays` | [History](DASHBOARDS.md#station-history) | `station-history` |
+| Warn when noise or reception gets worse, a node of yours goes silent, or a battery is low **(next)** | off | `radioAlerts`, noise and reception also need `stationHistoryDays` | [Radio warnings](RADIO-WARNINGS.md) | `radio-alerts`, `radio-alerts-source`, `monitor.radio-alerts` |
 | Summary of the channels, every hour or every evening | off | group log and an automation | [Recipe](../bundled-skills/meshtastic-operate/monitor-recipe.md) | `group-log` |
 | Alert when a word is written on a channel | off | `groupAlerts` | [Keyword alerts](GROUP-LOG.md#keyword-alerts-groupalerts-off-by-default) | `group-alerts` |
 | Alert from a detection sensor | off | `sensorAlerts` | [Sensor alerts](../README.md#sensor-alerts-off-by-default) | `sensor-alerts`, `monitor.sensor` |
