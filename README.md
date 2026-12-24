@@ -448,6 +448,7 @@ Keep the radio firmware, OpenClaw and this plugin up to date. Each minimum below
 
 ## Documentation
 
+- [docs/FEATURES.md](docs/FEATURES.md): every feature on one page, with its default, its setting and its tests.
 - [docs/meshtastic.md](docs/meshtastic.md): full configuration reference.
 - [bundled-skills/meshtastic-operate](bundled-skills/meshtastic-operate/SKILL.md): operator skill shipped with the plugin. Run `/meshtastic-operate` from an owner channel for status, pairing, updates and troubleshooting. Telegram shows it as `/meshtastic_operate`, because Telegram command names allow only letters, digits and underscores. It also loads on its own when you ask an owner channel about the mesh, and refuses requests that come in over the mesh.
   If `/meshtastic-operate` is missing after install: `openclaw doctor --fix` run before `channels.meshtastic` was configured switches the skill off, and it stays off after you configure the channel (host behaviour). Turn it back on with `openclaw config set skills.entries.meshtastic-operate.enabled true --strict-json`, then restart the gateway.
