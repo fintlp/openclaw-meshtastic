@@ -6,6 +6,12 @@ import { cleanMeshName } from "./mesh-text.js";
 import { formatMeshtasticNodeId } from "./normalize.js";
 import { pluginStateDir } from "./state-dir.js";
 import type { MeshtasticSenderIdentity } from "./types.js";
+import {
+  LOCAL_STATS_NOISE_FLOOR_FIELD,
+  LOCAL_STATS_NUM_TX_DROPPED_FIELD,
+  readUnknownInt32,
+  readUnknownUint32,
+} from "./unknown-fields.js";
 
 /**
  * Agent-readable node book (#15): every node the radio knows, with names,
@@ -473,6 +479,14 @@ export function getNodeLongName(accountId: string, num: number): string | undefi
   return name ? name : undefined;
 }
 
+/** Last-heard time and device metrics of one node, or of the own radio without `num`. Read-only: never creates an entry. */
+export function readLiveNode(
+  accountId: string,
+  num = selfNums.get(accountId),
+): Pick<MeshtasticNodeRecord, "lastHeard" | "deviceMetrics"> | undefined {
+  return num === undefined ? undefined : books.get(accountId)?.get(num);
+}
+
 /** Evict the least-recently-heard node that is not this account's self node. */
 function evictOldestNonSelf(book: Map<number, NodeState>, accountId: string): boolean {
   let oldestNum: number | null = null;
@@ -694,10 +708,16 @@ function decodeLocalStats(value: unknown): Omit<MeshtasticLocalStats, "at"> | nu
   if (!value || typeof value !== "object") return null;
   const v = value as Record<string, unknown>;
   const out: Omit<MeshtasticLocalStats, "at"> = {};
+  // @meshtastic/core 2.6.7 decodes with an older schema that ends before these two.
+  const newer: Record<string, unknown> = {
+    numTxDropped: readUnknownUint32(value, LOCAL_STATS_NUM_TX_DROPPED_FIELD),
+    noiseFloor: readUnknownInt32(value, LOCAL_STATS_NOISE_FLOOR_FIELD),
+  };
   for (const key of LOCAL_STATS_KEYS) {
-    const n = v[key];
+    const n = v[key] ?? newer[key];
     if (!finite(n)) continue;
-    if (key === "noiseFloor" ? n < -200 || n > 0 : n < 0 || n > 0xffffffff) continue;
+    // A noise floor of 0 is protobuf for "not measured".
+    if (key === "noiseFloor" ? n < -200 || n >= 0 : n < 0 || n > 0xffffffff) continue;
     out[key] = key === "channelUtilization" || key === "airUtilTx" ? Math.round(n * 100) / 100 : n;
   }
   return Object.keys(out).length > 0 ? out : null;
