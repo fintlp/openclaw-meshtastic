@@ -6,6 +6,17 @@ This fork (`fintlp/openclaw-meshtastic`) is the maintained line; upstream
 (`skrashevich/openclaw-meshtastic`) has been dormant since May 2026. Fixes
 are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
+## Unreleased
+
+Security
+
+- HTTP transport: the plugin now reads the PKI proof of a packet (pki_encrypted and the sender's key), as on TCP and serial. Before, every DM over HTTP counted as unproven: a DM from a node with a known key was dropped with known-key-unverified, any other DM was held. Now a PKI DM whose key matches is graded pki-verified and follows the same rules as over TCP. Defaults do not change, and a DM that only claims a node number is still dropped or held. Signed broadcasts (firmware 2.8) get their grade over HTTP too. The startup warning about transport=http is gone. Tested against a simulated node.
+
+Fixed
+
+- HTTP transport: the log line with the node's channels now comes when the node has sent them. Before, it said "none reported", because it was written while the station list was still loading. Marks from pkiManuallyVerified are set at that point too.
+- HTTP transport: packets that the node could not decrypt are now logged as dropped, and the sender's OK to MQTT flag is read, both as on TCP.
+
 ## 2026.12.15 - 2026-12-24
 
 Upgrade notes

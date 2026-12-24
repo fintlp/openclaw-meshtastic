@@ -305,7 +305,6 @@ export function monitorMeshtasticProvider(
       for (const { line } of identityGateStartupLines({
         accountId: account.accountId,
         accountConfig: account.config,
-        transport: account.transport,
         coreConfig: cfg,
       })) {
         console.log(line);
@@ -454,8 +453,7 @@ export function monitorMeshtasticProvider(
         return senderIdentityFromSignedClaim(account.accountId, from);
       }
       if (!prov || !prov.pkiEncrypted) {
-        // Channel-PSK or cleartext provenance (or the HTTP transport, whose
-        // decryption path is not wired here): convenience-grade identity.
+        // Channel-PSK or cleartext provenance: convenience-grade identity.
         return { grade: "psk-grade" };
       }
       if (!prov.publicKey || !prov.observation) {
@@ -938,79 +936,77 @@ export function monitorMeshtasticProvider(
     );
 
     let encryptedDropCount = 0;
-    if (account.transport !== "http") {
-      unsubscribers.push(
-        handle.device.events.onMeshPacket.subscribe(
-          (meshPacket: {
-            id: number;
-            from: number;
-            to: number;
-            channel: number;
-            rxTime: number;
-            pkiEncrypted?: boolean;
-            publicKey?: Uint8Array;
-            payloadVariant: { case: string; value: unknown };
-          }) => {
-            opts.statusSink?.({
-              lastEventAt: Date.now(),
-              lastTransportActivityAt: Date.now(),
+    unsubscribers.push(
+      handle.device.events.onMeshPacket.subscribe(
+        (meshPacket: {
+          id: number;
+          from: number;
+          to: number;
+          channel: number;
+          rxTime: number;
+          pkiEncrypted?: boolean;
+          publicKey?: Uint8Array;
+          payloadVariant: { case: string; value: unknown };
+        }) => {
+          opts.statusSink?.({
+            lastEventAt: Date.now(),
+            lastTransportActivityAt: Date.now(),
+          });
+          if (meshPacket.payloadVariant.case === "decoded") {
+            // Group log consent: remember the sender's bitfield (OK to MQTT).
+            const decodedData = meshPacket.payloadVariant.value as { bitfield?: number } | undefined;
+            recordBitfield(meshPacket.from, meshPacket.id, decodedData?.bitfield);
+            // Issue #7: record provenance for the typed-event graders. The
+            // library strips pki_encrypted/public_key from typed metadata,
+            // but this raw event fires synchronously first (verified in
+            // @meshtastic/core 2.6.7 handleMeshPacket), so grading at
+            // onMessagePacket time is race-free. A PKI packet's key is
+            // first-seen-pinned here too (firmware-vouched provenance).
+            // Dropped encrypted+pki packets do NOT feed the keybook.
+            const pkiEncrypted = meshPacket.pkiEncrypted === true;
+            const publicKey = meshtasticKeyBytesToBase64(meshPacket.publicKey) ?? undefined;
+            const observation =
+              pkiEncrypted && publicKey
+                ? (observeNodeKey(account.accountId, meshPacket.from, publicKey, "pki-packet") ??
+                  undefined)
+                : undefined;
+            if (observation) {
+              // #33: a pin created live for a manually listed node gets the
+              // operator mark immediately — waiting for the next restart
+              // would strand continuity DMs of a verified contact.
+              markIfManualListed(meshPacket.from);
+            }
+            recordProvenance(meshPacket.from, meshPacket.id, {
+              pkiEncrypted,
+              publicKey,
+              observation,
+              xeddsaSigned: readXeddsaSigned(meshPacket),
             });
-            if (meshPacket.payloadVariant.case === "decoded") {
-              // Group log consent: remember the sender's bitfield (OK to MQTT).
-              const decodedData = meshPacket.payloadVariant.value as { bitfield?: number } | undefined;
-              recordBitfield(meshPacket.from, meshPacket.id, decodedData?.bitfield);
-              // Issue #7: record provenance for the typed-event graders. The
-              // library strips pki_encrypted/public_key from typed metadata,
-              // but this raw event fires synchronously first (verified in
-              // @meshtastic/core 2.6.7 handleMeshPacket), so grading at
-              // onMessagePacket time is race-free. A PKI packet's key is
-              // first-seen-pinned here too (firmware-vouched provenance).
-              // Dropped encrypted+pki packets do NOT feed the keybook.
-              const pkiEncrypted = meshPacket.pkiEncrypted === true;
-              const publicKey = meshtasticKeyBytesToBase64(meshPacket.publicKey) ?? undefined;
-              const observation =
-                pkiEncrypted && publicKey
-                  ? (observeNodeKey(account.accountId, meshPacket.from, publicKey, "pki-packet") ??
-                    undefined)
-                  : undefined;
-              if (observation) {
-                // #33: a pin created live for a manually listed node gets the
-                // operator mark immediately — waiting for the next restart
-                // would strand continuity DMs of a verified contact.
-                markIfManualListed(meshPacket.from);
-              }
-              recordProvenance(meshPacket.from, meshPacket.id, {
-                pkiEncrypted,
-                publicKey,
-                observation,
-                xeddsaSigned: readXeddsaSigned(meshPacket),
-              });
-              return;
-            }
-            if (meshPacket.payloadVariant.case !== "encrypted") {
-              return;
-            }
-            // #89: the node delivers its own channels and PKI DMs decoded, on
-            // every transport (one PhoneAPI). A packet that is still encrypted
-            // here belongs to a channel the node does not carry (no channel hash
-            // matched), or is a DM the node could not decrypt. The plugin holds
-            // no key the node lacks, so it never decrypts: drop it. The first
-            // drop per connection goes to gateway.log (console.log; child-logger
-            // info lines never reach it), the rest to debug.
-            encryptedDropCount += 1;
-            const line =
-              `[${account.accountId}] dropping encrypted packet ${meshPacket.id} from ${formatMeshtasticNodeId(meshPacket.from)}: ` +
-              `the node could not decode it (a channel it does not carry, or a DM it cannot decrypt); ` +
-              `the plugin never decrypts mesh traffic itself`;
-            if (encryptedDropCount === 1) {
-              console.log(`${line} (further drops are logged at debug level)`);
-            } else {
-              logger.debug?.(line);
-            }
-          },
-        ),
-      );
-    }
+            return;
+          }
+          if (meshPacket.payloadVariant.case !== "encrypted") {
+            return;
+          }
+          // #89: the node delivers its own channels and PKI DMs decoded, on
+          // every transport (one PhoneAPI). A packet that is still encrypted
+          // here belongs to a channel the node does not carry (no channel hash
+          // matched), or is a DM the node could not decrypt. The plugin holds
+          // no key the node lacks, so it never decrypts: drop it. The first
+          // drop per connection goes to gateway.log (console.log; child-logger
+          // info lines never reach it), the rest to debug.
+          encryptedDropCount += 1;
+          const line =
+            `[${account.accountId}] dropping encrypted packet ${meshPacket.id} from ${formatMeshtasticNodeId(meshPacket.from)}: ` +
+            `the node could not decode it (a channel it does not carry, or a DM it cannot decrypt); ` +
+            `the plugin never decrypts mesh traffic itself`;
+          if (encryptedDropCount === 1) {
+            console.log(`${line} (further drops are logged at debug level)`);
+          } else {
+            logger.debug?.(line);
+          }
+        },
+      ),
+    );
 
     unsubscribers.push(
       handle.device.events.onMessagePacket.subscribe((packet: MeshtasticPacket) => {
@@ -1104,10 +1100,18 @@ export function monitorMeshtasticProvider(
       }),
     );
 
+    let connectReplayDone = false;
+    let onConnectReplayDone: (() => void) | null = null;
     unsubscribers.push(
       handle.device.events.onDeviceStatus.subscribe((status: unknown) => {
         const name = statusName(status);
         const now = Date.now();
+        if (status === Types.DeviceStatusEnum.DeviceConfigured) {
+          connectReplayDone = true;
+          const run = onConnectReplayDone;
+          onConnectReplayDone = null;
+          run?.();
+        }
         if (
           status === Types.DeviceStatusEnum.DeviceConnected ||
           status === Types.DeviceStatusEnum.DeviceConfigured ||
@@ -1210,36 +1214,44 @@ export function monitorMeshtasticProvider(
       );
     }
 
-    // Operator manual-verification marks (issue #7), applied AFTER the
-    // connect replay so pins created by the replay are covered. Pins for
-    // nodes first heard later are marked at the next start while listed.
-    for (const entry of account.config.pkiManuallyVerified ?? []) {
-      // Key-bound entries parse to their node id here; the key comparison
-      // itself runs in the identity gate and the startup checks (#33).
-      const num = parseManualVerificationEntry(String(entry))?.num;
-      if (num === undefined) {
-        logger.debug?.(
-          `[${account.accountId}] pkiManuallyVerified entry ${JSON.stringify(entry)} is not a node id — ignored`,
-        );
-        continue;
+    // Operator manual-verification marks (issue #7) and the channel summary
+    // need what the radio replays on connect. Pins for nodes first heard later
+    // are marked at the next start while listed.
+    const afterConnectReplay = () => {
+      for (const entry of account.config.pkiManuallyVerified ?? []) {
+        // Key-bound entries parse to their node id here; the key comparison
+        // itself runs in the identity gate and the startup checks (#33).
+        const num = parseManualVerificationEntry(String(entry))?.num;
+        if (num === undefined) {
+          logger.debug?.(
+            `[${account.accountId}] pkiManuallyVerified entry ${JSON.stringify(entry)} is not a node id — ignored`,
+          );
+          continue;
+        }
+        if (markNodeKeyManuallyVerified(account.accountId, num)) {
+          console.log(
+            `[${account.accountId}] pki: key for ${formatMeshtasticNodeId(num)} marked manually verified (operator list)`,
+          );
+        }
       }
-      if (markNodeKeyManuallyVerified(account.accountId, num)) {
-        console.log(
-          `[${account.accountId}] pki: key for ${formatMeshtasticNodeId(num)} marked manually verified (operator list)`,
-        );
-      }
+      // #90: one line with the node's channels and their encryption mode
+      // (aes-ccm = use_aead, firmware 2.8+). Never the key.
+      console.log(
+        `[${account.accountId}] meshtastic: node channels: ${formatChannelInfoSummary(listChannelInfo(account.accountId))}`,
+      );
+    };
+    // configure() waits for the end of the replay on TCP and serial, but not
+    // over HTTP, where a long station list takes about a minute.
+    if (account.transport !== "http" || connectReplayDone) {
+      afterConnectReplay();
+    } else {
+      onConnectReplayDone = afterConnectReplay;
     }
 
     // Identity gate startup checks (#33): one line per condition, once per
-    // start — after the connect replay and the manual-verification marks,
-    // so pins and marks are in place for the key-difference comparison.
+    // start. On TCP and serial that is after the connect replay and the
+    // marks above; over HTTP the pins are those of the last run.
     emitStartupLines();
-
-    // #90: one line with the node's channels and their encryption mode
-    // (aes-ccm = use_aead, firmware 2.8+). Never the key.
-    console.log(
-      `[${account.accountId}] meshtastic: node channels: ${formatChannelInfoSummary(listChannelInfo(account.accountId))}`,
-    );
 
     // console.log, not logger.info — child-logger info lines never reach
     // gateway.log (default 'info' level, no override; ctx.log and console.*

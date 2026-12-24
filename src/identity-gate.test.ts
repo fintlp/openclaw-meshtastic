@@ -296,7 +296,6 @@ describe("identity gate startup lines (T24 unit level)", () => {
       identityGateStartupLines({
         accountId: "default",
         accountConfig: {},
-        transport: "tcp",
         coreConfig: {
           channels: { meshtastic: { host: "192.0.2.10" } },
           session: { dmScope: "per-channel-peer" },
@@ -309,7 +308,6 @@ describe("identity gate startup lines (T24 unit level)", () => {
     const withMain = identityGateStartupLines({
       accountId: "default",
       accountConfig: {},
-      transport: "tcp",
       coreConfig: {
         channels: { meshtastic: { host: "192.0.2.10" } },
         session: { dmScope: "main" },
@@ -319,14 +317,12 @@ describe("identity gate startup lines (T24 unit level)", () => {
     const unset = identityGateStartupLines({
       accountId: "default",
       accountConfig: {},
-      transport: "tcp",
       coreConfig: BASE_CFG,
     });
     expect(unset.some((l) => l.line.includes("dmScope"))).toBe(true);
     const isolated = identityGateStartupLines({
       accountId: "default",
       accountConfig: {},
-      transport: "tcp",
       coreConfig: {
         channels: { meshtastic: { host: "192.0.2.10" } },
         session: { dmScope: "per-channel-peer" },
@@ -339,7 +335,6 @@ describe("identity gate startup lines (T24 unit level)", () => {
     const lines = identityGateStartupLines({
       accountId: "default",
       accountConfig: { dmIdentity: "off", commandIdentity: "policy" },
-      transport: "tcp",
       coreConfig: ISOLATED_CFG,
     });
     expect(lines.map((l) => l.level)).toEqual(["warn", "warn"]);
@@ -352,7 +347,6 @@ describe("identity gate startup lines (T24 unit level)", () => {
       identityGateStartupLines({
         accountId: "default",
         accountConfig,
-        transport: "tcp",
         coreConfig: ISOLATED_CFG,
       });
     expect(linesFor({ approvalIdentity: "number" }).map((l) => l.level)).toEqual(["warn"]);
@@ -363,35 +357,15 @@ describe("identity gate startup lines (T24 unit level)", () => {
     const any = identityGateStartupLines({
       accountId: "default",
       accountConfig: { pairingIdentity: "any" },
-      transport: "tcp",
       coreConfig: ISOLATED_CFG,
     });
     expect(any.some((l) => l.line.includes("pairingIdentity=any"))).toBe(true);
     const def = identityGateStartupLines({
       accountId: "default",
       accountConfig: {},
-      transport: "tcp",
       coreConfig: ISOLATED_CFG,
     });
     expect(def.some((l) => l.line.includes("pairingIdentity"))).toBe(false);
-  });
-
-  it("transport=http warns under known-keys but not under off", () => {
-    const http = identityGateStartupLines({
-      accountId: "default",
-      accountConfig: {},
-      transport: "http",
-      coreConfig: ISOLATED_CFG,
-    });
-    expect(http).toHaveLength(1);
-    expect(http[0]!.line).toContain("transport=http");
-    const off = identityGateStartupLines({
-      accountId: "default",
-      accountConfig: { dmIdentity: "off" },
-      transport: "http",
-      coreConfig: ISOLATED_CFG,
-    });
-    expect(off.some((l) => l.line.includes("transport=http"))).toBe(false);
   });
 
   it("owner mesh entries produce an INFO line with ids and pin fingerprints", () => {
@@ -404,7 +378,6 @@ describe("identity gate startup lines (T24 unit level)", () => {
     const lines = identityGateStartupLines({
       accountId: "default",
       accountConfig: {},
-      transport: "tcp",
       coreConfig,
     });
     expect(lines).toHaveLength(1);
@@ -420,7 +393,6 @@ describe("identity gate startup lines (T24 unit level)", () => {
     const mismatch = identityGateStartupLines({
       accountId: "default",
       accountConfig: { pkiManuallyVerified: [`!00000002=${KEY_A}`] },
-      transport: "tcp",
       coreConfig: ISOLATED_CFG,
     });
     expect(mismatch).toHaveLength(1);
@@ -430,7 +402,6 @@ describe("identity gate startup lines (T24 unit level)", () => {
     const match = identityGateStartupLines({
       accountId: "default",
       accountConfig: { pkiManuallyVerified: [`!00000002=${KEY_B}`] },
-      transport: "tcp",
       coreConfig: ISOLATED_CFG,
     });
     expect(match).toEqual([]);

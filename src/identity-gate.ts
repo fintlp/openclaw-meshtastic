@@ -429,7 +429,6 @@ export function firmwareStartupLine(accountId: string, firmwareVersion?: string)
 export function identityGateStartupLines(params: {
   accountId: string;
   accountConfig: GateAccountConfig;
-  transport: string;
   coreConfig: CoreConfig;
 }): Array<{ level: "warn" | "info"; line: string }> {
   const prefix = `[${params.accountId}] meshtastic:`;
@@ -468,13 +467,6 @@ export function identityGateStartupLines(params: {
     lines.push({
       level: "warn",
       line: `${prefix} WARN session.dmScope is "main" — mesh DMs share your main agent session; set session.dmScope to "per-channel-peer" so mesh contacts get isolated sessions`,
-    });
-  }
-
-  if (params.transport === "http" && dmIdentity !== "off") {
-    lines.push({
-      level: "warn",
-      line: `${prefix} WARN transport=http carries no PKI provenance — DMs from nodes with a pinned key are dropped under dmIdentity=${dmIdentity}; use transport=tcp (or serial)`,
     });
   }
 

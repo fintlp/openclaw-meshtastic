@@ -76,7 +76,7 @@ Enable plaintext excerpts only when you need short-lived debugging and trust log
 | `transport` | Package | Typical use |
 | ----------- | ------- | ----------- |
 | `tcp` (default) | `@meshtastic/transport-node` | Native protobuf TCP on port **4403** (firmware Wi‑Fi, or [go-meshtastic-serial2tcp](https://github.com/skrashevich/go-meshtastic-serial2tcp)) |
-| `http` | `@meshtastic/transport-http` | Node firmware web server API on port **80** (HTTPS 443, self-signed). Receiving tested on a live node; not suited for DMs yet, see below |
+| `http` | `@meshtastic/transport-http` | Node firmware web server API on port **80** (HTTPS 443, self-signed). Receiving tested on a live node, see below |
 | `serial` | `@meshtastic/transport-node-serial` | USB serial on the Gateway host (`/dev/ttyUSB0`, etc.) |
 
 All modes use `@meshtastic/core` `MeshDevice` with the shared Meshtastic protobuf definitions.
@@ -85,7 +85,7 @@ All modes use `@meshtastic/core` `MeshDevice` with the shared Meshtastic protobu
 
 ESP32 nodes with WiFi serve the API on port **80** (and HTTPS on 443 with a self-signed certificate the gateway does not trust). The firmware does not start the web server when the display mode is COLOR or the build excludes it. Linux `meshtasticd` serves HTTPS on 9443 by default. Packets arrive decrypted by the node. The web server has no login, so the network advice in the README section "Network exposure" applies to it too.
 
-**Direct messages over HTTP are not usable with the default settings.** On this transport the plugin does not read the PKI proof of a packet yet. A DM from a node whose key the plugin already knows is therefore dropped with the log reason `known-key-unverified`, and any other DM is held for the owner. The node itself hands over its list of known keys at the start, so most DMs fall under the first case. Keep the strict defaults and use TCP or serial for DMs. After a connect the node first sends its station list, one message per request: with 250 stations this took about a minute, and messages that arrive in that time show up late.
+Direct messages are checked as on TCP: the plugin reads the PKI proof that the node attaches to each packet. Up to 2026.12.15 it did not do so over HTTP, and every DM was dropped or held. After a connect the node first sends its station list, one message per request: with 250 stations this took about a minute, and messages that arrive in that time show up late.
 
 ```json5
 {
@@ -215,7 +215,7 @@ context next to the sender id, never part of the message text):
   keybook pin. Same trust root and TOFU limits as `pki-verified`. Annotation only: the
   identity gate gives it exactly the rights of `psk-grade`, and group traffic never carries
   command authority. A signature whose key conflicts with the pin stays `psk-grade`, with a
-  detail saying why. DMs and the HTTP transport never get this grade. No key fingerprint
+  detail saying why. DMs never get this grade. No key fingerprint
   and no `firstContact` are attached, because the radio does not report which key it
   verified with; the label does not claim key continuity.
 - **`mismatch`**: the PKI provenance conflicts with the pinned key (or has no key

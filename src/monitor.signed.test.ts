@@ -284,13 +284,13 @@ describe("monitor: signed broadcasts (#90)", () => {
     await monitorPromise;
   });
 
-  it("over HTTP the raw provenance is not wired: signed broadcasts stay psk-grade", async () => {
+  it("grades a signed broadcast over HTTP as over TCP", async () => {
     resolveMeshtasticAccountMock.mockReturnValue(accountFor("http"));
     const { subs, abortController, monitorPromise } = await startMonitor();
     observeNodeKey("default", SENDER, KEY_A, "nodeinfo");
     fire(subs, "onMeshPacket", rawPacket({}, true));
     fire(subs, "onMessagePacket", typedText({}));
-    expect((await lastInboundMessage()).senderIdentity).toEqual({ grade: "psk-grade" });
+    expect((await lastInboundMessage()).senderIdentity).toMatchObject({ grade: "signed" });
     abortController.abort();
     await monitorPromise;
   });
