@@ -483,6 +483,10 @@ Fields worth knowing:
   receipt). A live sample is never replaced by the older stored one.
   Telemetry from other nodes is unverified input: anyone with the channel key
   can send it under any node number. Out-of-range values are dropped.
+- `environment`: the last reading of a weather sensor on the node:
+  `temperature` (°C), `relativeHumidity` (percent), `barometricPressure` (hPa
+  at the height of the sensor) and `at`. Only what the node sends by itself,
+  unverified like the device metrics. Out-of-range values are dropped.
 - `localStats` (own node only): the firmware's local counters, which it sends
   to the connected client about every 15 minutes: packets sent, received,
   received with errors, relayed, relay cancelled, dropped and duplicates,

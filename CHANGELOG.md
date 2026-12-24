@@ -8,6 +8,10 @@ are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
 ## Unreleased
 
+Added
+
+- The dashboard feed tells what fills the channel: packetKinds has the number of packets of each kind that the node received in the last 24 hours. Counts only, in memory, without sender or content. own.spreadingFactor has the LoRa spreading factor of the node. The node list keeps the last reading of a weather sensor (temperature, humidity, air pressure) as environment. For later versions of the Mesh Monitor Station.
+
 Upgrade notes
 
 - Approved nodes whose key the gateway already knows keep working without any step. For an approved node whose key is not known yet, the next DM is held once: the owner compares the key shown in the notice and accepts it with /meshtastic_approve CODE from a non-mesh channel. The gateway log names these nodes at start ("approved node(s) without a confirmed key"). To approve such a node in advance, add its key to pkiManuallyVerified.

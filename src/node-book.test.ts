@@ -25,6 +25,7 @@ import {
   setNodeBookThrottleMsForTests,
   subscribeNodeBook,
 } from "./node-book.js";
+import { packetKinds, resetPacketKindsForTests } from "./packet-kinds.js";
 
 const ACCT = "default";
 // Real enum values from @meshtastic/core 2.6.7: HardwareModel 43 = HELTEC_V3, Role 2 = ROUTER.
@@ -481,6 +482,31 @@ describe("station statistics (B-48)", () => {
     expect(node(7)?.deviceMetrics).toEqual({ batteryLevel: 50, at: 1_790_000_000 });
   });
 
+  it("keeps the last reading of a weather sensor and drops impossible values", () => {
+    recordTelemetry(ACCT, tel(7, "environmentMetrics", { temperature: -3.26, relativeHumidity: 81.44, barometricPressure: 0, lux: 5 }), 1_790_000_000);
+    expect(node(7)?.environment).toEqual({ temperature: -3.3, relativeHumidity: 81.4, at: 1_790_000_000 });
+    recordTelemetry(ACCT, tel(7, "environmentMetrics", { temperature: 900, relativeHumidity: Number.NaN, barometricPressure: "948" }), 1_790_000_060);
+    recordTelemetry(ACCT, tel(8, "environmentMetrics", { lux: 5 }), 1_790_000_060);
+    expect(node(7)?.environment?.at).toBe(1_790_000_000);
+    expect(node(8)).toBeUndefined();
+  });
+
+  it("counts the packets that came in by radio, by kind", () => {
+    resetPacketKindsForTests();
+    let handler: ((p: unknown) => void) | undefined;
+    subscribeNodeBook(ACCT, {
+      onMeshPacket: { subscribe: (fn: (p: unknown) => void) => { handler = fn; return () => {}; } },
+    });
+    setNodeBookSelf(ACCT, 12);
+    const position = { case: "decoded", value: { portnum: 3 } };
+    handler!({ from: 7, payloadVariant: position });
+    handler!({ from: 7, payloadVariant: { case: "encrypted", value: new Uint8Array([1]) } });
+    handler!({ from: 12, payloadVariant: position }); // the own radio
+    handler!({ from: 7, viaMqtt: true, payloadVariant: position }); // over the internet
+    handler!({ from: "x", payloadVariant: position });
+    expect(packetKinds(ACCT)?.counts).toEqual({ position: 1, hidden: 1 });
+  });
+
   it("accepts LocalStats only from the gateway's own radio", () => {
     setNodeBookSelf(ACCT, 12);
     recordTelemetry(ACCT, tel(7, "localStats", { numPacketsTx: 5 }), 1_790_000_000);
@@ -500,7 +526,7 @@ describe("station statistics (B-48)", () => {
   });
 
   it("ignores other telemetry kinds, empty values and invalid senders", () => {
-    recordTelemetry(ACCT, tel(7, "environmentMetrics", { temperature: 21 }));
+    recordTelemetry(ACCT, tel(7, "airQualityMetrics", { temperature: 21 }));
     recordTelemetry(ACCT, tel(7, "deviceMetrics", {}));
     recordTelemetry(ACCT, tel(0xffffffff, "deviceMetrics", { batteryLevel: 10 }));
     recordTelemetry(ACCT, null);

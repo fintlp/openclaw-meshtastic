@@ -81,6 +81,16 @@ on your explicit request, sends it only to you, and never answers a mesh DM
 with it. For an interactive web map, ask for a geojson.io link instead
 (docs/meshtastic.md, "Recipe: node map on demand"); read its privacy note first.
 
+## Packets by kind
+
+`packetKinds` in each account of the feed tells what fills the channel: how many packets of each kind the gateway's node received by radio in the last 24 hours. `sinceS` says how many seconds the counts cover. They are in memory only, so they start again with the gateway. There is no sender, no channel and no content in them.
+
+```json
+{ "sinceS": 86400, "counts": { "telemetry": 1312, "position": 704, "name": 398, "hidden": 151, "text": 87 } }
+```
+
+The kinds are `text`, `position`, `telemetry`, `name` (node info), `confirmation` (routing), `path` (traceroute), `other`, and `hidden` for packets of a channel whose key the node does not have. The node hands on each packet once, and only those for everybody or for itself. Its own packets and those from MQTT do not count.
+
 ## Station history
 
 The dashboard and the station list show the current state. To answer "since when do we hear less?", the plugin can keep a small history. It is off by default.

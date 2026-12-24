@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 import { Protobuf } from "@meshtastic/core";
 import { cleanMeshName } from "./mesh-text.js";
 import { formatMeshtasticNodeId } from "./normalize.js";
+import { countPacket, packetKindOf } from "./packet-kinds.js";
 import { pluginStateDir } from "./state-dir.js";
 import type { MeshtasticSenderIdentity } from "./types.js";
 
@@ -64,6 +65,8 @@ export type MeshtasticNodeRecord = {
    * any holder of the channel key can send telemetry under any node number.
    */
   deviceMetrics?: MeshtasticDeviceMetrics;
+  /** What a sensor of the node measured last. Unverified like the device metrics. */
+  environment?: MeshtasticEnvironment;
   /** Own radio only: the firmware's local counters (LocalStats), sent to the client about every 15 minutes. */
   localStats?: MeshtasticLocalStats;
 };
@@ -80,6 +83,17 @@ export type MeshtasticDeviceMetrics = {
   uptimeSeconds?: number;
   /** Epoch seconds the gateway received these live; missing when they came from the connect replay. */
   at?: number;
+};
+
+export type MeshtasticEnvironment = {
+  /** Degrees Celsius. */
+  temperature?: number;
+  /** Percent. */
+  relativeHumidity?: number;
+  /** hPa at the height of the sensor, not reduced to sea level. */
+  barometricPressure?: number;
+  /** Epoch seconds the gateway received them. */
+  at: number;
 };
 
 export type MeshtasticLocalStats = {
@@ -690,6 +704,26 @@ function decodeDeviceMetrics(value: unknown): Omit<MeshtasticDeviceMetrics, "at"
   return Object.keys(out).length > 0 ? out : null;
 }
 
+/** Wider than any weather, but enough to drop a broken sensor and nonsense. */
+const ENVIRONMENT_RANGES: Record<keyof Omit<MeshtasticEnvironment, "at">, [number, number]> = {
+  temperature: [-90, 90],
+  relativeHumidity: [0, 100],
+  barometricPressure: [300, 1100],
+};
+
+function decodeEnvironment(value: unknown): Omit<MeshtasticEnvironment, "at"> | null {
+  if (!value || typeof value !== "object") return null;
+  const v = value as Record<string, unknown>;
+  const out: Omit<MeshtasticEnvironment, "at"> = {};
+  for (const [key, [min, max]] of Object.entries(ENVIRONMENT_RANGES)) {
+    const n = v[key];
+    if (finite(n) && n >= min && n <= max) {
+      out[key as keyof typeof out] = Math.round(n * 10) / 10;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 function decodeLocalStats(value: unknown): Omit<MeshtasticLocalStats, "at"> | null {
   if (!value || typeof value !== "object") return null;
   const v = value as Record<string, unknown>;
@@ -705,7 +739,7 @@ function decodeLocalStats(value: unknown): Omit<MeshtasticLocalStats, "at"> | nu
 
 /**
  * PacketMetadata<Telemetry> (B-48). Device metrics from any node update that
- * node's entry; LocalStats are accepted only from this gateway's own radio,
+ * node's entry, and so do the readings of a weather sensor; LocalStats are accepted only from this gateway's own radio,
  * which sends them to the connected client (never over the air).
  */
 export function recordTelemetry(accountId: string, packet: unknown, nowSeconds?: number): void {
@@ -720,6 +754,15 @@ export function recordTelemetry(accountId: string, packet: unknown, nowSeconds?:
     const state = upsert(accountId, p.from);
     if (!state) return;
     state.deviceMetrics = { ...metrics, at: now };
+    markChanged(accountId);
+    return;
+  }
+  if (variant?.case === "environmentMetrics") {
+    const environment = decodeEnvironment(variant.value);
+    if (!environment) return;
+    const state = upsert(accountId, p.from);
+    if (!state) return;
+    state.environment = { ...environment, at: now };
     markChanged(accountId);
     return;
   }
@@ -1463,6 +1506,7 @@ export function buildNodeBook(accountId: string): MeshtasticNodeBookFile {
     if (state.snr !== undefined) record.snr = state.snr;
     if (state.hopsAway !== undefined) record.hopsAway = state.hopsAway;
     if (state.deviceMetrics) record.deviceMetrics = { ...state.deviceMetrics };
+    if (state.environment) record.environment = { ...state.environment };
     if (state.localStats && state.num === self) record.localStats = { ...state.localStats };
     // Key pins live in their own store (they must survive name-book
     // eviction); surface them onto the record for the operator-facing file.
@@ -1685,7 +1729,14 @@ export function subscribeNodeBook(
   hook("onNodeInfoPacket", (p) => recordNodeInfo(accountId, p));
   hook("onUserPacket", (p) => recordUser(accountId, p));
   hook("onPositionPacket", (p) => recordPosition(accountId, p));
-  hook("onMeshPacket", (p) => recordMeshPacket(accountId, p));
+  hook("onMeshPacket", (p) => {
+    recordMeshPacket(accountId, p);
+    const packet = p as { from?: unknown; viaMqtt?: unknown; payloadVariant?: unknown };
+    // What the node sent itself or got over the internet did not reach it by radio.
+    if (validNodeNum(packet?.from) && packet.from !== selfNums.get(accountId) && packet.viaMqtt !== true) {
+      countPacket(accountId, packetKindOf(packet.payloadVariant));
+    }
+  });
   hook("onTelemetryPacket", (p) => recordTelemetry(accountId, p));
   hook("onMyNodeInfo", (p) =>
     setNodeBookSelf(accountId, (p as { myNodeNum?: number } | undefined)?.myNodeNum),
