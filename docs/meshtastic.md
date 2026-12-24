@@ -161,6 +161,10 @@ AES-CCM channels (`ChannelSettings.use_aead`, firmware 2.8, experimental upstrea
 status as `meshChannels`, and in the channel directory names. The tag proves the sender holds
 the channel key, not which node sent the packet, so the sender grade stays `psk-grade`.
 
+A primary channel without a name of its own keeps an empty `name` in `meshChannels`. Its
+`presetName` holds what the apps show instead, for example `LongFast`, or `Custom` when the node
+uses no preset. It is for display only.
+
 ### Outbound DMs (PKI only)
 
 Every DM part is sent as a MeshPacket with `pki_encrypted` set and, when the plugin knows
