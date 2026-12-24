@@ -6,7 +6,7 @@ This fork (`fintlp/openclaw-meshtastic`) is the maintained line; upstream
 (`skrashevich/openclaw-meshtastic`) has been dormant since May 2026. Fixes
 are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
-## Unreleased
+## 2026.12.15 - 2026-12-24
 
 Upgrade notes
 
@@ -24,7 +24,11 @@ Added
 Fixed
 
 - HTTP transport: the channel starts again. The plugin stops the first read of the Meshtastic library on purpose and then took the "disconnected" report of that read for a lost link, so with transport http the channel ended right after every connect. TCP and serial were not affected.
-- HTTP transport: messages are no longer lost or mixed when several wait in the node. The plugin asked for all of them in one reply, which the node sends without separators, so only the last one arrived and it could carry fields of another packet, such as the channel number. The node's configuration was lost the same way. The plugin now reads one message per request until none is left. The 1 MiB limit per reply stays. Tested against a simulated node, not yet on real hardware.
+- HTTP transport: messages are no longer lost or mixed when several wait in the node. The plugin asked for all of them in one reply, which the node sends without separators, so only the last one arrived and it could carry fields of another packet, such as the channel number. The node's configuration was lost the same way. The plugin now reads one message per request until none is left. The 1 MiB limit per reply stays. Tested on a real node: the link stayed up and several quick messages arrived once each and in order.
+
+Docs
+
+- HTTP transport: the docs now say plainly that direct messages are not usable over HTTP with the default settings. The plugin does not read the PKI proof of a packet on this transport yet, so a DM from a node with a known key is dropped and any other DM is held. The README said before that every DM is held. Use TCP or serial for direct messages.
 
 ## 2026.12.14 - 2026-12-23
 
