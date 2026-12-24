@@ -11,6 +11,8 @@
  * Fields read here (checked against meshtastic/protobufs v2.8.3):
  * - MeshPacket.xeddsa_signed, field 22, bool (mesh.proto)
  * - ChannelSettings.use_aead, field 8, bool (channel.proto)
+ * - LocalStats.num_tx_dropped, field 14, uint32 (telemetry.proto)
+ * - LocalStats.noise_floor, field 15, int32 (telemetry.proto)
  *
  * Every reader is fail safe: anything malformed, missing or of the wrong wire
  * type reads as "not set" and never throws. A bool is "set" only when the
@@ -24,6 +26,8 @@
 
 export const MESH_PACKET_XEDDSA_SIGNED_FIELD = 22;
 export const CHANNEL_SETTINGS_USE_AEAD_FIELD = 8;
+export const LOCAL_STATS_NUM_TX_DROPPED_FIELD = 14;
+export const LOCAL_STATS_NOISE_FLOOR_FIELD = 15;
 
 const WIRE_TYPE_VARINT = 0;
 /** A varint is at most 10 bytes on the wire. */
@@ -32,14 +36,14 @@ const MAX_VARINT_BYTES = 10;
 type UnknownField = { no?: unknown; wireType?: unknown; data?: unknown };
 
 /**
- * Decode one varint and report whether it is non-zero. Returns null when the
- * bytes are not exactly one well-formed varint.
+ * Decode one varint as an unsigned 64-bit value. Returns null when the bytes
+ * are not exactly one well-formed varint.
  */
-function varintIsNonZero(data: Uint8Array): boolean | null {
+function readVarint(data: Uint8Array): bigint | null {
   if (data.length === 0 || data.length > MAX_VARINT_BYTES) {
     return null;
   }
-  let nonZero = false;
+  let value = 0n;
   for (let i = 0; i < data.length; i += 1) {
     const byte = data[i]!;
     const last = i === data.length - 1;
@@ -47,19 +51,17 @@ function varintIsNonZero(data: Uint8Array): boolean | null {
     if (last === ((byte & 0x80) !== 0)) {
       return null;
     }
-    if ((byte & 0x7f) !== 0) {
-      nonZero = true;
-    }
+    value |= BigInt(byte & 0x7f) << BigInt(7 * i);
   }
-  return nonZero;
+  return value;
 }
 
 /**
- * Read a bool field from a decoded message's unknown fields. Protobuf rules:
- * the last occurrence wins. Returns undefined when the field is absent or no
- * occurrence is readable.
+ * The last readable varint of a field among a decoded message's unknown
+ * fields. Protobuf rules: the last occurrence wins. Undefined when the field
+ * is absent or no occurrence is readable.
  */
-export function readUnknownBool(message: unknown, fieldNo: number): boolean | undefined {
+function readUnknownVarint(message: unknown, fieldNo: number): bigint | undefined {
   try {
     if (!message || typeof message !== "object") {
       return undefined;
@@ -68,7 +70,7 @@ export function readUnknownBool(message: unknown, fieldNo: number): boolean | un
     if (!Array.isArray(unknown)) {
       return undefined;
     }
-    let result: boolean | undefined;
+    let result: bigint | undefined;
     for (const entry of unknown as UnknownField[]) {
       if (!entry || typeof entry !== "object" || entry.no !== fieldNo) {
         continue;
@@ -76,7 +78,7 @@ export function readUnknownBool(message: unknown, fieldNo: number): boolean | un
       if (entry.wireType !== WIRE_TYPE_VARINT || !(entry.data instanceof Uint8Array)) {
         continue;
       }
-      const value = varintIsNonZero(entry.data);
+      const value = readVarint(entry.data);
       if (value !== null) {
         result = value;
       }
@@ -86,6 +88,24 @@ export function readUnknownBool(message: unknown, fieldNo: number): boolean | un
     // A hostile getter or proxy must never reach the packet handlers.
     return undefined;
   }
+}
+
+/** Read a bool field from a decoded message's unknown fields. */
+export function readUnknownBool(message: unknown, fieldNo: number): boolean | undefined {
+  const value = readUnknownVarint(message, fieldNo);
+  return value === undefined ? undefined : value !== 0n;
+}
+
+/** Read an int32 field. A negative value is ten bytes long on the wire. */
+export function readUnknownInt32(message: unknown, fieldNo: number): number | undefined {
+  const value = readUnknownVarint(message, fieldNo);
+  return value === undefined ? undefined : Number(BigInt.asIntN(32, value));
+}
+
+/** Read a uint32 field. */
+export function readUnknownUint32(message: unknown, fieldNo: number): number | undefined {
+  const value = readUnknownVarint(message, fieldNo);
+  return value === undefined ? undefined : Number(BigInt.asUintN(32, value));
 }
 
 function readFlag(message: unknown, property: string, fieldNo: number): boolean {

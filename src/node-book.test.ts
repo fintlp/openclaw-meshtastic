@@ -1,6 +1,9 @@
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { Protobuf } from "@meshtastic/core";
+import { Telemetry } from "@meshtastic/protobufs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   NODE_BOOK_MAX_NODES,
@@ -479,6 +482,34 @@ describe("station statistics (B-48)", () => {
     recordTelemetry(ACCT, tel(7, "deviceMetrics", { batteryLevel: 50 }), 1_790_000_000);
     recordNodeInfo(ACCT, { num: 7, deviceMetrics: { batteryLevel: 99 } });
     expect(node(7)?.deviceMetrics).toEqual({ batteryLevel: 50, at: 1_790_000_000 });
+  });
+
+  describe("LocalStats fields that the schema in @meshtastic/core does not know", () => {
+    /** Bytes as newer firmware writes them, read with the schema that decodes received packets. */
+    const received = (localStats: Record<string, number>) => {
+      const sent = create(Telemetry.TelemetrySchema, { variant: { case: "localStats", value: localStats } });
+      const schema = Protobuf.Telemetry.TelemetrySchema;
+      return { from: 12, data: fromBinary(schema, toBinary(Telemetry.TelemetrySchema, sent)) };
+    };
+
+    it("keeps the noise floor and the dropped packets", () => {
+      setNodeBookSelf(ACCT, 12);
+      const packet = received({ numPacketsRx: 900, numTxDropped: 3, noiseFloor: -97 });
+      expect(packet.data.variant.value).not.toHaveProperty("noiseFloor");
+      recordTelemetry(ACCT, packet, 1_790_000_000);
+      expect(node(12)?.localStats).toMatchObject({ numPacketsRx: 900, numTxDropped: 3, noiseFloor: -97 });
+    });
+
+    it("has no noise floor when the radio sends none or an impossible one", () => {
+      setNodeBookSelf(ACCT, 12);
+      for (const stats of [{ numPacketsRx: 1 }, { numPacketsRx: 1, noiseFloor: 0 }, { numPacketsRx: 1, noiseFloor: 40 }, { numPacketsRx: 1, noiseFloor: -4000 }]) {
+        recordTelemetry(ACCT, received(stats), 1_790_000_000);
+        expect(node(12)?.localStats).toMatchObject({ numPacketsRx: 1 });
+        expect(node(12)?.localStats).not.toHaveProperty("noiseFloor");
+      }
+      recordTelemetry(ACCT, tel(12, "localStats", { numPacketsRx: 2, noiseFloor: 0 }), 1_790_000_100);
+      expect(node(12)?.localStats).toEqual({ numPacketsRx: 2, at: 1_790_000_100 });
+    });
   });
 
   it("accepts LocalStats only from the gateway's own radio", () => {
