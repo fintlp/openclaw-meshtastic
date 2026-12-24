@@ -12,6 +12,10 @@ Added
 
 - Radio warnings, off by default. With `radioAlerts` on, the plugin notices when the noise floor rises, reception drops, a node on your list goes quiet or a battery runs low (own radio and listed nodes). It compares the last day (noise) or three days (reception) with the two weeks before (needs `stationHistoryDays` of 14 or more) and writes a line to a local file, which an OpenClaw automation forwards to your chat. Each listed node can have its own limits (`quietHours`, `batteryLowPercent`, 0 = off); nodes that are not listed never cause a warning. One message per fault, a reminder every 7 days, and an all-clear. The dashboard and the report show open and past warnings and the noise floor over time, and the feed has new fields for a status panel (`warnings`, `history`, `link`). Guide: docs/RADIO-WARNINGS.md. Nothing is sent on air, no model is called, and no text from the mesh gets into a warning. The operate skill has a setup recipe (radio-warnings-recipe.md). In step with openclaw-meshcore.
 
+Fixed
+
+- The noise floor of the own radio is read again from its status reports. The Meshtastic library decodes received packets with an older protocol version that does not know this value, so it was always missing: in the station statistics, on the dashboard, in the report and in the station history. The count of packets the radio dropped before sending was missing for the same reason. A station history has noise values only from this version on.
+
 ## 2026.12.15 - 2026-12-24
 
 Upgrade notes
