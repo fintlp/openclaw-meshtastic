@@ -11,6 +11,7 @@ are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 Security
 
 - A node that is upgraded to firmware 2.8 gets a new node id and keeps its key. Its DM approval now follows it: a DM under the approved key is accepted from the new id, and the owner gets one notice with both ids. Owner rights, groupAllowFrom, sensor alerts and send targets do not move. This is off with approvalIdentity "number".
+- HTTP transport: the plugin now reads the PKI proof of a packet (pki_encrypted and the sender's key), as on TCP and serial. Before, every DM over HTTP counted as unproven: a DM from a node with a known key was dropped with known-key-unverified, any other DM was held. Now a PKI DM whose key matches is graded pki-verified and follows the same rules as over TCP. Defaults do not change, and a DM that only claims a node number is still dropped or held. Signed broadcasts (firmware 2.8) get their grade over HTTP too. The startup warning about transport=http is gone. Tested on a real node (firmware 2.7.26): three PKI DMs from a node with a known key arrived as pki-verified. Sending over HTTP is not tested on a real node yet.
 
 Added
 
@@ -25,6 +26,8 @@ Fixed
 - Firmware 2.8: the log no longer reports a key mismatch for the gateway's own node after it sent a direct message.
 - Firmware 2.8: positions, battery values and weather readings that the radio sends from its memory after connecting no longer count as just received.
 - A message received while the radio has no clock now carries the current time instead of 1970.
+- HTTP transport: the log line with the node's channels now comes when the node has sent them. Before, it said "none reported", because it was written while the station list was still loading. Marks from pkiManuallyVerified are set at that point too.
+- HTTP transport: packets that the node could not decrypt are now logged as dropped, and the sender's OK to MQTT flag is read, both as on TCP.
 
 Changed
 

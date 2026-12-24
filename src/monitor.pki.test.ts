@@ -853,13 +853,16 @@ describe("security rework (#7 review)", () => {
       await monitorPromise;
     });
 
-    it("transport=http with the default known-keys gate warns", async () => {
+    it("transport=http brings no warning about PKI provenance", async () => {
       const { consoleLogSpy, abortController, monitorPromise } = await startWith({
         accountExtra: { transport: "http" },
       });
       await vi.waitFor(() =>
-        expect(consoleLogSpy).toHaveBeenCalledWith(expect.stringContaining("WARN transport=http")),
+        expect(consoleLogSpy).toHaveBeenCalledWith(
+          expect.stringContaining("connected to Meshtastic (http)"),
+        ),
       );
+      expect(consoleLogSpy).not.toHaveBeenCalledWith(expect.stringContaining("transport=http"));
       abortController.abort();
       await monitorPromise;
     });

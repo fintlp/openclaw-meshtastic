@@ -23,7 +23,7 @@ Everything this plugin can do, on one page: what it is, whether it is on, how to
 | Feature | Default | Setting or command | More | Tests |
 | --- | --- | --- | --- | --- |
 | Connect over TCP | on, port 4403 | `transport`, `host`, `port` | [Transports](meshtastic.md#transport-modes) | `transport`, `stream-framing`, `device-client.configure` |
-| Connect over HTTP or HTTPS. HTTP is tested on a real node. Direct messages do not work over it with the default settings | off | `transport: "http"`, `tls` | [HTTP](meshtastic.md#http-transport-http) | `device-client.http`, `device-client.http-node`, `monitor.http` |
+| Connect over HTTP or HTTPS. Receiving over HTTP, direct messages included, is tested on a real node. Sending is not | off | `transport: "http"`, `tls` | [HTTP](meshtastic.md#http-transport-http) | `device-client.http`, `device-client.http-node`, `monitor.http` |
 | Connect over USB serial. Not tested on a real node yet | off | `transport: "serial"`, `serialPath`, `baudRate` | [Serial](meshtastic.md#serial-transport-serial) | `transport`, `stream-framing` |
 | Setup wizard that checks the node before it saves anything | - | `openclaw onboard` | [First DM](../README.md#from-a-node-on-your-lan-to-your-first-dm-in-3-minutes) | `setup-detect`, `setup-core`, `setup-group-write` |
 | Setup in one line | - | `openclaw channels add meshtastic` | [First DM](../README.md#from-a-node-on-your-lan-to-your-first-dm-in-3-minutes) | `setup-contract` |
