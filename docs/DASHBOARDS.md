@@ -30,8 +30,9 @@ openclaw gateway call meshtastic.dashboard.snapshot --params '{"hours":24}'
 
 The answer is JSON: per account the own node, stations heard in 1 h and 24 h,
 the bot's airtime budget, group messages per hour (from the group log, up to
-168 h), the most active senders and the 50 most recently heard stations, plus
-`credit` for the footer line. Parameters: `hours` (1 to 168, default 72) and
+168 h), the most active senders, the 50 most recently heard stations, the link to
+the radio (`link`), the hourly station history (`history`), radio warnings
+(`warnings`), plus `credit` for the footer line. Parameters: `hours` (1 to 168, default 72) and
 `accountId`.
 
 ## Station report
@@ -119,6 +120,10 @@ openclaw gateway call meshtastic.dashboard.snapshot --params '{"historyDays": 60
 
 - Share of damaged packets on a day: `counters.rxBad / counters.rx`.
 - `samples` below 24 means the gateway or the radio was not connected all day. Do not compare such a day with a full one.
+
+## Radio warnings
+
+With `radioAlerts` on, the dashboard and the report also show open and past warnings about the radio: more noise, fewer packets, a quiet node or a low battery. Off by default, set per node, no airtime. See [RADIO-WARNINGS.md](RADIO-WARNINGS.md), which also describes the feed for a status panel of your own.
 
 ## Look and footer
 
