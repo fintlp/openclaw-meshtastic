@@ -1,6 +1,6 @@
 # Upgrading nodes to Meshtastic firmware 2.8
 
-Status in December 2026: firmware 2.8 is a pre-release. The current stable line is 2.7.26. This page says what changes for the plugin and how to upgrade a node without losing its approval.
+Status in December 2026: firmware 2.8 is a pre-release. The current stable line is 2.7.26. This page says what changes for the plugin, what it does by itself, and what you have to change by hand.
 
 ## The change that matters: the node number
 
@@ -8,10 +8,13 @@ Up to firmware 2.7 a node number comes from the hardware address. Firmware 2.8 d
 
 For everyone else on the mesh, and for the plugin, a new number is a new node:
 
-- a DM from the upgraded node is refused, or answered with a new pairing code, because its approval names the old number;
 - settings that name the old id no longer match;
 - the agent starts a new conversation with it, because sessions are kept per node id;
 - the old entry stays in node lists until it expires.
+
+The plugin handles the most important part by itself: **the DM approval follows the node.** An approval belongs to the node's key, and the key stays the same. When a DM arrives from the new number, encrypted with exactly the approved key, the plugin accepts it under the old approval and sends the owner one notice with both ids. This works for nodes in `allowFrom` and in the pairing store, as long as the old id is still approved and the gateway knew its key before the upgrade. It is off with `approvalIdentity: "number"`. Without it, the node is refused or gets a new pairing code.
+
+It does not move owner rights, channel and sensor lists, bindings or send targets. Change those by hand.
 
 The node number changes once. Later 2.8 updates keep it, unless the node gets a new key.
 
@@ -23,7 +26,7 @@ If you upgrade the gateway node, everybody who writes to it needs its new contac
 
 ## Before you upgrade a node
 
-1. Update this plugin first.
+1. Update this plugin first, and let the node send one DM, so that its approval is tied to its key.
 2. Write down the node id and the public key of the node (Meshtastic app: the node's security settings).
 3. Find every place that names the old id:
 
@@ -49,12 +52,12 @@ The same list applies to every named account.
 
 ## After the upgrade
 
-1. Replace the old id with the new id in the places from the table, then restart the gateway. For an approval made by pairing, let the node send a DM and approve the new pairing code.
+1. Replace the old id with the new id in the places from the table, then restart the gateway. In `allowFrom` this can wait, because the approval has followed the node. An approval made by pairing keeps working through the old entry; add the new id to `allowFrom` if you want it to stand on its own.
 2. Wait until both sides have heard each other's new NodeInfo. Firmware 2.8.3 can take up to 30 minutes to send it. Until then DMs fail in both directions, because neither side has the other's key under the new number. A message that failed must be sent again. To speed it up, open the node in the app and exchange user info.
 3. On other handhelds, delete the old contact and use the new one.
-4. Once everything works, remove the old id from the config. The old number is no longer in use, so an approval for it only does harm.
+4. Remove the old id from the config only after the new id is listed there. The moved approval ends when the old one is removed.
 
-Do not approve a new id because a message says "this is my node after the upgrade". Compare the public key: anyone can pick the same name.
+If the plugin does not recognise the node, do not approve the new id because a message says "this is my node after the upgrade". Compare the public key: anyone can pick the same name.
 
 ## What the plugin was tested with
 

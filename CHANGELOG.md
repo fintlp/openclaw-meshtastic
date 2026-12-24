@@ -8,6 +8,10 @@ are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
 ## Unreleased
 
+Security
+
+- A node that is upgraded to firmware 2.8 gets a new node id and keeps its key. Its DM approval now follows it: a DM under the approved key is accepted from the new id, and the owner gets one notice with both ids. Owner rights, groupAllowFrom, sensor alerts and send targets do not move. This is off with approvalIdentity "number".
+
 Added
 
 - The dashboard feed tells what fills the channel: packetKinds has the number of packets of each kind that the node received in the last 24 hours. Counts only, in memory, without sender or content. own.spreadingFactor has the LoRa spreading factor of the node. The node list keeps the last reading of a weather sensor (temperature, humidity, air pressure) as environment. For later versions of the Mesh Monitor Station.

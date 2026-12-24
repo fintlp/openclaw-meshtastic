@@ -245,6 +245,8 @@ is phase 2, tracked as issue #7.
 
 An approval (`allowFrom`, pairing, a mesh entry in `commands.ownerAllowFrom`) is valid for one key of the node (`approvalIdentity: "key"`, the default). Nodes whose key the gateway already knew before the update or before the approval need no step. For any other approved node the first PKI DM is held and the owner gets its full public key in the main session. Compare it with the key the node shows in the Meshtastic app, then use the commands of the next section: approving accepts the key and releases the message.
 
+A node that is upgraded to firmware 2.8 gets a new node id and keeps its key. Its DMs are then accepted under the approval of the old id, and the owner gets one notice. Replace the old id in the configuration afterwards; owner rights and send targets do not move by themselves. See the README section "Sender identity".
+
 | Log line | Meaning | What to do |
 |---|---|---|
 | `approved node(s) without a confirmed key: !...` | At start: these nodes are approved, but no key is accepted yet | Nothing until they write; or add `!id=<base64 key>` to `pkiManuallyVerified` |
