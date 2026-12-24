@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { setAccountRadio } from "./airtime.js";
 import { dashboardAccountsFromConfig, handleDashboardRequest } from "./dashboard-method.js";
 import {
   buildDashboardSnapshot,
@@ -13,7 +14,9 @@ import {
   resolveHistoryDays,
 } from "./dashboard.js";
 import { resetGroupLogStateForTests, setGroupLogPathForTests } from "./group-log.js";
+import { MESHTASTIC_FALLBACK_RADIO } from "./lora-radio.js";
 import { recordNodeInfo, recordTelemetry, resetNodeBookForTests, setNodeBookPathForTests, setNodeBookSelf } from "./node-book.js";
+import { countPacket, resetPacketKindsForTests } from "./packet-kinds.js";
 import { collectStationHistory } from "./station-history-source.js";
 import { getRadioAlertStatePath, emptyRadioAlertState, setRadioAlertsDirForTests } from "./radio-alerts.js";
 import { noteLinkState, resetLinkStateForTests } from "./link-state.js";
@@ -305,6 +308,25 @@ describe("dashboard method registration", () => {
       { method: DASHBOARD_METHOD, scope: "operator.read" },
       { method: REPORT_METHOD, scope: "operator.write" },
     ]);
+  });
+});
+
+describe("packets by kind and radio settings in the feed", () => {
+  afterEach(() => {
+    resetPacketKindsForTests();
+    setAccountRadio(ACCT, undefined);
+  });
+
+  it("are absent until the radio has told them", () => {
+    seedNodes();
+    const before = buildDashboardSnapshot([{ accountId: ACCT }], { now: NOW_MS }).accounts[0]!;
+    expect(before.packetKinds).toBeUndefined();
+    expect(before.own!.spreadingFactor).toBeUndefined();
+    countPacket(ACCT, "telemetry", NOW_MS - 7_200_000);
+    setAccountRadio(ACCT, MESHTASTIC_FALLBACK_RADIO);
+    const after = buildDashboardSnapshot([{ accountId: ACCT }], { now: NOW_MS }).accounts[0]!;
+    expect(after.packetKinds).toEqual({ sinceS: 7200, counts: { telemetry: 1 } });
+    expect(after.own!.spreadingFactor).toBe(MESHTASTIC_FALLBACK_RADIO.spreadingFactor);
   });
 });
 

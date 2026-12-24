@@ -449,6 +449,7 @@ Keep the radio firmware, OpenClaw and this plugin up to date. Each minimum below
 
 ## Documentation
 
+- [docs/FEATURES.md](docs/FEATURES.md): every feature on one page, with its default, its setting and its tests.
 - [docs/meshtastic.md](docs/meshtastic.md): full configuration reference.
 - [docs/FIRMWARE-2.8.md](docs/FIRMWARE-2.8.md): upgrading nodes to Meshtastic firmware 2.8, and why their id changes.
 - [bundled-skills/meshtastic-operate](bundled-skills/meshtastic-operate/SKILL.md): operator skill shipped with the plugin. Run `/meshtastic-operate` from an owner channel for status, pairing, updates and troubleshooting. Telegram shows it as `/meshtastic_operate`, because Telegram command names allow only letters, digits and underscores. It also loads on its own when you ask an owner channel about the mesh, and refuses requests that come in over the mesh.
