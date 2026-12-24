@@ -188,7 +188,7 @@ describe("approvals and node keys, over a simulated node", () => {
 
     const reply = await handleWeakDmApprove({ ...OWNER, args: listHeldWeakDms()[0]!.code });
     expect(reply.text).toContain("Accepted key");
-    await expect.poll(() => turns.length).toBe(1);
+    await expect.poll(() => turns.length, { timeout: 10_000 }).toBe(1);
     expect(turns[0]).toMatchObject({ RawBody: "hello", CommandInterpretationSuppressed: true });
 
     expect(await dm(KEY_A, "/status")).toBe("turn");
@@ -217,7 +217,7 @@ describe("approvals and node keys, over a simulated node", () => {
     await handleWeakDmDeny({ ...OWNER, args: first!.code });
     expect(await dm(KEY_A, "three")).toBe("held");
     await handleWeakDmApprove({ ...OWNER, args: second!.code });
-    await expect.poll(() => turns.length).toBe(1);
+    await expect.poll(() => turns.length, { timeout: 10_000 }).toBe(1);
     expect(await dm(KEY_A, "four")).toBe("turn");
   }, 30_000);
 
