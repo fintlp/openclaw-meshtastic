@@ -10,7 +10,7 @@ are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
 Security
 
-- HTTP transport: the plugin now reads the PKI proof of a packet (pki_encrypted and the sender's key), as on TCP and serial. Before, every DM over HTTP counted as unproven: a DM from a node with a known key was dropped with known-key-unverified, any other DM was held. Now a PKI DM whose key matches is graded pki-verified and follows the same rules as over TCP. Defaults do not change, and a DM that only claims a node number is still dropped or held. Signed broadcasts (firmware 2.8) get their grade over HTTP too. The startup warning about transport=http is gone. Tested against a simulated node.
+- HTTP transport: the plugin now reads the PKI proof of a packet (pki_encrypted and the sender's key), as on TCP and serial. Before, every DM over HTTP counted as unproven: a DM from a node with a known key was dropped with known-key-unverified, any other DM was held. Now a PKI DM whose key matches is graded pki-verified and follows the same rules as over TCP. Defaults do not change, and a DM that only claims a node number is still dropped or held. Signed broadcasts (firmware 2.8) get their grade over HTTP too. The startup warning about transport=http is gone. Tested on a real node (firmware 2.7.26): three PKI DMs from a node with a known key arrived as pki-verified. Sending over HTTP is not tested on a real node yet.
 
 Fixed
 
