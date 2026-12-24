@@ -4,8 +4,16 @@ import { dirname } from "node:path";
 import { Protobuf } from "@meshtastic/core";
 import { cleanMeshName } from "./mesh-text.js";
 import { formatMeshtasticNodeId } from "./normalize.js";
+import { countPacket, packetKindOf } from "./packet-kinds.js";
 import { pluginStateDir } from "./state-dir.js";
 import type { MeshtasticSenderIdentity } from "./types.js";
+import {
+  LOCAL_STATS_NOISE_FLOOR_FIELD,
+  LOCAL_STATS_NUM_TX_DROPPED_FIELD,
+  readIsLoraPacket,
+  readUnknownInt32,
+  readUnknownUint32,
+} from "./unknown-fields.js";
 
 /**
  * Agent-readable node book (#15): every node the radio knows, with names,
@@ -19,7 +27,8 @@ import type { MeshtasticSenderIdentity } from "./types.js";
  * Timestamp rule: `lastHeard` only ever comes from the radio's own NodeInfo
  * value or from a live MeshPacket's rxTime. The library stamps the replayed
  * position and user events with the current time, so those are never used as
- * "heard" evidence.
+ * "heard" evidence. Firmware 2.8 also replays stored positions and telemetry
+ * as MeshPackets after the config download; see isReplayedNodeState.
  */
 export type MeshtasticNodeRecord = {
   /** Node id in Meshtastic notation, e.g. "!a1b2c3d4". */
@@ -64,6 +73,8 @@ export type MeshtasticNodeRecord = {
    * any holder of the channel key can send telemetry under any node number.
    */
   deviceMetrics?: MeshtasticDeviceMetrics;
+  /** What a sensor of the node measured last. Unverified like the device metrics. */
+  environment?: MeshtasticEnvironment;
   /** Own radio only: the firmware's local counters (LocalStats), sent to the client about every 15 minutes. */
   localStats?: MeshtasticLocalStats;
 };
@@ -78,8 +89,19 @@ export type MeshtasticDeviceMetrics = {
   /** The node's own transmit share of the last hour, percent. */
   airUtilTx?: number;
   uptimeSeconds?: number;
-  /** Epoch seconds the gateway received these live; missing when they came from the connect replay. */
+  /** Epoch seconds the gateway received these live; missing when they came from the radio's node database. */
   at?: number;
+};
+
+export type MeshtasticEnvironment = {
+  /** Degrees Celsius. */
+  temperature?: number;
+  /** Percent. */
+  relativeHumidity?: number;
+  /** hPa at the height of the sensor, not reduced to sea level. */
+  barometricPressure?: number;
+  /** Epoch seconds the gateway received them. */
+  at: number;
 };
 
 export type MeshtasticLocalStats = {
@@ -473,6 +495,14 @@ export function getNodeLongName(accountId: string, num: number): string | undefi
   return name ? name : undefined;
 }
 
+/** Last-heard time and device metrics of one node, or of the own radio without `num`. Read-only: never creates an entry. */
+export function readLiveNode(
+  accountId: string,
+  num = selfNums.get(accountId),
+): Pick<MeshtasticNodeRecord, "lastHeard" | "deviceMetrics"> | undefined {
+  return num === undefined ? undefined : books.get(accountId)?.get(num);
+}
+
 /** Evict the least-recently-heard node that is not this account's self node. */
 function evictOldestNonSelf(book: Map<number, NodeState>, accountId: string): boolean {
   let oldestNum: number | null = null;
@@ -690,14 +720,40 @@ function decodeDeviceMetrics(value: unknown): Omit<MeshtasticDeviceMetrics, "at"
   return Object.keys(out).length > 0 ? out : null;
 }
 
+/** Wider than any weather, but enough to drop a broken sensor and nonsense. */
+const ENVIRONMENT_RANGES: Record<keyof Omit<MeshtasticEnvironment, "at">, [number, number]> = {
+  temperature: [-90, 90],
+  relativeHumidity: [0, 100],
+  barometricPressure: [300, 1100],
+};
+
+function decodeEnvironment(value: unknown): Omit<MeshtasticEnvironment, "at"> | null {
+  if (!value || typeof value !== "object") return null;
+  const v = value as Record<string, unknown>;
+  const out: Omit<MeshtasticEnvironment, "at"> = {};
+  for (const [key, [min, max]] of Object.entries(ENVIRONMENT_RANGES)) {
+    const n = v[key];
+    if (finite(n) && n >= min && n <= max) {
+      out[key as keyof typeof out] = Math.round(n * 10) / 10;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 function decodeLocalStats(value: unknown): Omit<MeshtasticLocalStats, "at"> | null {
   if (!value || typeof value !== "object") return null;
   const v = value as Record<string, unknown>;
   const out: Omit<MeshtasticLocalStats, "at"> = {};
+  // @meshtastic/core 2.6.7 decodes with an older schema that ends before these two.
+  const newer: Record<string, unknown> = {
+    numTxDropped: readUnknownUint32(value, LOCAL_STATS_NUM_TX_DROPPED_FIELD),
+    noiseFloor: readUnknownInt32(value, LOCAL_STATS_NOISE_FLOOR_FIELD),
+  };
   for (const key of LOCAL_STATS_KEYS) {
-    const n = v[key];
+    const n = v[key] ?? newer[key];
     if (!finite(n)) continue;
-    if (key === "noiseFloor" ? n < -200 || n > 0 : n < 0 || n > 0xffffffff) continue;
+    // A noise floor of 0 is protobuf for "not measured".
+    if (key === "noiseFloor" ? n < -200 || n >= 0 : n < 0 || n > 0xffffffff) continue;
     out[key] = key === "channelUtilization" || key === "airUtilTx" ? Math.round(n * 100) / 100 : n;
   }
   return Object.keys(out).length > 0 ? out : null;
@@ -705,10 +761,16 @@ function decodeLocalStats(value: unknown): Omit<MeshtasticLocalStats, "at"> | nu
 
 /**
  * PacketMetadata<Telemetry> (B-48). Device metrics from any node update that
- * node's entry; LocalStats are accepted only from this gateway's own radio,
+ * node's entry, and so do the readings of a weather sensor; LocalStats are accepted only from this gateway's own radio,
  * which sends them to the connected client (never over the air).
  */
-export function recordTelemetry(accountId: string, packet: unknown, nowSeconds?: number): void {
+export function recordTelemetry(
+  accountId: string,
+  packet: unknown,
+  nowSeconds?: number,
+  /** The packet came from the radio's node database (isReplayedNodeState). */
+  replayed = false,
+): void {
   if (!packet || typeof packet !== "object") return;
   const p = packet as { from?: unknown; data?: { variant?: { case?: unknown; value?: unknown } } };
   if (!validNodeNum(p.from)) return;
@@ -719,7 +781,21 @@ export function recordTelemetry(accountId: string, packet: unknown, nowSeconds?:
     if (!metrics) return;
     const state = upsert(accountId, p.from);
     if (!state) return;
-    state.deviceMetrics = { ...metrics, at: now };
+    // Same rule as in recordNodeInfo: stored metrics have no time of their own
+    // and never replace a live sample.
+    if (replayed && state.deviceMetrics?.at !== undefined) return;
+    state.deviceMetrics = replayed ? metrics : { ...metrics, at: now };
+    markChanged(accountId);
+    return;
+  }
+  if (variant?.case === "environmentMetrics") {
+    // A reading always carries its receive time, and a replayed one has none.
+    if (replayed) return;
+    const environment = decodeEnvironment(variant.value);
+    if (!environment) return;
+    const state = upsert(accountId, p.from);
+    if (!state) return;
+    state.environment = { ...environment, at: now };
     markChanged(accountId);
     return;
   }
@@ -758,8 +834,21 @@ export function recordPosition(accountId: string, packet: unknown): void {
 }
 
 /**
- * Raw MeshPacket (live traffic only; the connect replay never emits these).
- * The only source of fresh "heard" evidence between connects.
+ * True for a packet firmware 2.8 builds from its node database. After the
+ * config download it sends the stored position, telemetry and status of every
+ * node as an ordinary broadcast (PhoneAPI::makeReplay*Packet), marked as heard
+ * over LoRa. Only the RSSI is missing, which a packet that really came over
+ * LoRa always has. rx_time is when the node was last heard, or absent when the
+ * radio has no clock.
+ */
+export function isReplayedNodeState(packet: unknown): boolean {
+  if (!packet || typeof packet !== "object") return false;
+  const p = packet as { to?: unknown; rxRssi?: unknown };
+  return p.to === 0xffffffff && !p.rxRssi && readIsLoraPacket(packet);
+}
+
+/**
+ * Raw MeshPacket. The only source of fresh "heard" evidence between connects.
  */
 export function recordMeshPacket(accountId: string, packet: unknown, nowSeconds?: number): void {
   if (!packet || typeof packet !== "object") return;
@@ -768,7 +857,10 @@ export function recordMeshPacket(accountId: string, packet: unknown, nowSeconds?
   const state = upsert(accountId, p.from);
   if (!state) return;
   const now = nowSeconds ?? Math.floor(Date.now() / 1000);
-  const rx = finite(p.rxTime) && p.rxTime > 0 ? p.rxTime : now;
+  // A replayed packet without a receive time says nothing about when the node
+  // was heard; a live one was heard just now.
+  const unknownTime = isReplayedNodeState(packet) ? 0 : now;
+  const rx = finite(p.rxTime) && p.rxTime > 0 ? p.rxTime : unknownTime;
   // A node clock far in the future must not pin the entry as "heard forever".
   const heard = Math.min(rx, now + 300);
   if (heard > state.lastHeard) state.lastHeard = heard;
@@ -1463,6 +1555,7 @@ export function buildNodeBook(accountId: string): MeshtasticNodeBookFile {
     if (state.snr !== undefined) record.snr = state.snr;
     if (state.hopsAway !== undefined) record.hopsAway = state.hopsAway;
     if (state.deviceMetrics) record.deviceMetrics = { ...state.deviceMetrics };
+    if (state.environment) record.environment = { ...state.environment };
     if (state.localStats && state.num === self) record.localStats = { ...state.localStats };
     // Key pins live in their own store (they must survive name-book
     // eviction); surface them onto the record for the operator-facing file.
@@ -1685,8 +1778,23 @@ export function subscribeNodeBook(
   hook("onNodeInfoPacket", (p) => recordNodeInfo(accountId, p));
   hook("onUserPacket", (p) => recordUser(accountId, p));
   hook("onPositionPacket", (p) => recordPosition(accountId, p));
-  hook("onMeshPacket", (p) => recordMeshPacket(accountId, p));
-  hook("onTelemetryPacket", (p) => recordTelemetry(accountId, p));
+  // The typed telemetry event has no transport fields. The library dispatches
+  // the raw packet first, synchronously, so remember the last replayed one.
+  let replayed: { from?: unknown; id?: unknown } | undefined;
+  hook("onMeshPacket", (p) => {
+    replayed = isReplayedNodeState(p) ? (p as { from?: unknown; id?: unknown }) : undefined;
+    recordMeshPacket(accountId, p);
+    const packet = p as { from?: unknown; viaMqtt?: unknown; payloadVariant?: unknown };
+    // What the node sent itself, replayed from its memory or got over the internet did not reach it by radio.
+    if (!replayed && validNodeNum(packet?.from) && packet.from !== selfNums.get(accountId) && packet.viaMqtt !== true) {
+      countPacket(accountId, packetKindOf(packet.payloadVariant));
+    }
+  });
+  hook("onTelemetryPacket", (p) => {
+    const t = p as { from?: unknown; id?: unknown } | undefined;
+    const isReplay = replayed !== undefined && t?.from === replayed.from && t?.id === replayed.id;
+    recordTelemetry(accountId, p, undefined, isReplay);
+  });
   hook("onMyNodeInfo", (p) =>
     setNodeBookSelf(accountId, (p as { myNodeNum?: number } | undefined)?.myNodeNum),
   );

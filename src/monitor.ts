@@ -83,6 +83,9 @@ import { readXeddsaSigned } from "./unknown-fields.js";
 import type { CoreConfig, MeshtasticInboundMessage, MeshtasticSenderIdentity } from "./types.js";
 import { collectStationHistory } from "./station-history-source.js";
 import { resolveStationHistoryDays, startStationHistory } from "./station-history.js";
+import { collectRadioReadings, resolveRadioAlertPolicy } from "./radio-alerts-source.js";
+import { startRadioAlerts } from "./radio-alerts.js";
+import { noteLinkState } from "./link-state.js";
 
 type MeshtasticMonitorOptions = {
   accountId?: string;
@@ -156,6 +159,15 @@ type SensorPacket = {
   data?: Uint8Array;
 };
 
+/** Below this (2020-09-13) the radio had no clock; firmware 2.8 then omits rx_time. */
+const MIN_PLAUSIBLE_RX_TIME_MS = 1_600_000_000_000;
+
+/** Receive time from the radio, or now when the radio did not know the time. */
+function receivedAtMs(rxTime: Date | undefined): number {
+  const at = rxTime?.getTime?.();
+  return at !== undefined && at >= MIN_PLAUSIBLE_RX_TIME_MS ? at : Date.now();
+}
+
 export function buildInboundMessage(params: {
   packet: MeshtasticPacket;
   myNodeNum: number | null;
@@ -192,7 +204,7 @@ export function buildInboundMessage(params: {
     senderId,
     ...(params.senderIdentity ? { senderIdentity: params.senderIdentity } : {}),
     text,
-    timestamp: params.packet.rxTime?.getTime?.() ?? Date.now(),
+    timestamp: receivedAtMs(params.packet.rxTime),
     isGroup,
     meshChannel,
     replyToId: String(params.packet.id),
@@ -244,6 +256,7 @@ export function monitorMeshtasticProvider(
   // node's client slot, or an orphaned watchdog could later end the next,
   // healthy connection.
   let cleanupOnStartupError: (() => void) | null = null;
+  noteLinkState(account.accountId, false);
   return (async () => {
     const handle = await connectMeshtasticDevice({
       accountId: account.accountId,
@@ -965,8 +978,11 @@ export function monitorMeshtasticProvider(
             // Dropped encrypted+pki packets do NOT feed the keybook.
             const pkiEncrypted = meshPacket.pkiEncrypted === true;
             const publicKey = meshtasticKeyBytesToBase64(meshPacket.publicKey) ?? undefined;
+            // The radio's copy of a DM the gateway sent carries the
+            // RECIPIENT's key (firmware 2.8 hands it over decoded). It says
+            // nothing about our own key.
             const observation =
-              pkiEncrypted && publicKey
+              pkiEncrypted && publicKey && meshPacket.from !== handle.myNodeNum
                 ? (observeNodeKey(account.accountId, meshPacket.from, publicKey, "pki-packet") ??
                   undefined)
                 : undefined;
@@ -1080,6 +1096,7 @@ export function monitorMeshtasticProvider(
     const doCleanup = () => {
       if (settled) return;
       settled = true;
+      noteLinkState(account.accountId, false);
       resolveDisconnected?.();
       for (const unsubscribe of unsubscribers) {
         unsubscribe();
@@ -1089,6 +1106,7 @@ export function monitorMeshtasticProvider(
       void disconnectMeshtasticDevice(account.accountId, handle);
     };
     cleanupOnStartupError = doCleanup;
+    noteLinkState(account.accountId, true);
 
     // Station history, off by default: one line of numbers per hour, local file only.
     unsubscribers.push(
@@ -1096,6 +1114,18 @@ export function monitorMeshtasticProvider(
         accountId: account.accountId,
         retentionDays: resolveStationHistoryDays(account.config.stationHistoryDays),
         collect: (nowMs) => collectStationHistory({ accountId: account.accountId }, nowMs),
+        log: (line) => console.log(line),
+      }),
+    );
+
+    // Radio warnings, off by default: compares the numbers above, writes to a local feed file only.
+    unsubscribers.push(
+      startRadioAlerts({
+        accountId: account.accountId,
+        enabled: account.config.radioAlerts?.enabled === true,
+        historyDays: resolveStationHistoryDays(account.config.stationHistoryDays),
+        policy: resolveRadioAlertPolicy(account.config.radioAlerts),
+        collect: (nowMs) => collectRadioReadings(account.accountId, account.config.radioAlerts, nowMs),
         log: (line) => console.log(line),
       }),
     );

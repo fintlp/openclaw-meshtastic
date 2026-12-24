@@ -175,8 +175,8 @@ the recipient's key, `public_key` set to it. The key comes from a key-bound
 tombstone. With no anchor, `public_key` stays empty and the radio uses the key in its own
 node DB. The radio refuses rather than falling back to the channel key:
 
-- no key for the recipient: `Routing_Error.PKI_FAILED` (firmware 2.5 to 2.7) or
-  `PKI_SEND_FAIL_PUBLIC_KEY` (2.8);
+- no key for the recipient: `Routing_Error.PKI_FAILED` (firmware 2.5 to 2.7.18) or
+  `PKI_SEND_FAIL_PUBLIC_KEY` (2.7.19 and newer);
 - its key differs from the bound key: `PKI_FAILED`.
 
 A refused DM fails the send with a clear error (the agent sees it) and one gateway log line
@@ -244,6 +244,8 @@ is phase 2, tracked as issue #7.
 ### Approvals and node keys
 
 An approval (`allowFrom`, pairing, a mesh entry in `commands.ownerAllowFrom`) is valid for one key of the node (`approvalIdentity: "key"`, the default). Nodes whose key the gateway already knew before the update or before the approval need no step. For any other approved node the first PKI DM is held and the owner gets its full public key in the main session. Compare it with the key the node shows in the Meshtastic app, then use the commands of the next section: approving accepts the key and releases the message.
+
+A node that is upgraded to firmware 2.8 gets a new node id and keeps its key. Its DMs are then accepted under the approval of the old id, and the owner gets one notice. Replace the old id in the configuration afterwards; owner rights and send targets do not move by themselves. See the README section "Sender identity".
 
 | Log line | Meaning | What to do |
 |---|---|---|
@@ -489,6 +491,10 @@ Fields worth knowing:
   receipt). A live sample is never replaced by the older stored one.
   Telemetry from other nodes is unverified input: anyone with the channel key
   can send it under any node number. Out-of-range values are dropped.
+- `environment`: the last reading of a weather sensor on the node:
+  `temperature` (°C), `relativeHumidity` (percent), `barometricPressure` (hPa
+  at the height of the sensor) and `at`. Only what the node sends by itself,
+  unverified like the device metrics. Out-of-range values are dropped.
 - `localStats` (own node only): the firmware's local counters, which it sends
   to the connected client about every 15 minutes: packets sent, received,
   received with errors, relayed, relay cancelled, dropped and duplicates,
@@ -645,6 +651,7 @@ This plugin supports both via official transports; you are not limited to a sing
 | `groupLog` | object | `{ retentionHours: 72, maxBytes: 5242880, reactions: false, respectOkToMqtt: false, ownNodes: [] }` | Group log settings: `reactions` also logs emoji reactions, `retentionHours` 1 to 8760, `maxBytes` 65536 to 104857600, `respectOkToMqtt: true` skips default-key channel texts whose sender did not set OK to MQTT, `ownNodes` are always logged |
 | `inboundTurnBudget` | object | on, follows the send limits: 10 per sender, 26 per account / 10 min on LongFast | Caps admitted agent turns. Default derived from `sessionSendRateLimit` (per sender) and the effective `sendRateLimit` (per account, follows `airtimeBudget`); `perSender`, `perAccount` and `windowMs` can only tighten it. Excess is dropped before routing with one log line per sender and window. Replays are not charged. |
 | `groupAlerts` | object | `{ enabled: false, keywords: [], maxPerHour: 6 }` | Keyword alerts: logged group texts that contain a keyword (whole word, any case, text only) are appended to `state/meshtastic-group-alerts.jsonl` for an owner automation. Up to 50 keywords of 2 to 64 characters, optional `channels` (0 to 7), `maxPerHour` 1 to 60. Nothing on air, no agent turn. See [GROUP-LOG.md](GROUP-LOG.md) |
+| `radioAlerts` | object | `{ enabled: false, watchNodes: [] }` | Warnings when the noise floor rises, reception drops, a watched node goes quiet or a battery is low. Written to `state/meshtastic-radio-alerts.jsonl` for an automation to forward; nothing on air. Needs `stationHistoryDays` of 14 or more for noise and reception. Limits can be set per node. See [RADIO-WARNINGS.md](RADIO-WARNINGS.md) |
 | `sensorAlerts` | object | `{ enabled: false, allowFrom: [], minIntervalMs: 300000 }` | Detection-sensor packets from the listed node ids become a note in the main agent session (no agent turn, nothing on air). No wildcard; one note per node per `minIntervalMs` (min 10000). Packets are unverified. See README "Sensor alerts". |
 | `groupAllowFrom` | array    | `[]`          | Allowed broadcast senders (empty + allowlist = nobody admitted, fail-closed) |
 | `groups`         | object   | `{}`          | Per-channel policy (`channel:0`, etc.) |

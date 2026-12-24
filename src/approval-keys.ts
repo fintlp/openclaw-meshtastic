@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { ownerMeshNodeNums } from "./identity-gate.js";
-import { getKeyTombstone, getNodeKeyPin } from "./node-book.js";
+import { crc32ForNodeKey, getKeyTombstone, getNodeKeyPin } from "./node-book.js";
 import {
   formatMeshtasticNodeId,
   isValidMeshtasticNodeNum,
@@ -29,9 +29,12 @@ import type { CoreConfig, MeshtasticAccountConfig } from "./types.js";
  *
  * Once an approval waits for its key, only the owner can give it one. A pin
  * learned later never does.
+ *
+ * Firmware 2.8 gives a node a new number, crc32(public key), and keeps its
+ * key. approvalsMovedTo finds the approvals that such a node had before.
  */
 
-export type ApprovalKeySource = "pairing" | "start" | "upgrade" | "owner";
+export type ApprovalKeySource = "pairing" | "start" | "upgrade" | "owner" | "moved";
 
 type Binding = { keySha256: string; boundAt: number; source: ApprovalKeySource };
 type PairingKey = { keySha256: string; at: number };
@@ -43,6 +46,8 @@ type ApprovalState = {
   awaiting: Set<number>;
   /** Keys that asked for a pairing code, until the approval shows up. */
   pairing: Map<number, PairingKey>;
+  /** "old>new" node numbers the owner was told about. */
+  movesNotified: Set<string>;
   /** False when an existing file could not be read: never overwrite it. */
   persist: boolean;
 };
@@ -51,7 +56,7 @@ const FILE_VERSION = 1;
 const PAIRING_KEYS_MAX = 50;
 const PAIRING_KEY_TTL_S = 7 * 86_400;
 const DIGEST = /^[0-9a-f]{64}$/;
-const SOURCES: ReadonlySet<unknown> = new Set(["pairing", "start", "upgrade", "owner"]);
+const SOURCES: ReadonlySet<unknown> = new Set(["pairing", "start", "upgrade", "owner", "moved"]);
 
 const states = new Map<string, ApprovalState>();
 let testPath: string | undefined;
@@ -79,7 +84,7 @@ export function approvalKeysPath(accountId: string): string {
 }
 
 function emptyState(baselineAt: number): ApprovalState {
-  return { baselineAt, bindings: new Map(), awaiting: new Set(), pairing: new Map(), persist: true };
+  return { baselineAt, bindings: new Map(), awaiting: new Set(), pairing: new Map(), movesNotified: new Set(), persist: true };
 }
 
 function validNum(value: unknown): value is number {
@@ -116,6 +121,9 @@ function parseState(raw: string): ApprovalState {
     if (validNum(entry?.num) && typeof entry.keySha256 === "string" && DIGEST.test(entry.keySha256)) {
       state.pairing.set(entry.num, { keySha256: entry.keySha256, at: seconds(entry.at) });
     }
+  }
+  for (const move of Array.isArray(doc.movesNotified) ? doc.movesNotified : []) {
+    if (typeof move === "string" && /^\d{1,10}>\d{1,10}$/.test(move)) state.movesNotified.add(move);
   }
   return state;
 }
@@ -163,6 +171,7 @@ function save(accountId: string, state: ApprovalState, log?: Log): void {
       bindings: [...state.bindings].map(([num, b]) => ({ num, ...b })),
       awaiting: [...state.awaiting],
       pairing: [...state.pairing].map(([num, p]) => ({ num, ...p })),
+      movesNotified: [...state.movesNotified],
     };
     writeFileSync(tmp, `${JSON.stringify(file, null, 2)}\n`, { mode: 0o600 });
     renameSync(tmp, path);
@@ -282,14 +291,23 @@ export function hasApprovalKey(accountId: string, num: number): boolean {
   return stateFor(accountId).bindings.has(num);
 }
 
-/** The owner accepted this key for the node. Never replaces another key. */
-export function acceptApprovalKey(accountId: string, num: number, keySha256: string, log?: Log): boolean {
+/**
+ * The owner accepted this key for the node, or it moved here with its approval
+ * (approvalsMovedTo). Never replaces another key.
+ */
+export function acceptApprovalKey(
+  accountId: string,
+  num: number,
+  keySha256: string,
+  log?: Log,
+  source: "owner" | "moved" = "owner",
+): boolean {
   const state = stateFor(accountId, log);
   const bound = state.bindings.get(num);
   if (bound) {
     return bound.keySha256 === keySha256;
   }
-  bind(accountId, state, num, keySha256, "owner", log);
+  bind(accountId, state, num, keySha256, source, log);
   return true;
 }
 
@@ -315,6 +333,94 @@ export function resetApprovalKey(accountId: string, num: number, log?: Log): voi
     state.awaiting.add(num);
     save(accountId, state, log);
   }
+}
+
+/**
+ * Node numbers approved earlier for the key that authenticated this DM, when
+ * the sender's number is the one firmware 2.8 gives that key. The caller must
+ * check that the old number is still approved.
+ *
+ * The full key decides: it has to be the approved one. The number only limits
+ * this to the firmware 2.8 change; crc32 proves nothing by itself.
+ */
+export function approvalsMovedTo(params: {
+  accountId: string;
+  num: number;
+  /** Digest of the key the radio verified this DM with. */
+  keySha256: string;
+  accountConfig: MeshtasticAccountConfig;
+  log?: Log;
+}): number[] {
+  const { accountId, num, keySha256 } = params;
+  const pin = getNodeKeyPin(accountId, num);
+  if (!pin || keySha256OfBase64(pin.publicKey) !== keySha256) {
+    return [];
+  }
+  if (crc32ForNodeKey(new Uint8Array(Buffer.from(pin.publicKey, "base64"))) !== num) {
+    return [];
+  }
+  const { bindings } = stateFor(accountId, params.log);
+  const own = bindings.get(num);
+  if (own && own.keySha256 !== keySha256) {
+    return [];
+  }
+  const old = new Set<number>();
+  const keyBound = new Set<number>();
+  for (const raw of params.accountConfig.pkiManuallyVerified ?? []) {
+    const entry = parseManualVerificationEntry(String(raw));
+    if (!entry?.key) continue;
+    // A key-bound entry decides alone, also against an older binding.
+    keyBound.add(entry.num);
+    if (keySha256OfBase64(entry.key) === keySha256) old.add(entry.num);
+  }
+  for (const [boundNum, binding] of bindings) {
+    if (binding.keySha256 === keySha256 && !keyBound.has(boundNum)) old.add(boundNum);
+  }
+  old.delete(num);
+  return [...old];
+}
+
+/** True once per move, also across restarts: the owner gets one notice. */
+export function noteApprovalMoved(accountId: string, from: number, to: number, log?: Log): boolean {
+  const state = stateFor(accountId, log);
+  const move = `${from}>${to}`;
+  if (state.movesNotified.has(move)) {
+    return false;
+  }
+  state.movesNotified.add(move);
+  save(accountId, state, log);
+  return true;
+}
+
+/** The notice did not reach the owner: try again with the next DM. */
+export function forgetApprovalMoved(accountId: string, from: number, to: number, log?: Log): void {
+  const state = stateFor(accountId, log);
+  if (state.movesNotified.delete(`${from}>${to}`)) {
+    save(accountId, state, log);
+  }
+}
+
+/** Notice for the owner. Holds no text from the mesh, not even the node name. */
+export function formatApprovalMovedNotice(params: {
+  accountId: string;
+  from: number;
+  to: number;
+  keySha256: string;
+  fromIsOwner: boolean;
+}): string {
+  const from = formatMeshtasticNodeId(params.from);
+  const to = formatMeshtasticNodeId(params.to);
+  return (
+    `Meshtastic notice for the owner: the approved mesh node ${from} (account ${params.accountId}) now has the ` +
+    `node id ${to}. Firmware 2.8 gives a node a new id and keeps its key. The key is the approved one ` +
+    `(fingerprint ${fingerprintOfDigest(params.keySha256)}), so direct messages from ${to} are accepted under the ` +
+    `approval of ${from}. Tell the owner to replace ${from} with ${to} in allowFrom (or to approve ${to} by pairing) ` +
+    `and in every place that sends to the old id, such as cron jobs: messages to ${from} no longer arrive. ` +
+    (params.fromIsOwner
+      ? `${from} is also listed in commands.ownerAllowFrom. Owner rights do not move to the new id; the owner has to change that entry. `
+      : "") +
+    "Do not change the configuration without the owner's decision."
+  );
 }
 
 /** @internal Forget everything in memory; optionally use this file or none. */

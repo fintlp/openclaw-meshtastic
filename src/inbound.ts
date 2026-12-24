@@ -61,9 +61,14 @@ import {
 } from "./identity-gate.js";
 import {
   acceptApprovalKey,
+  approvalsMovedTo,
   checkApprovalKey,
+  fingerprintOfDigest,
+  forgetApprovalMoved,
+  formatApprovalMovedNotice,
   hasApprovalKey,
   keySha256OfBase64,
+  noteApprovalMoved,
   notePairingKey,
 } from "./approval-keys.js";
 import {
@@ -190,6 +195,56 @@ async function holdAndNotify(params: {
   }
 }
 
+/** One log line and one owner notice per moved approval, until the new number is approved itself. */
+async function reportMovedApproval(params: {
+  message: MeshtasticInboundMessage;
+  account: ResolvedMeshtasticAccount;
+  config: CoreConfig;
+  runtime: RuntimeEnv;
+  core: { system?: unknown };
+  movedFrom: number;
+  storeAllowFrom: string[];
+}): Promise<void> {
+  const { message, account, runtime, movedFrom } = params;
+  const to = message.senderNodeNum;
+  const keySha256 = message.senderIdentity?.keySha256;
+  const log = (line: string) => runtime.log?.(line);
+  const approved = [...(account.config.allowFrom ?? []), ...params.storeAllowFrom].map((entry) =>
+    normalizeMeshtasticAllowEntry(entry),
+  );
+  if (!keySha256) {
+    return;
+  }
+  if (buildMeshtasticAllowlistCandidates(to).some((id) => approved.includes(id))) {
+    // The new number is approved too: tie that approval to the same key, so it
+    // stands on its own once the old entry is removed.
+    acceptApprovalKey(account.accountId, to, keySha256, log, "moved");
+    return;
+  }
+  if (!noteApprovalMoved(account.accountId, movedFrom, to, log)) {
+    return;
+  }
+  const outcome = await notifyOwnerInMainSession({
+    system: params.core.system,
+    text: formatApprovalMovedNotice({
+      accountId: account.accountId,
+      from: movedFrom,
+      to,
+      keySha256,
+      fromIsOwner: ownerMeshNodeNums(params.config).has(movedFrom),
+    }),
+    contextKey: `meshtastic:approval-moved:${account.accountId}:${to}`,
+    log,
+  });
+  if (outcome === "failed") {
+    forgetApprovalMoved(account.accountId, movedFrom, to, log);
+  }
+  log(
+    `[${account.accountId}] meshtastic: approval of ${formatMeshtasticNodeId(movedFrom)} also covers its new ` +
+      `number ${message.senderId} (same key fp=${fingerprintOfDigest(keySha256)}, firmware 2.8; owner notice=${outcome})`,
+  );
+}
+
 /** The full key of the sender, when the keybook holds the one this packet was verified with. */
 function pinnedKeyMatching(accountId: string, num: number, keySha256: string): string | undefined {
   const publicKey = getNodeKeyPin(accountId, num)?.publicKey;
@@ -251,6 +306,48 @@ function resolveApprovalKeyVerdict(params: {
     return { verdict: acceptApprovalKey(account.accountId, num, keySha256, log) ? "ok" : "mismatch" };
   }
   return { verdict, keySha256 };
+}
+
+/**
+ * A node that got a new number with firmware 2.8 keeps the DM approval of its
+ * old number, because the approval belongs to the key (approval-keys.ts).
+ * Only for a PKI DM under that key; owner rights and channel rights stay with
+ * the listed number.
+ */
+function resolveMovedApprovals(
+  message: MeshtasticInboundMessage,
+  account: ResolvedMeshtasticAccount,
+  grade: string,
+  log: (line: string) => void,
+): {
+  /** The old number among these entries, if any. */
+  from: (entries: Array<string | number>) => number | undefined;
+  /** The entries, plus the new number when they approve the old one. */
+  extend: <T extends string | number>(entries: T[]) => Array<T | string>;
+} {
+  const keySha256 = message.senderIdentity?.keySha256;
+  const nums =
+    message.isGroup ||
+    grade !== "pki-verified" ||
+    !keySha256 ||
+    (account.config.approvalIdentity ?? "key") !== "key"
+      ? []
+      : approvalsMovedTo({
+          accountId: account.accountId,
+          num: message.senderNodeNum,
+          keySha256,
+          accountConfig: account.config,
+          log,
+        });
+  const from = (entries: Array<string | number>) => {
+    const listed = new Set(entries.map((entry) => normalizeMeshtasticAllowEntry(entry)));
+    return nums.find((num) => buildMeshtasticAllowlistCandidates(num).some((id) => listed.has(id)));
+  };
+  return {
+    from,
+    extend: (entries) =>
+      from(entries) === undefined ? entries : [...entries, formatMeshtasticNodeId(message.senderNodeNum)],
+  };
 }
 
 async function deliverMeshtasticReply(params: {
@@ -468,6 +565,7 @@ export async function handleMeshtasticInbound(params: {
       ? "allowlist"
       : groupPolicy;
 
+  const moved = resolveMovedApprovals(message, account, gate.grade, (line) => runtime.log?.(line));
   let storeAllowFrom: string[] = [];
   const access = await createChannelIngressResolver({
     channelId: CHANNEL_ID,
@@ -476,7 +574,7 @@ export async function handleMeshtasticInbound(params: {
     cfg: config as OpenClawConfig,
     readStoreAllowFrom: async () => {
       storeAllowFrom = await pairing.readAllowFromStore();
-      return storeAllowFrom;
+      return moved.extend(storeAllowFrom);
     },
   }).message({
     subject: createMeshtasticIngressSubject(message),
@@ -509,7 +607,7 @@ export async function handleMeshtasticInbound(params: {
         allowTextCommands: ingressAllowTextCommands,
       },
     },
-    allowFrom: account.config.allowFrom,
+    allowFrom: account.config.allowFrom && moved.extend(account.config.allowFrom),
     groupAllowFrom: account.config.groupAllowFrom,
     command: {
       allowTextCommands: ingressAllowTextCommands,
@@ -537,15 +635,23 @@ export async function handleMeshtasticInbound(params: {
   // included. An approval without a key is held for the owner, never dropped
   // silently and never given to the agent.
   if (!message.isGroup && access.ingress.admission === "dispatch") {
-    const approval = resolveApprovalKeyVerdict({
-      message,
-      account,
-      config,
-      storeAllowFrom,
-      grade: gate.grade,
-      ownerAcceptedKey: params.ownerAcceptedKey === true,
-      log: (line) => runtime.log?.(line),
-    });
+    // A moved approval was already matched against its key.
+    const movedFrom = moved.from([...(account.config.allowFrom ?? []), ...storeAllowFrom]);
+    const approval =
+      movedFrom !== undefined && !ownerMeshNodeNums(config).has(message.senderNodeNum)
+        ? ({ verdict: "ok" } as const)
+        : resolveApprovalKeyVerdict({
+            message,
+            account,
+            config,
+            storeAllowFrom,
+            grade: gate.grade,
+            ownerAcceptedKey: params.ownerAcceptedKey === true,
+            log: (line) => runtime.log?.(line),
+          });
+    if (movedFrom !== undefined && approval.verdict === "ok") {
+      await reportMovedApproval({ message, account, config, runtime, core, movedFrom, storeAllowFrom });
+    }
     if (approval.verdict === "unconfirmed" && !message.reaction) {
       await holdAndNotify({ message, account, runtime, grade: gate.grade, core, keySha256: approval.keySha256 });
       if (params.replayOf !== undefined) {

@@ -42,6 +42,7 @@ import {
   enforceMeshtasticSessionSendRateLimit,
   resolveSessionSendRateLimitConfig,
 } from "./session-rate-limit.js";
+import { sendPacedText } from "./text-pacing.js";
 import type { CoreConfig, MeshtasticAccountConfig } from "./types.js";
 
 type SendMeshtasticOptions = {
@@ -346,6 +347,7 @@ function describeRoutingError(error: unknown, dm?: DmSendContext): Error {
         " (packet " +
         String(routing.id ?? "?") +
         ") — the part was not sent",
+      { cause: error },
     );
   }
   return error instanceof Error ? error : new Error(String(error));
@@ -411,18 +413,19 @@ export async function sendTextWithoutBlockingForAck(params: {
     return await sendPkiDmPart({ ...params, destination: params.destination });
   }
   rememberOutboundEcho(params.text);
-  const send = params.handle.device.sendText(
-    params.text,
-    params.destination,
-    true,
-    params.channel,
-    params.replyId,
+  const packetId = await sendPacedText(params.handle.device, () =>
+    waitForMeshtasticSend({
+      send: params.handle.device.sendText(
+        params.text,
+        params.destination,
+        true,
+        params.channel,
+        params.replyId,
+      ),
+      device: params.handle.device as MeshtasticSendDevice,
+      timeoutMs: params.ackWaitMs,
+    }),
   );
-  const packetId = await waitForMeshtasticSend({
-    send,
-    device: params.handle.device as MeshtasticSendDevice,
-    timeoutMs: params.ackWaitMs,
-  });
   recordSentPacket(params.handle.accountId, packetId);
   return packetId;
 }
@@ -508,23 +511,24 @@ async function sendPkiDmPart(params: {
   assertGatewayFirmwareSendsPkiDms(handle, params.destination);
   const recipientKey =
     params.recipientKey ?? resolveDmRecipientKey(handle.accountId, params.destination);
-  const id = generatePkiDmPacketId();
-  const toRadio = encodePkiDmToRadio({
-    id,
-    to: params.destination,
-    from: handle.myNodeNum,
-    payload: encoder.encode(params.text),
-    replyId: params.replyId,
-    publicKey: recipientKey.publicKey,
-  });
   rememberOutboundEcho(params.text);
-  const send = handle.device.sendRaw(toRadio, id);
-  const packetId = await waitForMeshtasticSend({
-    send,
-    device: handle.device as MeshtasticSendDevice,
-    timeoutMs: params.ackWaitMs,
-    dm: { accountId: handle.accountId, nodeNum: params.destination, recipientKey },
-    packetId: id,
+  const packetId = await sendPacedText(handle.device, () => {
+    const id = generatePkiDmPacketId();
+    const toRadio = encodePkiDmToRadio({
+      id,
+      to: params.destination,
+      from: handle.myNodeNum,
+      payload: encoder.encode(params.text),
+      replyId: params.replyId,
+      publicKey: recipientKey.publicKey,
+    });
+    return waitForMeshtasticSend({
+      send: handle.device.sendRaw(toRadio, id),
+      device: handle.device as MeshtasticSendDevice,
+      timeoutMs: params.ackWaitMs,
+      dm: { accountId: handle.accountId, nodeNum: params.destination, recipientKey },
+      packetId: id,
+    });
   });
   recordSentPacket(handle.accountId, packetId);
   return packetId;

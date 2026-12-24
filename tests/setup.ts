@@ -21,6 +21,7 @@ import { clearAirtimeState } from "../src/airtime.js";
 import { clearTurnBudgetState } from "../src/turn-budget.js";
 import { resetApprovalKeysForTests } from "../src/approval-keys.js";
 import { resetDmReplayHistoryForTests } from "../src/dm-replay.js";
+import { setTextSpacingForTests } from "../src/text-pacing.js";
 
 const inheritedTmpdir = process.env.TMPDIR ?? tmpdir();
 const runStartedAt = Date.now();
@@ -77,4 +78,6 @@ export const testTmpDir = tmpDir;
 beforeEach(() => {
   clearTurnBudgetState();
   clearAirtimeState();
+  // Simulated radios have no 2 s text limit; text-pacing.test.ts turns it on.
+  setTextSpacingForTests(0);
 });

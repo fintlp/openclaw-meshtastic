@@ -10,12 +10,27 @@ are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
 Security
 
+- A node that is upgraded to firmware 2.8 gets a new node id and keeps its key. Its DM approval now follows it: a DM under the approved key is accepted from the new id, and the owner gets one notice with both ids. Owner rights, groupAllowFrom, sensor alerts and send targets do not move. This is off with approvalIdentity "number".
 - HTTP transport: the plugin now reads the PKI proof of a packet (pki_encrypted and the sender's key), as on TCP and serial. Before, every DM over HTTP counted as unproven: a DM from a node with a known key was dropped with known-key-unverified, any other DM was held. Now a PKI DM whose key matches is graded pki-verified and follows the same rules as over TCP. Defaults do not change, and a DM that only claims a node number is still dropped or held. Signed broadcasts (firmware 2.8) get their grade over HTTP too. The startup warning about transport=http is gone. Tested on a real node (firmware 2.7.26): three PKI DMs from a node with a known key arrived as pki-verified. Sending over HTTP is not tested on a real node yet.
+
+Added
+
+- The dashboard feed tells what fills the channel: packetKinds has the number of packets of each kind that the node received in the last 24 hours. Counts only, in memory, without sender or content. own.spreadingFactor has the LoRa spreading factor of the node. The node list keeps the last reading of a weather sensor (temperature, humidity, air pressure) as environment. For later versions of the Mesh Monitor Station.
+- Radio warnings, off by default. With `radioAlerts` on, the plugin notices when the noise floor rises, reception drops, a node on your list goes quiet or a battery runs low (own radio and listed nodes). It compares the last day (noise) or three days (reception) with the two weeks before (needs `stationHistoryDays` of 14 or more) and writes a line to a local file, which an OpenClaw automation forwards to your chat. Each listed node can have its own limits (`quietHours`, `batteryLowPercent`, 0 = off); nodes that are not listed never cause a warning. One message per fault, a reminder every 7 days, and an all-clear. The dashboard and the report show open and past warnings and the noise floor over time, and the feed has new fields for a status panel (`warnings`, `history`, `link`). Guide: docs/RADIO-WARNINGS.md. Nothing is sent on air, no model is called, and no text from the mesh gets into a warning. The operate skill has a setup recipe (radio-warnings-recipe.md). In step with openclaw-meshcore.
 
 Fixed
 
+- The noise floor of the own radio is read again from its status reports. The Meshtastic library decodes received packets with an older protocol version that does not know this value, so it was always missing: in the station statistics, on the dashboard, in the report and in the station history. The count of packets the radio dropped before sending was missing for the same reason. A station history has noise values only from this version on.
+- Long answers arrive complete on fast links. The radio takes one text every 2 seconds and refuses the next one (firmware 2.7.4 and newer). When the confirmation for part one came back faster than that, the rest of the answer was not sent. Two answers at the same time had the same problem. The plugin now keeps 2.3 seconds between texts and retries a refused one once.
+- Firmware 2.8: the log no longer reports a key mismatch for the gateway's own node after it sent a direct message.
+- Firmware 2.8: positions, battery values and weather readings that the radio sends from its memory after connecting no longer count as just received.
+- A message received while the radio has no clock now carries the current time instead of 1970.
 - HTTP transport: the log line with the node's channels now comes when the node has sent them. Before, it said "none reported", because it was written while the station list was still loading. Marks from pkiManuallyVerified are set at that point too.
 - HTTP transport: packets that the node could not decrypt are now logged as dropped, and the sender's OK to MQTT flag is read, both as on TCP.
+
+Changed
+
+- Documentation: a new guide for upgrading nodes to firmware 2.8, which gives every node a new id (docs/FIRMWARE-2.8.md). The plugin was run against the real 2.7.26 and 2.8.3 firmware with a simulated radio.
 
 ## 2026.12.15 - 2026-12-24
 

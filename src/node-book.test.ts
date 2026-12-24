@@ -1,6 +1,10 @@
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { Protobuf } from "@meshtastic/core";
+import { Mesh } from "@meshtastic/protobufs";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { Telemetry } from "@meshtastic/protobufs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   NODE_BOOK_MAX_NODES,
@@ -25,6 +29,7 @@ import {
   setNodeBookThrottleMsForTests,
   subscribeNodeBook,
 } from "./node-book.js";
+import { packetKinds, resetPacketKindsForTests } from "./packet-kinds.js";
 
 const ACCT = "default";
 // Real enum values from @meshtastic/core 2.6.7: HardwareModel 43 = HELTEC_V3, Role 2 = ROUTER.
@@ -481,6 +486,59 @@ describe("station statistics (B-48)", () => {
     expect(node(7)?.deviceMetrics).toEqual({ batteryLevel: 50, at: 1_790_000_000 });
   });
 
+  it("keeps the last reading of a weather sensor and drops impossible values", () => {
+    recordTelemetry(ACCT, tel(7, "environmentMetrics", { temperature: -3.26, relativeHumidity: 81.44, barometricPressure: 0, lux: 5 }), 1_790_000_000);
+    expect(node(7)?.environment).toEqual({ temperature: -3.3, relativeHumidity: 81.4, at: 1_790_000_000 });
+    recordTelemetry(ACCT, tel(7, "environmentMetrics", { temperature: 900, relativeHumidity: Number.NaN, barometricPressure: "948" }), 1_790_000_060);
+    recordTelemetry(ACCT, tel(8, "environmentMetrics", { lux: 5 }), 1_790_000_060);
+    expect(node(7)?.environment?.at).toBe(1_790_000_000);
+    expect(node(8)).toBeUndefined();
+  });
+
+  it("counts the packets that came in by radio, by kind", () => {
+    resetPacketKindsForTests();
+    let handler: ((p: unknown) => void) | undefined;
+    subscribeNodeBook(ACCT, {
+      onMeshPacket: { subscribe: (fn: (p: unknown) => void) => { handler = fn; return () => {}; } },
+    });
+    setNodeBookSelf(ACCT, 12);
+    const position = { case: "decoded", value: { portnum: 3 } };
+    handler!({ from: 7, payloadVariant: position });
+    handler!({ from: 7, payloadVariant: { case: "encrypted", value: new Uint8Array([1]) } });
+    handler!({ from: 12, payloadVariant: position }); // the own radio
+    handler!({ from: 7, viaMqtt: true, payloadVariant: position }); // over the internet
+    handler!({ from: "x", payloadVariant: position });
+    expect(packetKinds(ACCT)?.counts).toEqual({ position: 1, hidden: 1 });
+  });
+
+  describe("LocalStats fields that the schema in @meshtastic/core does not know", () => {
+    /** Bytes as newer firmware writes them, read with the schema that decodes received packets. */
+    const received = (localStats: Record<string, number>) => {
+      const sent = create(Telemetry.TelemetrySchema, { variant: { case: "localStats", value: localStats } });
+      const schema = Protobuf.Telemetry.TelemetrySchema;
+      return { from: 12, data: fromBinary(schema, toBinary(Telemetry.TelemetrySchema, sent)) };
+    };
+
+    it("keeps the noise floor and the dropped packets", () => {
+      setNodeBookSelf(ACCT, 12);
+      const packet = received({ numPacketsRx: 900, numTxDropped: 3, noiseFloor: -97 });
+      expect(packet.data.variant.value).not.toHaveProperty("noiseFloor");
+      recordTelemetry(ACCT, packet, 1_790_000_000);
+      expect(node(12)?.localStats).toMatchObject({ numPacketsRx: 900, numTxDropped: 3, noiseFloor: -97 });
+    });
+
+    it("has no noise floor when the radio sends none or an impossible one", () => {
+      setNodeBookSelf(ACCT, 12);
+      for (const stats of [{ numPacketsRx: 1 }, { numPacketsRx: 1, noiseFloor: 0 }, { numPacketsRx: 1, noiseFloor: 40 }, { numPacketsRx: 1, noiseFloor: -4000 }]) {
+        recordTelemetry(ACCT, received(stats), 1_790_000_000);
+        expect(node(12)?.localStats).toMatchObject({ numPacketsRx: 1 });
+        expect(node(12)?.localStats).not.toHaveProperty("noiseFloor");
+      }
+      recordTelemetry(ACCT, tel(12, "localStats", { numPacketsRx: 2, noiseFloor: 0 }), 1_790_000_100);
+      expect(node(12)?.localStats).toEqual({ numPacketsRx: 2, at: 1_790_000_100 });
+    });
+  });
+
   it("accepts LocalStats only from the gateway's own radio", () => {
     setNodeBookSelf(ACCT, 12);
     recordTelemetry(ACCT, tel(7, "localStats", { numPacketsTx: 5 }), 1_790_000_000);
@@ -500,7 +558,7 @@ describe("station statistics (B-48)", () => {
   });
 
   it("ignores other telemetry kinds, empty values and invalid senders", () => {
-    recordTelemetry(ACCT, tel(7, "environmentMetrics", { temperature: 21 }));
+    recordTelemetry(ACCT, tel(7, "airQualityMetrics", { temperature: 21 }));
     recordTelemetry(ACCT, tel(7, "deviceMetrics", {}));
     recordTelemetry(ACCT, tel(0xffffffff, "deviceMetrics", { batteryLevel: 10 }));
     recordTelemetry(ACCT, null);
@@ -514,6 +572,90 @@ describe("station statistics (B-48)", () => {
     });
     handler!(tel(9, "deviceMetrics", { batteryLevel: 77 }));
     expect(node(9)?.deviceMetrics?.batteryLevel).toBe(77);
+  });
+});
+
+// Firmware 2.8 sends the stored state of every node as ordinary packets after
+// the config download. Field values as captured from a 2.8.3 node.
+describe("stored node state replayed by firmware 2.8", () => {
+  /** Encoded with the 2.8 protobufs, decoded with the library's older ones, like on a real connection. */
+  const received = (fields: Record<string, unknown>) =>
+    fromBinary(
+      Protobuf.Mesh.MeshPacketSchema as never,
+      toBinary(
+        Mesh.MeshPacketSchema,
+        create(Mesh.MeshPacketSchema, {
+          id: 500,
+          from: 7,
+          to: 0xffffffff,
+          hopStart: 3,
+          hopLimit: 3,
+          priority: 10,
+          transportMechanism: 1,
+          payloadVariant: { case: "decoded", value: { portnum: 67, payload: new Uint8Array([18, 2, 8, 55]) } },
+          ...fields,
+        } as never),
+      ),
+    ) as Record<string, unknown>;
+
+  function connect() {
+    const handlers: Record<string, (p: unknown) => void> = {};
+    const event = (name: string) => ({ subscribe: (fn: (p: unknown) => void) => ((handlers[name] = fn), () => {}) });
+    subscribeNodeBook(ACCT, { onMeshPacket: event("raw"), onTelemetryPacket: event("telemetry") });
+    return (packet: Record<string, unknown>, value: number, kind: "deviceMetrics" | "environmentMetrics" = "deviceMetrics") => {
+      handlers.raw!(packet);
+      handlers.telemetry!({
+        id: packet.id,
+        from: packet.from,
+        data: { variant: { case: kind, value: kind === "deviceMetrics" ? { batteryLevel: value } : { temperature: value } } },
+      });
+    };
+  }
+
+  it("does not count as heard now when the radio gives no receive time", () => {
+    connect()(received({}), 55);
+    expect(node(7)?.lastHeard).toBe(0);
+    expect(node(7)?.deviceMetrics).toEqual({ batteryLevel: 55 });
+  });
+
+  it("uses the receive time as last heard and leaves the metrics without a time", () => {
+    connect()(received({ rxTime: 1_790_000_000 }), 55);
+    expect(node(7)?.lastHeard).toBe(1_790_000_000);
+    expect(node(7)?.deviceMetrics).toEqual({ batteryLevel: 55 });
+  });
+
+  it("never replaces a live sample, and a live packet after it is live again", () => {
+    const deliver = connect();
+    deliver(received({ id: 1, rxRssi: -90 }), 80);
+    deliver(received({ id: 2 }), 55);
+    expect(node(7)?.deviceMetrics).toMatchObject({ batteryLevel: 80, at: expect.any(Number) });
+    deliver(received({ id: 3, rxRssi: -90 }), 79);
+    expect(node(7)?.deviceMetrics?.batteryLevel).toBe(79);
+  });
+
+  it("does not count as a received packet or as a new weather reading", () => {
+    resetPacketKindsForTests();
+    const deliver = connect();
+    deliver(received({ id: 1 }), 12, "environmentMetrics");
+    expect(packetKinds(ACCT)).toBeUndefined();
+    expect(node(7)?.environment).toBeUndefined();
+    deliver(received({ id: 2, rxRssi: -90 }), 13, "environmentMetrics");
+    deliver(received({ id: 3 }), 12, "environmentMetrics");
+    expect(packetKinds(ACCT)?.counts).toEqual({ telemetry: 1 });
+    expect(node(7)?.environment).toMatchObject({ temperature: 13 });
+  });
+
+  it.each([
+    ["heard over LoRa", { rxRssi: -101 }],
+    ["heard over MQTT", { transportMechanism: 5 }],
+    ["heard over UDP multicast", { transportMechanism: 6 }],
+    ["from firmware without the transport field", { transportMechanism: 0 }],
+    ["direct to this node", { to: 12 }],
+  ])("still counts a packet %s as heard now", (_name, fields) => {
+    const before = Math.floor(Date.now() / 1000);
+    connect()(received(fields), 55);
+    expect(node(7)?.lastHeard).toBeGreaterThanOrEqual(before);
+    expect(node(7)?.deviceMetrics?.at).toBeGreaterThanOrEqual(before);
   });
 });
 
