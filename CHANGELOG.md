@@ -8,6 +8,15 @@ are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
 ## Unreleased
 
+## 2026.12.16 - 2026-12-25
+
+Upgrade notes
+
+- Nothing to do for the update itself. The radio warnings are off until you switch them on.
+- With transport http, direct messages now reach the agent under the same rules as over TCP. Before, they were dropped or held.
+- A dashboard that is already pinned keeps its old code. Ask your agent to pin it again to see warnings and history.
+- Before you go back to 2026.12.15 or older, run: openclaw config unset channels.meshtastic.radioAlerts. Older versions refuse this setting.
+
 Security
 
 - A node that is upgraded to firmware 2.8 gets a new node id and keeps its key. Its DM approval now follows it: a DM under the approved key is accepted from the new id, and the owner gets one notice with both ids. Owner rights, groupAllowFrom, sensor alerts and send targets do not move. This is off with approvalIdentity "number".
@@ -16,8 +25,8 @@ Security
 Added
 
 - The dashboard feed tells what fills the channel: packetKinds has the number of packets of each kind that the node received in the last 24 hours. Counts only, in memory, without sender or content. own.spreadingFactor has the LoRa spreading factor of the node. The node list keeps the last reading of a weather sensor (temperature, humidity, air pressure) as environment. For later versions of the Mesh Monitor Station.
-- Radio warnings, off by default. With `radioAlerts` on, the plugin notices when the noise floor rises, reception drops, a node on your list goes quiet or a battery runs low (own radio and listed nodes). It compares the last day (noise) or three days (reception) with the two weeks before (needs `stationHistoryDays` of 14 or more) and writes a line to a local file, which an OpenClaw automation forwards to your chat. Each listed node can have its own limits (`quietHours`, `batteryLowPercent`, 0 = off); nodes that are not listed never cause a warning. One message per fault, a reminder every 7 days, and an all-clear. The dashboard and the report show open and past warnings and the noise floor over time, and the feed has new fields for a status panel (`warnings`, `history`, `link`). Guide: docs/RADIO-WARNINGS.md. Nothing is sent on air, no model is called, and no text from the mesh gets into a warning. The operate skill has a setup recipe (radio-warnings-recipe.md). In step with openclaw-meshcore.
-- Guide for a status panel on the wall: docs/STATUS-PANEL.md, and a short section in the operate skill. It links to the separate project mesh-monitor-station (Raspberry Pi with a touch display) and to the ClawHub skill `mesh-station-connect`, which pairs it by chat. Docs only. In step with openclaw-meshcore.
+- Radio warnings, off by default. With radioAlerts on, the plugin notices when the noise floor rises, reception drops, a node on your list goes quiet or a battery runs low (own radio and listed nodes). It compares the last day (noise) or three days (reception) with the two weeks before (needs stationHistoryDays of 14 or more) and writes a line to a local file, which an OpenClaw automation forwards to your chat. Each listed node can have its own limits (quietHours, batteryLowPercent, 0 = off); nodes that are not listed never cause a warning. One message per fault, a reminder every 7 days, and an all-clear. The dashboard and the report show open and past warnings and the noise floor over time, and the feed has new fields for a status panel (warnings, history, link). Guide: docs/RADIO-WARNINGS.md. Nothing is sent on air, no model is called, and no text from the mesh gets into a warning. The operate skill has a setup recipe (radio-warnings-recipe.md). In step with openclaw-meshcore.
+- Guide for a status panel on the wall: docs/STATUS-PANEL.md, and a short section in the operate skill. It links to the separate project mesh-monitor-station (Raspberry Pi with a touch display) and to the ClawHub skill mesh-station-connect, which pairs it by chat. Docs only. In step with openclaw-meshcore.
 
 Fixed
 
@@ -29,9 +38,9 @@ Fixed
 - HTTP transport: the log line with the node's channels now comes when the node has sent them. Before, it said "none reported", because it was written while the station list was still loading. Marks from pkiManuallyVerified are set at that point too.
 - HTTP transport: packets that the node could not decrypt are now logged as dropped, and the sender's OK to MQTT flag is read, both as on TCP.
 
-Changed
+Docs
 
-- Documentation: a new guide for upgrading nodes to firmware 2.8, which gives every node a new id (docs/FIRMWARE-2.8.md). The plugin was run against the real 2.7.26 and 2.8.3 firmware with a simulated radio.
+- A new guide for upgrading nodes to firmware 2.8, which gives every node a new id (docs/FIRMWARE-2.8.md). The plugin was run against the real 2.7.26 and 2.8.3 firmware with a simulated radio.
 
 ## 2026.12.15 - 2026-12-24
 
