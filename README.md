@@ -1,13 +1,13 @@
 # openclaw-meshtastic
 
-**An AI agent on your Meshtastic mesh.** This plugin connects your [OpenClaw](https://docs.openclaw.ai) gateway to a Meshtastic node over the **official protobuf stack** and puts your agent on the radio: reachable by direct message from any node in range, fully local, no MQTT, no cloud, no internet anywhere in the loop.
+**An AI agent on your Meshtastic mesh.** This plugin connects your [OpenClaw](https://docs.openclaw.ai) gateway to a Meshtastic node over the **official protobuf stack** and puts your agent on the radio: reachable by direct message from any node in range. Your message travels by radio, with no internet and no MQTT needed on the way. Add a local AI model and the whole loop runs off-grid.
 
 > **Maintained line:** this is the actively maintained fork (`fintlp/openclaw-meshtastic`). Upstream (`skrashevich/openclaw-meshtastic`) has been dormant since May 2026. Fixes are offered upstream as PRs; releases ship here. See the compatibility & maintenance policy below.
 
 ## What you can do with it
 
 - **Off-grid messaging assistant.** Your agent (the same one that knows your notes, your calendar, your home automation) answering DMs from a €25 LoRa handheld with zero internet in the path. Mesh in, answers out.
-- **Emergency / backup channel.** When the internet dies, the mesh doesn't. A node on your LAN keeps your agent reachable when everything else is dark.
+- **Emergency / backup channel.** When the internet dies, the mesh doesn't. A node on your LAN and a local AI model keep your agent answering when everything else is dark.
 - **Unattended-site monitor.** Put a node somewhere remote (attic, shed, mountain hut with a solar panel) and ask it how it's doing. Meshtastic's telemetry (battery, voltage, channel utilization) rides the same mesh as the chat.
 - **Field-expedition comms hub.** A gateway at base camp, handhelds in the field. Everyone DMs the hub; the hub answers: weather, schedules, "where is everybody."
 - **A daily briefing of your mesh.** "What happened on the mesh today?" gets a real answer. Your agent summarizes the channels you choose to log, every hour or every evening, translates what came in other languages, and sends it to your WhatsApp, Telegram or other chat (or by email, if your agent has a mail tool). Logging is off until you turn it on, and it keeps other people's messages for 72 hours at most.
@@ -18,7 +18,7 @@
 - **Dashboard and station reports with charts.** A live dashboard in the Control UI and the OpenClaw apps, or a station report sent as an image or PDF to any chat or email: stations heard, channel use, the bot's airtime budget and channel traffic per hour. Read-only, no positions or keys. See [docs/DASHBOARDS.md](docs/DASHBOARDS.md).
 - **Mesh-community bot.** A pairing-gated assistant on your local mesh. New contacts get a pairing challenge, you approve the ones you know, and the defaults keep it from ever becoming airtime spam.
 
-Meshtastic is the largest LoRa mesh ecosystem there is: cheap hardware, phone apps for every platform, an enormous community. This plugin deliberately talks to your node the way the official apps do (protobuf over TCP/HTTP/serial), not through MQTT or any broker. Your messages never leave your LAN except over the radio itself.
+Meshtastic is the largest LoRa mesh ecosystem there is: cheap hardware, phone apps for every platform, an enormous community. This plugin deliberately talks to your node the way the official apps do (protobuf over TCP/HTTP/serial), not through MQTT or any broker. Between your node and your gateway, your messages stay on your own network, with no broker and no account in between.
 
 ### A circuit breaker for every agent session
 
