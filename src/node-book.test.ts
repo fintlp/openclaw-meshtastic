@@ -21,6 +21,7 @@ import {
   setNodeBookExpiryDays,
   expireNodeBook,
   recordPosition,
+  recordPositionConfig,
   recordTelemetry,
   recordUser,
   resetNodeBookForTests,
@@ -577,6 +578,46 @@ describe("station statistics (B-48)", () => {
 
 // Firmware 2.8 sends the stored state of every node as ordinary packets after
 // the config download. Field values as captured from a 2.8.3 node.
+describe("GPS of the own radio", () => {
+  const sent = { latitudeI: 514779000, longitudeI: -15000, time: 1000, satsInView: 9, PDOP: 140, groundSpeed: 4, groundTrack: 27_000_000 };
+
+  it("takes satellites and movement from the own position packets only", () => {
+    setNodeBookSelf(ACCT, 12);
+    recordPosition(ACCT, { from: 12, data: sent }, 5000);
+    recordPosition(ACCT, { from: 13, data: sent }, 5000);
+    expect(node(12)?.gps).toEqual({ satellites: 9, pdop: 1.4, speedKmh: 4, courseDeg: 270, at: 5000 });
+    expect(node(13)?.gps).toBeUndefined();
+  });
+
+  it("drops values that cannot be, and a replayed or older position", () => {
+    setNodeBookSelf(ACCT, 12);
+    recordPosition(ACCT, { from: 12, data: sent }, 5000, true);
+    expect(node(12)?.gps).toBeUndefined();
+    recordPosition(ACCT, { from: 12, data: { ...sent, satsInView: 0, PDOP: 0, groundSpeed: 1e9, groundTrack: -1 } }, 6000);
+    expect(node(12)?.gps).toEqual({ at: 6000 });
+    recordPosition(ACCT, { from: 12, data: { ...sent, time: 900 } }, 7000);
+    expect(node(12)?.gps).toEqual({ at: 6000 });
+  });
+
+  it("knows the setting, also when it comes before the radio says who it is", () => {
+    const handlers: Record<string, (p: unknown) => void> = {};
+    const event = (name: string) => ({ subscribe: (fn: (p: unknown) => void) => ((handlers[name] = fn), () => {}) });
+    subscribeNodeBook(ACCT, { onConfigPacket: event("config"), onMyNodeInfo: event("me") });
+    const config = (value: Record<string, unknown>) => handlers.config!({ payloadVariant: { case: "position", value } });
+    config({ gpsMode: 1, fixedPosition: false });
+    handlers.config!({ payloadVariant: { case: "lora", value: { gpsMode: 0 } } });
+    handlers.config!(undefined);
+    handlers.me!({ myNodeNum: 12 });
+    expect(node(12)?.gps).toEqual({ mode: "on" });
+    for (const [value, mode] of [[{ gpsMode: 0 }, "off"], [{ gpsMode: 2 }, "none"], [{ gpsMode: 1, fixedPosition: true }, "fixed"], [{ gpsMode: 9 }, "fixed"]] as const) {
+      config(value);
+      expect(node(12)?.gps?.mode).toBe(mode);
+    }
+    recordPositionConfig(ACCT, null);
+    expect(node(12)?.gps?.mode).toBe("fixed");
+  });
+});
+
 describe("stored node state replayed by firmware 2.8", () => {
   /** Encoded with the 2.8 protobufs, decoded with the library's older ones, like on a real connection. */
   const received = (fields: Record<string, unknown>) =>

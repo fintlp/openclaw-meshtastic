@@ -501,6 +501,11 @@ Fields worth knowing:
   nodes online and total, noise floor (dBm), channel and airtime use, uptime,
   and `at`. Accepted only from the gateway's own radio. Counters restart at 0
   when the radio reboots.
+- `gps` (own node only): `mode` is its GPS setting (`on`, `off`, `none` for a
+  radio without GPS, `fixed` for a position entered by hand). `satellites`,
+  `pdop`, `speedKmh`, `courseDeg` and `at` come from the last position that the
+  radio sent to the mesh, because it tells them only there. The plugin does not
+  ask for one, so nothing goes on air for it.
 - `role` / `hwModel`: lower-case enum names. Hardware newer than the bundled
   Meshtastic library shows as `model_<n>` (the Heltec V4 does with
   @meshtastic/core 2.6.7), an unknown role as `role_<n>`.
