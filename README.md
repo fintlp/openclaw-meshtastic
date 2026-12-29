@@ -16,6 +16,7 @@
 - **Station and network statistics.** Ask in plain words: which stations did we hear today, who is closest, which nodes are routers, which ones run low on battery, how busy is the channel, how many packets went bad. The answers come from your radio's own data, with zero airtime.
 - **Node map on demand.** Ask "show me the mesh" on WhatsApp or Telegram and get a map of every station your gateway knows: your gateway in the centre, distance rings and bearings, colour by last heard. It is drawn offline (no map tiles, no network), and the agent sends it as an image or PDF. Zero airtime. An interactive geojson.io link is there too, on request. See [docs/DASHBOARDS.md](docs/DASHBOARDS.md).
 - **Dashboard and station reports with charts.** A live dashboard in the Control UI and the OpenClaw apps, or a station report sent as an image or PDF to any chat or email: stations heard, channel use, the bot's airtime budget and channel traffic per hour. Read-only, no positions or keys. See [docs/DASHBOARDS.md](docs/DASHBOARDS.md).
+- **A touch display on the wall.** The separate project [Mesh Monitor Station](https://github.com/fintlp/mesh-monitor-station) turns a Raspberry Pi with a touch display into a screen for your mesh: stations heard, noise and warnings and, if you allow it, channel messages and a map. It gets them from this plugin, through OpenClaw. See [docs/STATUS-PANEL.md](docs/STATUS-PANEL.md).
 - **Mesh-community bot.** A pairing-gated assistant on your local mesh. New contacts get a pairing challenge, you approve the ones you know, and the defaults keep it from ever becoming airtime spam.
 
 Meshtastic is the largest LoRa mesh ecosystem there is: cheap hardware, phone apps for every platform, an enormous community. This plugin deliberately talks to your node the way the official apps do (protobuf over TCP/HTTP/serial), not through MQTT or any broker. Your messages never leave your LAN except over the radio itself.
@@ -39,6 +40,8 @@ Meshtastic is the largest LoRa mesh ecosystem there is: cheap hardware, phone ap
    `openclaw plugins inspect` will show Trust `provenance-invalid` for community ClawHub plugins: that is expected, not a fault (details in [docs/PUBLISHING.md](docs/PUBLISHING.md)).
 
    The wizard asks how the gateway reaches your node (TCP 4403 / HTTP 80 / USB serial), **probes the connection before writing anything** (with targeted fixes for the classic traps: see below), reads the node's identity (ID, name, LoRa region) off the radio, and walks you through access policy with the safe defaults pre-selected.
+
+   Prefer to be guided by chat? Tell your OpenClaw agent: "Install the skill @fintlp/meshtastic-connect and connect my Meshtastic node."
 3. **Send yourself a DM** from a second device: a handheld, or the phone app paired to another node. Watch your agent answer. Over LoRa.
 
 Prefer one-liners? Fully non-interactive:
