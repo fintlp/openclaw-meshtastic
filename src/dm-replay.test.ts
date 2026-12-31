@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DM_REPLAY_RETENTION_MS,
   checkDmReplay,
@@ -32,9 +32,15 @@ describe("DM replay history (#93)", () => {
   let path: string;
 
   beforeEach(() => {
+    // Loading prunes by the real clock, so the clock must stay near T0.
+    vi.useFakeTimers({ toFake: ["Date"], now: T0 });
     resetDmReplayHistoryForTests();
     path = freshPath();
     setDmReplayPathForTests(path);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("parses decimal u32 packet ids only", () => {
