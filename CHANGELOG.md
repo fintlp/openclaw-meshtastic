@@ -8,7 +8,7 @@ are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
 ## Unreleased
 
-## 2026.12.16 - 2026-12-25
+## 2026.12.16 - 2026-12-31
 
 Upgrade notes
 
