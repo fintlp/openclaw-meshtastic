@@ -526,6 +526,12 @@ If you redistribute the plugin together with these packages, for example in a bu
 
 CI checks the licences on every pull request with `npm run licenses`. The check reads each runtime package in `npm-shrinkwrap.json` and fails when a package brings a licence that is not on the allowed list, has none, or when one of the GPL packages above changes its licence.
 
+## Trademarks
+
+This is an independent project. It is not affiliated with or endorsed by Meshtastic or OpenClaw. The names belong to their owners, and are used here only to say what the plugin works with.
+
+Meshtastic® is a registered trademark of Meshtastic LLC. Meshtastic software components are released under various licenses, see GitHub for details. No warranty is provided - use at your own risk. More at [meshtastic.org](https://meshtastic.org).
+
 ## Support
 
 This plugin is free and stays free. If it is useful to you, you can [buy me a beer](https://github.com/sponsors/fintlp).
