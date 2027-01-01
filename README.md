@@ -1,13 +1,13 @@
 # openclaw-meshtastic
 
-**An AI agent on your Meshtastic mesh.** This plugin connects your [OpenClaw](https://docs.openclaw.ai) gateway to a Meshtastic node over the **official protobuf stack** and puts your agent on the radio: reachable by direct message from any node in range, fully local, no MQTT, no cloud, no internet anywhere in the loop.
+**An AI agent on your Meshtastic mesh.** This plugin connects your [OpenClaw](https://docs.openclaw.ai) gateway to a Meshtastic node over the **official protobuf stack** and puts your agent on the radio: reachable by direct message from any node in range. Your message travels by radio, with no internet and no MQTT needed on the way. Add a local AI model and the whole loop runs off-grid.
 
 > **Maintained line:** this is the actively maintained fork (`fintlp/openclaw-meshtastic`). Upstream (`skrashevich/openclaw-meshtastic`) has been dormant since May 2026. Fixes are offered upstream as PRs; releases ship here. See the compatibility & maintenance policy below.
 
 ## What you can do with it
 
 - **Off-grid messaging assistant.** Your agent (the same one that knows your notes, your calendar, your home automation) answering DMs from a €25 LoRa handheld with zero internet in the path. Mesh in, answers out.
-- **Emergency / backup channel.** When the internet dies, the mesh doesn't. A node on your LAN keeps your agent reachable when everything else is dark.
+- **Emergency / backup channel.** When the internet dies, the mesh doesn't. A node on your LAN and a local AI model keep your agent answering when everything else is dark.
 - **Unattended-site monitor.** Put a node somewhere remote (attic, shed, mountain hut with a solar panel) and ask it how it's doing. Meshtastic's telemetry (battery, voltage, channel utilization) rides the same mesh as the chat.
 - **Field-expedition comms hub.** A gateway at base camp, handhelds in the field. Everyone DMs the hub; the hub answers: weather, schedules, "where is everybody."
 - **A daily briefing of your mesh.** "What happened on the mesh today?" gets a real answer. Your agent summarizes the channels you choose to log, every hour or every evening, translates what came in other languages, and sends it to your WhatsApp, Telegram or other chat (or by email, if your agent has a mail tool). Logging is off until you turn it on, and it keeps other people's messages for 72 hours at most.
@@ -16,9 +16,10 @@
 - **Station and network statistics.** Ask in plain words: which stations did we hear today, who is closest, which nodes are routers, which ones run low on battery, how busy is the channel, how many packets went bad. The answers come from your radio's own data, with zero airtime.
 - **Node map on demand.** Ask "show me the mesh" on WhatsApp or Telegram and get a map of every station your gateway knows: your gateway in the centre, distance rings and bearings, colour by last heard. It is drawn offline (no map tiles, no network), and the agent sends it as an image or PDF. Zero airtime. An interactive geojson.io link is there too, on request. See [docs/DASHBOARDS.md](docs/DASHBOARDS.md).
 - **Dashboard and station reports with charts.** A live dashboard in the Control UI and the OpenClaw apps, or a station report sent as an image or PDF to any chat or email: stations heard, channel use, the bot's airtime budget and channel traffic per hour. Read-only, no positions or keys. See [docs/DASHBOARDS.md](docs/DASHBOARDS.md).
+- **A touch display on the wall.** The separate project [Mesh Monitor Station](https://github.com/fintlp/mesh-monitor-station) turns a Raspberry Pi with a touch display into a screen for your mesh: stations heard, noise and warnings and, if you allow it, channel messages and a map. It gets them from this plugin, through OpenClaw. See [docs/STATUS-PANEL.md](docs/STATUS-PANEL.md).
 - **Mesh-community bot.** A pairing-gated assistant on your local mesh. New contacts get a pairing challenge, you approve the ones you know, and the defaults keep it from ever becoming airtime spam.
 
-Meshtastic is the largest LoRa mesh ecosystem there is: cheap hardware, phone apps for every platform, an enormous community. This plugin deliberately talks to your node the way the official apps do (protobuf over TCP/HTTP/serial), not through MQTT or any broker. Your messages never leave your LAN except over the radio itself.
+Meshtastic is the largest LoRa mesh ecosystem there is: cheap hardware, phone apps for every platform, an enormous community. This plugin deliberately talks to your node the way the official apps do (protobuf over TCP/HTTP/serial), not through MQTT or any broker. Between your node and your gateway, your messages stay on your own network, with no broker and no account in between.
 
 ### A circuit breaker for every agent session
 
@@ -39,6 +40,8 @@ Meshtastic is the largest LoRa mesh ecosystem there is: cheap hardware, phone ap
    `openclaw plugins inspect` will show Trust `provenance-invalid` for community ClawHub plugins: that is expected, not a fault (details in [docs/PUBLISHING.md](docs/PUBLISHING.md)).
 
    The wizard asks how the gateway reaches your node (TCP 4403 / HTTP 80 / USB serial), **probes the connection before writing anything** (with targeted fixes for the classic traps: see below), reads the node's identity (ID, name, LoRa region) off the radio, and walks you through access policy with the safe defaults pre-selected.
+
+   Prefer to be guided by chat? Tell your OpenClaw agent: "Install the skill @fintlp/meshtastic-connect and connect my Meshtastic node."
 3. **Send yourself a DM** from a second device: a handheld, or the phone app paired to another node. Watch your agent answer. Over LoRa.
 
 Prefer one-liners? Fully non-interactive:
@@ -525,6 +528,12 @@ The plugin's build does not copy them into `dist`. npm installs them as separate
 If you redistribute the plugin together with these packages, for example in a bundle, an image or an appliance, check what the GPL-3.0 requires for that combined distribution. This note is not legal advice.
 
 CI checks the licences on every pull request with `npm run licenses`. The check reads each runtime package in `npm-shrinkwrap.json` and fails when a package brings a licence that is not on the allowed list, has none, or when one of the GPL packages above changes its licence.
+
+## Trademarks
+
+This is an independent project. It is not affiliated with or endorsed by Meshtastic or OpenClaw. The names belong to their owners, and are used here only to say what the plugin works with.
+
+Meshtastic® is a registered trademark of Meshtastic LLC. Meshtastic software components are released under various licenses, see GitHub for details. No warranty is provided - use at your own risk. More at [meshtastic.org](https://meshtastic.org).
 
 ## Support
 

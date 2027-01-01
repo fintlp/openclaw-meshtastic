@@ -146,6 +146,17 @@ Add a row for every release.
   publish time; proving the current state needs a browser reload by a human
   (the banner is client-rendered; fetches of the page show README only).
 
+## Topics on ClawHub
+
+Topics decide in which searches a listing appears, after its name and before its summary. Checked in the ClawHub source on 2026-12-29:
+
+- At most 5 topics for each listing. More than 5 fail the publish. Some names are reserved, for example `openclaw` and `official`.
+- The `keywords` in package.json do not become topics of a code plugin. Set the topics with `--topics` or on the plugin page.
+- The owner can change topics on the ClawHub page at any time, without a new version. That works for the plugin and for the skill.
+- A publish without `--topics` keeps the stored topics. A publish with `--topics` replaces them, so keep the command and the page the same.
+
+Topics of the plugin and of `meshtastic-connect`: `meshtastic`, `lora`, `mesh`, `off-grid`, `radio`. Use only words that are true for the plugin.
+
 ## Publishing the skills
 
 `skills/meshtastic-connect` is a separate ClawHub listing (`@fintlp/meshtastic-connect`) with its own semantic version. It is not in the plugin package (`files` in package.json does not include `skills/`), so a plugin release never updates it, and it must be published on its own. Written down on 2026-12-06 after the live 1.0.4 drifted from GitHub: the published text kept an old OpenClaw floor for weeks, and one version was published from an uncommitted copy.
@@ -163,7 +174,7 @@ git pull
 SHA=$(git rev-parse HEAD)
 VER=1.1.1
 NOTES=$(awk "/^## meshtastic-connect $VER /{f=1;next} /^## /{f=0} f" skills/CHANGELOG.m[d])
-clawhub skill publish skills/meshtastic-connect --slug meshtastic-connect --name "Meshtastic Connect" --owner fintlp --version "$VER" --changelog "$NOTES" --categories communication,integrations --topics meshtastic,lora,mesh,off-grid --source-repo fintlp/openclaw-meshtastic --source-commit "$SHA" --source-ref main --source-path skills/meshtastic-connect --dry-run
+clawhub skill publish skills/meshtastic-connect --slug meshtastic-connect --name "Meshtastic Connect" --owner fintlp --version "$VER" --changelog "$NOTES" --categories communication,integrations --topics meshtastic,lora,mesh,off-grid,radio --source-repo fintlp/openclaw-meshtastic --source-commit "$SHA" --source-ref main --source-path skills/meshtastic-connect --dry-run
 ```
 
 Display name: `--name` appears to take effect only when a skill is first created. On an update of an existing skill ClawHub keeps the stored name and ignores `--name`, even though the dry-run prints the new one (seen with clawhub CLI 0.27.0 on meshtastic-connect 1.1.1, which still shows the slug as its name). Pass `--name` anyway so a new listing starts right; change the name of an existing listing on ClawHub itself.
