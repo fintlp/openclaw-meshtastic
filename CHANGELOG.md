@@ -8,6 +8,10 @@ are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
 ## Unreleased
 
+Added
+
+- The node book tells what the own radio says about its GPS (`gps` on its own entry): the setting, and from the last position that it sent to the mesh the satellites, PDOP, speed and direction. The plugin only listens and asks for nothing, so nothing goes on air. For the page GPS of the Mesh Monitor Station, where it is off by default.
+
 ## 2026.12.16 - 2026-12-31
 
 Upgrade notes
@@ -24,7 +28,6 @@ Security
 
 Added
 
-- The node book tells what the own radio says about its GPS (`gps` on its own entry): the setting, and from the last position that it sent to the mesh the satellites, PDOP, speed and direction. The plugin only listens and asks for nothing, so nothing goes on air. For the page GPS of the Mesh Monitor Station, where it is off by default.
 - The dashboard feed tells what fills the channel: packetKinds has the number of packets of each kind that the node received in the last 24 hours. Counts only, in memory, without sender or content. own.spreadingFactor has the LoRa spreading factor of the node. The node list keeps the last reading of a weather sensor (temperature, humidity, air pressure) as environment. For later versions of the Mesh Monitor Station.
 - Radio warnings, off by default. With radioAlerts on, the plugin notices when the noise floor rises, reception drops, a node on your list goes quiet or a battery runs low (own radio and listed nodes). It compares the last day (noise) or three days (reception) with the two weeks before (needs stationHistoryDays of 14 or more) and writes a line to a local file, which an OpenClaw automation forwards to your chat. Each listed node can have its own limits (quietHours, batteryLowPercent, 0 = off); nodes that are not listed never cause a warning. One message per fault, a reminder every 7 days, and an all-clear. The dashboard and the report show open and past warnings and the noise floor over time, and the feed has new fields for a status panel (warnings, history, link). Guide: docs/RADIO-WARNINGS.md. Nothing is sent on air, no model is called, and no text from the mesh gets into a warning. The operate skill has a setup recipe (radio-warnings-recipe.md). In step with openclaw-meshcore.
 - Guide for a status panel on the wall: docs/STATUS-PANEL.md, and a short section in the operate skill. It links to the separate project mesh-monitor-station (Raspberry Pi with a touch display) and to the ClawHub skill mesh-station-connect, which pairs it by chat. Docs only. In step with openclaw-meshcore.
