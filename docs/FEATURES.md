@@ -108,7 +108,7 @@ All of it reads what the radio already knows. Nothing goes on air, and alerts go
 | Station report as a picture or PDF | on request | `meshtastic.dashboard.report` | [Report](DASHBOARDS.md#station-report) | `dashboard` |
 | Station map, drawn offline | on request | ask the agent | [Map](DASHBOARDS.md#station-map) | `station-map` |
 | Station history: one line of numbers per hour | off | `stationHistoryDays` | [History](DASHBOARDS.md#station-history) | `station-history` |
-| Warn when noise or reception gets worse, a node of yours goes silent, or a battery is low **(next)** | off | `radioAlerts`, noise and reception also need `stationHistoryDays` | [Radio warnings](RADIO-WARNINGS.md) | `radio-alerts`, `radio-alerts-source`, `monitor.radio-alerts` |
+| Warn when noise or reception gets worse, a node of yours goes silent, or a battery is low | off | `radioAlerts`, noise and reception also need `stationHistoryDays` | [Radio warnings](RADIO-WARNINGS.md) | `radio-alerts`, `radio-alerts-source`, `monitor.radio-alerts` |
 | Summary of the channels, every hour or every evening | off | group log and an automation | [Recipe](../bundled-skills/meshtastic-operate/monitor-recipe.md) | `group-log` |
 | Alert when a word is written on a channel | off | `groupAlerts` | [Keyword alerts](GROUP-LOG.md#keyword-alerts-groupalerts-off-by-default) | `group-alerts` |
 | Alert from a detection sensor | off | `sensorAlerts` | [Sensor alerts](../README.md#sensor-alerts-off-by-default) | `sensor-alerts`, `monitor.sensor` |
