@@ -103,7 +103,7 @@ All of it reads what the radio already knows. Nothing goes on air, and alerts go
 
 | Feature | Default | Setting or command | More | Tests |
 | --- | --- | --- | --- | --- |
-| Node book: stations heard, signal, hops, battery, position | on, 30 days | `nodeBookExpiryDays` | [Node book](meshtastic.md#node-book) | `node-book`, `monitor.nodebook`, on air: `heard-stamps` |
+| Node book: stations heard, signal, hops, battery, position, GPS of the own radio | on, 30 days | `nodeBookExpiryDays` | [Node book](meshtastic.md#node-book) | `node-book`, `monitor.nodebook`, on air: `heard-stamps` |
 | Live dashboard in the Control UI and the apps | on request | `meshtastic.dashboard.snapshot` | [Dashboard](DASHBOARDS.md#live-dashboard) | `dashboard`, on air: `dashboard-feed` |
 | Station report as a picture or PDF | on request | `meshtastic.dashboard.report` | [Report](DASHBOARDS.md#station-report) | `dashboard` |
 | Station map, drawn offline | on request | ask the agent | [Map](DASHBOARDS.md#station-map) | `station-map` |

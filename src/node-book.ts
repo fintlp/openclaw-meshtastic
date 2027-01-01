@@ -77,6 +77,23 @@ export type MeshtasticNodeRecord = {
   environment?: MeshtasticEnvironment;
   /** Own radio only: the firmware's local counters (LocalStats), sent to the client about every 15 minutes. */
   localStats?: MeshtasticLocalStats;
+  /** Own radio only: what it says about its GPS. */
+  gps?: MeshtasticOwnGps;
+};
+
+export type MeshtasticOwnGps = {
+  /** "fixed": somebody entered the position by hand. "none": the radio has no GPS. Missing until its settings arrive. */
+  mode?: "on" | "off" | "none" | "fixed";
+  /** Satellites, from the last position that the radio sent to the mesh. The same packet has the next three. */
+  satellites?: number;
+  /** Position dilution of precision; lower is better. */
+  pdop?: number;
+  /** Ground speed in km/h. */
+  speedKmh?: number;
+  /** Direction of movement in degrees, 0 is north. */
+  courseDeg?: number;
+  /** Epoch seconds the gateway received that packet. */
+  at?: number;
 };
 
 export type MeshtasticDeviceMetrics = {
@@ -144,6 +161,8 @@ type NodeState = Omit<MeshtasticNodeRecord, "id" | "name" | "self"> & { longName
 
 const books = new Map<string, Map<number, NodeState>>();
 const selfNums = new Map<string, number>();
+/** GPS setting of the own radio. Kept apart from its record, because it can arrive before the radio says who it is. */
+const gpsModes = new Map<string, NonNullable<MeshtasticOwnGps["mode"]>>();
 /**
  * Last few evicted entries per account. At cap-saturation during the connect
  * replay, the gateway's own record can be evicted BEFORE onMyNodeInfo marks
@@ -822,15 +841,44 @@ export function recordUser(accountId: string, packet: unknown): void {
   markChanged(accountId);
 }
 
-/** PacketMetadata<Position>. rxTime is ignored: on replay it is "now". */
-export function recordPosition(accountId: string, packet: unknown): void {
+/** Config.PositionConfig: whether the own radio uses its GPS. */
+export function recordPositionConfig(accountId: string, value: unknown): void {
+  if (!value || typeof value !== "object") return;
+  const config = value as { gpsMode?: unknown; fixedPosition?: unknown };
+  const mode = config.fixedPosition === true ? "fixed" : ({ 0: "off", 1: "on", 2: "none" } as const)[config.gpsMode as 0 | 1 | 2];
+  if (!mode || gpsModes.get(accountId) === mode) return;
+  gpsModes.set(accountId, mode);
+  markChanged(accountId);
+}
+
+/** Satellites, precision and movement in a Position protobuf. Zero satellites means "not told". */
+function decodeGps(position: unknown): Omit<MeshtasticOwnGps, "mode" | "at"> {
+  const p = position as { satsInView?: unknown; PDOP?: unknown; groundSpeed?: unknown; groundTrack?: unknown };
+  const out: Omit<MeshtasticOwnGps, "mode" | "at"> = {};
+  if (finite(p.satsInView) && p.satsInView > 0 && p.satsInView < 100) out.satellites = p.satsInView;
+  if (finite(p.PDOP) && p.PDOP > 0 && p.PDOP <= 10_000) out.pdop = p.PDOP / 100;
+  if (finite(p.groundSpeed) && p.groundSpeed >= 0 && p.groundSpeed <= 5_000) out.speedKmh = p.groundSpeed;
+  if (finite(p.groundTrack) && p.groundTrack >= 0 && p.groundTrack <= 36_000_000) out.courseDeg = Math.round(p.groundTrack / 1e5) % 360;
+  return out;
+}
+
+/**
+ * PacketMetadata<Position>. rxTime is ignored: on replay it is "now".
+ * The own radio hands the gateway a copy of each position it sends to the
+ * mesh; only there it tells satellites and movement. Nothing asks for one.
+ */
+export function recordPosition(accountId: string, packet: unknown, nowSeconds?: number, replayed = false): void {
   if (!packet || typeof packet !== "object") return;
   const p = packet as Record<string, unknown>;
   if (!validNodeNum(p.from)) return;
   if (!decodePosition(p.data)) return; // no node entry just for an empty position
   const state = upsert(accountId, p.from);
   if (!state) return;
-  if (applyPosition(state, p.data)) markChanged(accountId);
+  if (!applyPosition(state, p.data)) return;
+  if (!replayed && p.from === selfNums.get(accountId)) {
+    state.gps = { ...decodeGps(p.data), at: nowSeconds ?? Math.floor(Date.now() / 1000) };
+  }
+  markChanged(accountId);
 }
 
 /**
@@ -1557,6 +1605,8 @@ export function buildNodeBook(accountId: string): MeshtasticNodeBookFile {
     if (state.deviceMetrics) record.deviceMetrics = { ...state.deviceMetrics };
     if (state.environment) record.environment = { ...state.environment };
     if (state.localStats && state.num === self) record.localStats = { ...state.localStats };
+    const mode = gpsModes.get(accountId);
+    if (state.num === self && (mode || state.gps)) record.gps = { ...(mode ? { mode } : {}), ...state.gps };
     // Key pins live in their own store (they must survive name-book
     // eviction); surface them onto the record for the operator-facing file.
     const pin = pinsFor(accountId).get(state.num);
@@ -1777,8 +1827,11 @@ export function subscribeNodeBook(
   };
   hook("onNodeInfoPacket", (p) => recordNodeInfo(accountId, p));
   hook("onUserPacket", (p) => recordUser(accountId, p));
-  hook("onPositionPacket", (p) => recordPosition(accountId, p));
-  // The typed telemetry event has no transport fields. The library dispatches
+  hook("onConfigPacket", (p) => {
+    const variant = (p as { payloadVariant?: { case?: unknown; value?: unknown } } | undefined)?.payloadVariant;
+    if (variant?.case === "position") recordPositionConfig(accountId, variant.value);
+  });
+  // The typed events for positions and telemetry have no transport fields. The library dispatches
   // the raw packet first, synchronously, so remember the last replayed one.
   let replayed: { from?: unknown; id?: unknown } | undefined;
   hook("onMeshPacket", (p) => {
@@ -1790,11 +1843,12 @@ export function subscribeNodeBook(
       countPacket(accountId, packetKindOf(packet.payloadVariant));
     }
   });
-  hook("onTelemetryPacket", (p) => {
-    const t = p as { from?: unknown; id?: unknown } | undefined;
-    const isReplay = replayed !== undefined && t?.from === replayed.from && t?.id === replayed.id;
-    recordTelemetry(accountId, p, undefined, isReplay);
-  });
+  const isReplay = (packet: unknown) => {
+    const t = packet as { from?: unknown; id?: unknown } | undefined;
+    return replayed !== undefined && t?.from === replayed.from && t?.id === replayed.id;
+  };
+  hook("onPositionPacket", (p) => recordPosition(accountId, p, undefined, isReplay(p)));
+  hook("onTelemetryPacket", (p) => recordTelemetry(accountId, p, undefined, isReplay(p)));
   hook("onMyNodeInfo", (p) =>
     setNodeBookSelf(accountId, (p as { myNodeNum?: number } | undefined)?.myNodeNum),
   );
@@ -1825,6 +1879,7 @@ export function resetNodeBookForTests(): void {
   books.clear();
   expiryDaysByAccount.clear();
   selfNums.clear();
+  gpsModes.clear();
   recentEvictions.clear();
   keyPins.clear();
   keyTombstones.clear();

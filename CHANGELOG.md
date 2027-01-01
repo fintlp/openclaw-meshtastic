@@ -8,6 +8,10 @@ are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
 ## Unreleased
 
+Added
+
+- The node book tells what the own radio says about its GPS (`gps` on its own entry): the setting, and from the last position that it sent to the mesh the satellites, PDOP, speed and direction. The plugin only listens and asks for nothing, so nothing goes on air. For the page GPS of the Mesh Monitor Station, where it is off by default.
+
 ## 2026.12.16 - 2026-12-31
 
 Upgrade notes
