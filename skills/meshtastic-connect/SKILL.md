@@ -6,7 +6,7 @@ homepage: https://github.com/fintlp/openclaw-meshtastic
 
 # Meshtastic Connect
 
-Put a user's OpenClaw agent on their Meshtastic mesh. People they approve can message the agent from any radio in range, and the agent keeps an eye on the mesh for them: who is on air, how busy the channel is, which batteries are running low and what was said on the channels today. Everything runs locally: no MQTT, no cloud, no internet between the radio and the agent. The setup below is tested on real hardware and takes about 3 minutes once the node is on the LAN.
+Put a user's OpenClaw agent on their Meshtastic mesh. People they approve can message the agent from any radio in range, and the agent keeps an eye on the mesh for them: who is on air, how busy the channel is, which batteries are running low and what was said on the channels today. Messages travel by radio, with no internet and no MQTT needed on the way. With a local AI model the whole loop runs off-grid. The setup below is tested on real hardware and takes about 3 minutes once the node is on the LAN.
 
 ## When to use this
 
@@ -36,8 +36,8 @@ If the plugin is already installed, these questions belong to the bundled `mesht
 
 **Their agent, on the radio**
 
-- A private chat with their own agent from any Meshtastic radio in range, with PKI-encrypted DMs and no internet in the loop. It is the same agent that already knows their notes, calendar and home automation.
-- A backup line when the internet is down: a node on the LAN keeps the agent reachable, and messages that arrived before a gateway restart or update are answered afterwards.
+- A private chat with their own agent from any Meshtastic radio in range, with PKI-encrypted DMs and no internet needed on the way. It is the same agent that already knows their notes, calendar and home automation.
+- A backup line when the internet is down: a node on the LAN and a local AI model keep the agent answering, and messages that arrived before a gateway restart or update are answered afterwards.
 - Friends can chat with a guest agent that has no tools, while the owner's own radio reaches the full agent (access tiers, set up by the operate skill).
 
 **A view of the mesh**
@@ -132,7 +132,7 @@ When the user asks "what can I do with this now?", offer two or three of these, 
 3. **Keyword alerts:** a note to the owner's chat when someone writes "help", "emergency" or another chosen word on a logged channel.
 4. **Mesh questions on demand:** "who did we hear today?", "which nodes are low on battery?", "how busy is the channel?". Answered from the radio's own data, no setting change, no airtime.
 5. **Dashboard, report and map:** a live dashboard in the Control UI or the OpenClaw apps, a station report with charts as an image for any chat, and an offline station map (see "Node map on demand").
-6. **Emergency / backup channel:** a node on the LAN keeps the agent reachable when the internet is down. Durability is on by default and replays admitted messages after gateway updates or crashes, at-least-once, so a restart mid-turn can duplicate a reply. Replays older than one hour are dropped as stale. Nothing is received while the gateway itself is down.
+6. **Emergency / backup channel:** a node on the LAN and a local AI model keep the agent answering when the internet is down. Durability is on by default and replays admitted messages after gateway updates or crashes, at-least-once, so a restart mid-turn can duplicate a reply. Replays older than one hour are dropped as stale. Nothing is received while the gateway itself is down.
 7. **Unattended-site monitor:** a node in a shed, attic or hut; the agent answers questions about what the node book shows (last heard, SNR, hops, role, battery).
 8. **Field-expedition hub:** a base-camp gateway; approve each handheld once (pairing) and the hub answers everyone by DM.
 9. **Mesh-community bot:** pairing-gated, and with `groupTransmit` off it cannot speak on channels at all.
