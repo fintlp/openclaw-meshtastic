@@ -8,6 +8,10 @@ are offered upstream as PRs. Date-based versioning: `2026.M.P`.
 
 ## Unreleased
 
+Security
+
+- Channel summaries: the recipe in the operate skill now gives the summary job to a separate agent. Before, the finished summary was added to the history of your main agent, although it is made from strangers' messages. The option to send summaries by email is gone. A job that you already have keeps running as it is: ask your agent to move it to the new recipe. The recipe also has the way back.
+
 Added
 
 - The node book tells what the own radio says about its GPS (`gps` on its own entry): the setting, and from the last position that it sent to the mesh the satellites, PDOP, speed and direction. The plugin only listens and asks for nothing, so nothing goes on air. For the page GPS of the Mesh Monitor Station, where it is off by default.
